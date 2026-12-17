@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import {
   bundleMetaSchema,
   readBundleAsRecording,
+  readBundleMeta,
   resolveBundleSource,
   streamBundleDocument,
   writeRecordingTempFile,

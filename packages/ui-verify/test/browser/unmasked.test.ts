@@ -169,11 +169,12 @@ test("records text, password, textarea, select, contenteditable, URLs, and priva
 
   assert.equal(doc.url, targetUrl);
   assert.ok(metaHrefs.includes(targetUrl), `expected verbatim Meta href, got ${JSON.stringify(metaHrefs)}`);
+  const expectedHref = new URL("?q=1#h", targetUrl).href;
   assert.ok(
     snapshotAttrs.some(
-      (entry) => entry.tagName.toLowerCase() === "a" && entry.attributes.href === "?q=1#h",
+      (entry) => entry.tagName.toLowerCase() === "a" && entry.attributes.href === expectedHref,
     ),
-    `expected verbatim <a href="?q=1#h"> in FullSnapshot node attributes, got ${JSON.stringify(snapshotAttrs)}`,
+    `expected verbatim <a href="?q=1#h"> (${expectedHref}) in FullSnapshot node attributes, got ${JSON.stringify(snapshotAttrs)}`,
   );
   assert.ok(
     snapshotAttrs.some(
