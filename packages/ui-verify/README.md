@@ -36,16 +36,16 @@ ui-verify publish --run /path/printed/by/run \
   --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Specs use the `withEvidence(test)` fixture exported at `@aashishsingla567/ui-verify/playwright`. Set up fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record.
+Specs use the `withEvidence(test)` fixture exported at `@aashishsingla567/ui-verify/playwright`. Set up synthetic fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record, via unmasked streamed rrweb capture.
 
-With `replay.provider: "rrweb"`, `package` renders `review.mp4` from the replay while skipping stretches without user input for over 1.5 seconds. Profiles without rrweb must set `"nativeVideo": true`. `ui-verify render-video --replay FILE.json.gz|RUN_DIR --out FILE.mp4 [--case ID]` renders a replay directly. See [the fixture example](examples/fixture/tests/form.spec.ts) and [self-contained replays](docs/self-contained-replays.md).
+With `replay.provider: "rrweb"` (mandatory for `page-video` cases), capture streams compressed document bundles (`cases/<CASE-ID>/meta.json` and `doc-<n>.jsonl.gz`), and `package` renders `review.mp4` from those bundles while skipping stretches without user input for over 1.5 seconds. `ui-verify render-video --replay META_JSON|BUNDLE_DIR|FILE.json.gz|RUN_DIR --out FILE.mp4 [--case ID]` renders a replay directly. Because recordings are unmasked (text, inputs, passwords, and URLs stay verbatim), fixtures must contain synthetic data only. See [the fixture example](examples/fixture/tests/form.spec.ts) and [self-contained replays](docs/self-contained-replays.md).
 
 ## Recording, retention, and boundaries
 
-- Default capture records scoped contexts only, uses one H.264 encode pass with case cards, targets an 8 MB budget (silent), and cleans up temporary clips and reports after validation.
-- Pass `--keep-debug` to `package` to retain raw recordings, and set `"debugArtifacts": true` in the profile to retain Playwright failure traces and HTML reports.
+- Capture streams rrweb events in `100 ms` or `256 KB` batches into per-case compressed JSONL bundles up to a default `1 GiB` compressed ceiling, renders `review.mp4` in one H.264 pass with case cards (silent, 8 MB target budget), and cleans up temporary debug artifacts after validation.
+- Pass `--keep-debug` to `package` to retain raw reports, and set `"debugArtifacts": true` in the profile to retain Playwright failure traces and HTML reports.
 - Runs require serial Chromium, zero retries, empty initial storage unless `authState` is set, an owned fixture server on an allocated port, and a run-identity response header. Shared live tenants are rejected.
-- `run` exits `0` for passing execution, `1` for test or accounting failures, and `2` for configuration or CLI errors. Failed runs can still be packaged.
+- `run` exits `0` for passing execution, `1` for test or accounting failures, and `2` for configuration errors, CLI errors, or truncated compressed capture budgets. Failed runs can still be packaged.
 - See [design decisions](docs/decisions.md) for trade-offs and boundaries.
 
 ## Package checks

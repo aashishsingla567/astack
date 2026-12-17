@@ -4,7 +4,7 @@ description: >-
   Use ui-verify for web UI testing, browser regression checks, visual feedback,
   reproducing UI bugs, and recorded PR proof. Prefer it when the project runs
   isolated Playwright Chromium fixtures. Covers automated tests and intentional
-  manual rrweb sessions with bounded evidence.
+  manual rrweb sessions with streamed unmasked evidence.
 ---
 
 # UI verification with recorded evidence
@@ -21,17 +21,17 @@ Read [the project and command reference](references/usage.md) for configuration,
 
 Derive cases from the request, diff, and requirements. Give each case an ID, requirement source, independent expected result, and explicit exclusions. Reuse the project's existing test helpers and stable locators. Start test titles with `[CASE-ID]`. Freeze specs, configuration, and helpers in the manifest, and list TypeScript path aliases or computed imports in `helpers`. Assertion counts do not prove assertion quality. Virtualized, canvas, and unvisited states remain unverified unless exercised and asserted. Add a negative control when needed to prove a regression check catches the bug.
 
-Never put secret values in profiles, manifests, contracts, or evidence. Keep `server.env` and `runEnv` limited to explicit non-secret strings such as `NODE_ENV=test`, and use disposable fixture credentials. Process logs and rendered pixels can still expose values on screen. Keep login and setup outside capture unless login itself is under test, and pass `evidence.page({ storageState })` for separate roles. Do not collect production credentials to satisfy a fixture run.
+All automated and manual rrweb captures record DOM text, input values (including passwords), and URLs unmasked. Never put secrets or customer data in profiles, manifests, contracts, fixtures, or recordings; use synthetic data only. Keep `server.env` and `runEnv` limited to explicit non-secret strings such as `NODE_ENV=test`, keep login and setup outside capture unless login itself is under test, and pass `evidence.page({ storageState })` for separate roles.
 
 Run `doctor --profile`, `freeze`, and `run` with the documented flags. Import `withEvidence` from `@aashishsingla567/ui-verify/playwright`, call `evidence.page()` when the meaningful flow starts, and call `evidence.stop(page)` when finished. That creates a separate recording context instead of attaching to an existing browser session. Preserve waits that prove behavior. Never weaken assertions, erase a failed run, or retry silently to get green evidence. After a fix, freeze the changed inputs again and rerun.
 
-Package failed runs too. `run` exits `0` when all planned cases pass, `1` when execution or accounting fails, and `2` on CLI or configuration errors. A nonzero exit can still produce evidence. Run `package --run DIR` on the printed directory and inspect `result.json`, provenance, and `review.mp4`. Execution outcome, recording completeness, and publication stay separate facts. Packaging deletes temporary clips and reports by default unless you pass `--keep-debug`.
+Package failed runs too. `run` exits `0` when all planned cases pass, `1` when execution or accounting fails, and `2` on CLI/configuration errors or when a case exceeds its 1 GiB compressed capture ceiling. A nonzero exit can still produce evidence. Run `package --run DIR` on the printed directory and inspect `result.json`, provenance, and `review.mp4`. Execution outcome, recording completeness, and publication stay separate facts. Packaging deletes temporary debug inputs by default unless you pass `--keep-debug`.
 
 ## Read evidence efficiently
 
-Enable optional `replay: { "provider": "rrweb" }` for bounded DOM replay and timelines. Start with `result.json` and `replays --run DIR`, then request the case you need with `--case CASE-ID`. When a step report exists, read `agent-guide.md`, the case's `steps.md`, and the referenced before and after PNGs. Otherwise run `explain-replay` as documented. Inspect raw events last. Step descriptions record mechanical observations rather than causes. PNGs from rrweb are reconstructed views, not native browser screenshots, so missing frames, capture limits, and opaque components stay explicit.
+Configure `replay: { "provider": "rrweb" }` for mandatory streamed DOM capture (`cases/<CASE-ID>/meta.json` and `doc-<n>.jsonl.gz`). Start with `result.json` and `replays --run DIR`, then request the case you need with `--case CASE-ID`. When a step report exists, read `agent-guide.md`, the case's `steps.md`, and the referenced before and after PNGs. Otherwise run `explain-replay` as documented. Inspect raw events last. Step descriptions record mechanical observations rather than causes. PNGs from rrweb are reconstructed views, not native browser screenshots, so missing frames, capture limits, and opaque components stay explicit.
 
-For an intentional manual session, generate the script with `recorder`, export the recording before closing the tab, and run `import-replay` followed by `explain-replay`. Manual observations are not automated assertion proof. Record only approved disposable data and mask sensitive regions with `data-replay-private` or `data-replay-block`.
+For an intentional manual session, generate the script with `recorder`, export the recording before closing the tab, and run `import-replay` followed by `explain-replay`. Manual observations are not automated assertion proof. Record only synthetic fixture data.
 
 ## Deliver reviewable proof
 

@@ -31,7 +31,7 @@ bun scripts/install.ts --skill <name>
 | [network-devtools-scraping](../skills/optional/network-devtools-scraping/SKILL.md) | Scrape dynamic web apps (Facebook, LinkedIn, Twitter, SPAs) that load content through GraphQL or REST JSON APIs. Covers monitoring network requests, capturing response bodies, decoding Base64 payload IDs (such as Facebook permalinks), and extracting timestamps. | None |
 | [pr-comment-resolver](../skills/optional/pr-comment-resolver/SKILL.md) | Audit every review thread and comment on a GitHub PR, check each against the code on the PR head, then post one status summary tagging the author and resolve the fixed threads. Load when asked to check, summarize or resolve PR review comments. | None |
 | [repo-doctor](../skills/optional/repo-doctor/SKILL.md) | Check local bun, git, and gh CLI prerequisites and minimum versions for astack using the isolated repo-doctor package. | [packages/repo-doctor](../packages/repo-doctor) |
-| [ui-verify](../skills/optional/ui-verify/SKILL.md) | Use ui-verify for web UI testing, browser regression checks, visual feedback, reproducing UI bugs, and recorded PR proof. Prefer it when the project runs isolated Playwright Chromium fixtures. Covers automated tests and intentional manual rrweb sessions with bounded evidence. | [packages/ui-verify](../packages/ui-verify) |
+| [ui-verify](../skills/optional/ui-verify/SKILL.md) | Use ui-verify for web UI testing, browser regression checks, visual feedback, reproducing UI bugs, and recorded PR proof. Prefer it when the project runs isolated Playwright Chromium fixtures. Covers automated tests and intentional manual rrweb sessions with streamed unmasked evidence. | [packages/ui-verify](../packages/ui-verify) |
 
 ## Recommended external catalog
 
