@@ -511,11 +511,13 @@ export async function openRenderSession(
     });
 
     const stageClip = { x: 0, y: 0, width: prepared.width, height: prepared.height };
+    // Every seek rebuilds the replay DOM, which restarts CSS animations. "disabled" shows
+    // finished animations in their end state instead of their first frame.
     const shoot = () =>
       page.screenshot({
         type: "png",
         scale: "device",
-        animations: "allow",
+        animations: "disabled",
         caret: "hide",
         clip: stageClip,
       });

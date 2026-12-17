@@ -18,7 +18,7 @@ export const productionRenderOptions = {
   dpr: "fixed-1",
   viewportClamp: false,
   settle: "render-settle",
-  screenshotAnimations: "allow",
+  screenshotAnimations: "disabled",
   mouseTail: false,
   cursorInPixels: "hidden",
 } as const;
