@@ -45,7 +45,7 @@ With `replay.provider: "rrweb"`, capture streams compressed document bundles (`c
 - Capture streams rrweb events in `100 ms` or `256 KB` batches into per-case compressed JSONL bundles up to a default `1 GiB` compressed ceiling, renders `review.mp4` in one H.264 pass with case cards (silent, 8 MB target budget), and cleans up temporary debug artifacts after validation.
 - Pass `--keep-debug` to `package` to retain raw reports, and set `"debugArtifacts": true` in the profile to retain Playwright failure traces and HTML reports.
 - Runs require serial Chromium, zero retries, empty initial storage unless `authState` is set, an owned fixture server on an allocated port, and a run-identity response header. Shared live tenants are rejected.
-- `run` exits `0` for passing execution, `1` for test or accounting failures, and `2` for configuration errors, CLI errors, or truncated compressed capture budgets. Failed runs can still be packaged.
+- `run` exits `0` for passing execution, `1` for test or accounting failures, and `2` for configuration errors, CLI errors, capture errors, or truncated compressed capture budgets. Failed runs can still be packaged.
 - See [design decisions](docs/decisions.md) for trade-offs and boundaries.
 
 ## Package checks

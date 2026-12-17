@@ -25,7 +25,7 @@ Follow the [capture policy](references/usage.md#capture-policy) and use syntheti
 
 Run `doctor --profile`, `freeze`, and `run` with the documented flags. Import `withEvidence` from `@aashishsingla567/ui-verify/playwright`, call `evidence.page()` when the meaningful flow starts, and call `evidence.stop(page)` when finished. That creates a separate recording context instead of attaching to an existing browser session. Preserve waits that prove behavior. Never weaken assertions, erase a failed run, or retry silently to get green evidence. After a fix, freeze the changed inputs again and rerun.
 
-Package failed runs too. `run` exits `0` when all planned cases pass, `1` when execution or accounting fails, and `2` on CLI/configuration errors or when a case exceeds its 1 GiB compressed capture ceiling. A nonzero exit can still produce evidence. Run `package --run DIR` on the printed directory and inspect `result.json`, provenance, and `review.mp4`. Execution outcome, recording completeness, and publication stay separate facts. Packaging deletes temporary debug inputs by default unless you pass `--keep-debug`.
+Package failed runs too. `run` exits `0` when all planned cases pass, `1` when execution or accounting fails, and `2` on CLI or configuration errors, capture errors, or when a case exceeds its 1 GiB compressed capture ceiling. A nonzero exit can still produce evidence. Run `package --run DIR` on the printed directory and inspect `result.json`, provenance, and `review.mp4`. Execution outcome, recording completeness, and publication stay separate facts. Packaging deletes temporary debug inputs by default unless you pass `--keep-debug`.
 
 ## Read evidence efficiently
 
