@@ -45,9 +45,9 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `nativeVideo`: optional boolean. Required (`true`) for `page-video` cases when `replay` is omitted. Cannot be combined with `replay`.
 - `playwrightConfig`: relative path to the Playwright config file.
 - `projects`: single-element array naming one safe Chromium project. Projects with dependencies, teardown, or `maintenance`, `stress`, `auth-capture`, or `leak-profile` in their name are rejected.
-- `runCommand`: string array invoking the repository-approved runner and containing `{OVERLAY}`. For Nx, verify argument forwarding before use.
+- `runCommand`: string array invoking the repository-approved runner and containing `{OVERLAY}`. If the runner is Nx, verify that it forwards arguments before you use it.
 - `runEnv`: optional map of explicit non-secret string environment variables for the test runner.
-- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "DEV_PAGES": "1" } }`. Launches an owned fixture server. `readyPath` must return HTTP 2xx, `identityHeader` must echo `UI_VERIFY_RUN_ID`, and `env` accepts explicit non-secret strings.
+- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server. `readyPath` must return HTTP 2xx, `identityHeader` must echo `UI_VERIFY_RUN_ID`, and `env` accepts explicit non-secret strings.
 - `viewport`: `{ "width": 1280, "height": 800 }`. Dimensions must be at least `320x240` and even integers for H.264.
 - `timeoutMs`: overall run timeout in milliseconds (default `180000`).
 - `caseTimeoutMs`: per-case Playwright timeout in milliseconds (default `45000`).
@@ -143,4 +143,4 @@ Full PR URL, GitHub CLI authentication with push access, and explicit authorizat
 
 Tested HEAD normally must match the PR head with a clean working tree. `--allow-candidate` adds a local-candidate label when dirty or off-head, and `--allow-incomplete` permits publishing incomplete evidence with an explicit label.
 
-`publish` maintains one marked evidence comment by exact comment ID, uses a temporary staging comment for attachment upload, verifies readback, and deletes stale staging comments. Local publish locks serialize runs only on the same machine. Register any PR you create or update with your host linking tool, as the CLI cannot call host-only tools.
+`publish` maintains one marked evidence comment by exact comment ID, uses a temporary staging comment for attachment upload, verifies readback, and deletes stale staging comments. Local publish locks serialize runs only on the same machine.

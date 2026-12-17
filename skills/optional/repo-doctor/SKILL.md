@@ -5,9 +5,9 @@ description: Check local bun, git, and gh CLI prerequisites and minimum versions
 
 # Repo doctor
 
-Verify that `bun`, `git`, and `gh` are installed and meet the minimum versions required by this repository.
+Verify that `bun`, `git`, and `gh` are installed and meet the minimum versions that astack requires.
 
-This skill is a thin wrapper around [packages/repo-doctor](../../../packages/repo-doctor). Keep dependency manifests and TypeScript source inside that package instead of adding code or `package.json` under `skills/`.
+This skill is a thin wrapper around [packages/repo-doctor](../../../packages/repo-doctor). Keep dependency manifests and TypeScript source inside that package. Do not add code or a `package.json` under `skills/`.
 
 ## Run the check
 
@@ -26,7 +26,7 @@ cd packages/repo-doctor
 bun run doctor -- --json
 ```
 
-You can also run all package doctor checks during skill installation:
+You can also run every package doctor check during skill installation:
 
 ```bash
 bun scripts/install.ts --doctor --dry-run
@@ -35,5 +35,5 @@ bun scripts/install.ts --doctor
 
 ## Output and exit codes
 
-- Exit code `0` means `bun`, `git`, and `gh` are present and meet their minimum required versions.
-- Exit code `1` means at least one CLI tool is missing, returned an error, or is older than the minimum version.
+- Exit code `0` means that `bun`, `git`, and `gh` are present and meet their minimum versions.
+- Exit code `1` means that at least one CLI tool is missing, returned an error, or is older than its minimum version. An unknown flag also exits with `1`.

@@ -69,7 +69,7 @@ gh api graphql \
     end'
 ```
 
-If `pageInfo.hasNextPage` is true, re-run with `-F cursor=<endCursor>` until it is false. Do not report "all addressed" from the first page alone. `isOutdated: true` means the line moved; it does not mean the issue was fixed.
+If `pageInfo.hasNextPage` is true, re-run with `-F cursor=<endCursor>` until it is false. Do not report "all addressed" from the first page alone. `isOutdated: true` means the line moved. It does not mean the issue was fixed.
 
 ### 2. Discussion comments
 
@@ -91,7 +91,7 @@ Read the full thread and the current code at `path` on the PR head (`gh pr diff`
 
 ### 4. Post the summary
 
-Skip posting if there are no threads and no discussion comments. Otherwise write the body to a temp file and post it. If posting fails, stop: never resolve threads without the summary on record.
+Skip posting if there are no threads and no discussion comments. Otherwise write the body to a temp file and post it. If posting fails, stop. Never resolve threads without the summary on record.
 
 ```bash
 COMMENT_FILE=$(mktemp)
@@ -134,7 +134,7 @@ Put the must-fix list last.
 
 ### 5. Resolve the fixed threads
 
-Only threads categorized Fixed. Assert the result on every call so permission errors and bad IDs fail loudly.
+Resolve only the threads categorized Fixed. Assert the result on every call so permission errors and bad IDs fail loudly.
 
 ```bash
 RESOLVE_QUERY=$(mktemp)

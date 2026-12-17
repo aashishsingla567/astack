@@ -42,7 +42,7 @@ Use imperative mood and omit the trailing period:
 feat(sync): add manifest sync script
 ```
 
-### Vague subject with no signal
+### Vague subject
 
 ```text
 chore: update files

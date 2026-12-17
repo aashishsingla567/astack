@@ -52,7 +52,7 @@ This command reruns only failed jobs and their dependents for a workflow run.
 - Inline PR review comments: `gh api repos/{owner}/{repo}/pulls/<pr_number>/comments?per_page=100&page=<n>`
 - Review submissions: `gh api repos/{owner}/{repo}/pulls/<pr_number>/reviews?per_page=100&page=<n>`
 
-Note that `gh api` omits `-R` on calls because each endpoint already embeds `repos/{owner}/{repo}`.
+These `gh api` calls omit `-R` because each endpoint already embeds `repos/{owner}/{repo}`.
 
 Each inline review comment carries `pull_request_review_id`, which maps back to its parent review. Parent reviews with `state` equal to `PENDING` and their inline comments remain unrecorded until the review is published.
 

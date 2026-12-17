@@ -26,7 +26,7 @@ def extract_permalink_id(fb_id):
         pass
     return None
 
-def extract_posts_from_json(data):
+def extract_posts_from_json(data, group_id):
     posts = []
     seen = set()
     
@@ -46,7 +46,7 @@ def extract_posts_from_json(data):
                         numeric_id = extract_permalink_id(post_id) if post_id != "N/A" else None
                         
                         if numeric_id:
-                            link = f"https://www.facebook.com/groups/838402552906457/posts/{numeric_id}/"
+                            link = f"https://www.facebook.com/groups/{group_id}/posts/{numeric_id}/"
                         else:
                             link = obj.get("url", "N/A")
                             if "facebook.com" not in link and link.startswith("/"):
@@ -77,7 +77,7 @@ def extract_posts_from_json(data):
     recurse(data)
     return posts
 
-def parse_all_captured_responses(input_dir, output_txt_path):
+def parse_all_captured_responses(input_dir, output_txt_path, group_id):
     patterns = [
         os.path.join(input_dir, "captured_graphql_*.json"),
         os.path.join(input_dir, "req_*.network-response")
@@ -100,7 +100,7 @@ def parse_all_captured_responses(input_dir, output_txt_path):
                     continue
                 try:
                     data = json.loads(line)
-                    posts = extract_posts_from_json(data)
+                    posts = extract_posts_from_json(data, group_id)
                     all_posts.extend(posts)
                 except Exception:
                     pass
@@ -133,5 +133,5 @@ def parse_all_captured_responses(input_dir, output_txt_path):
 
 if __name__ == "__main__":
     # Example usage:
-    # parse_all_captured_responses("./scratch/fb_scraper", "./scratch/fb_scraper/scraped_posts_raw.txt")
+    # parse_all_captured_responses("./scratch/fb_scraper", "./scratch/fb_scraper/scraped_posts_raw.txt", "<group_id>")
     pass

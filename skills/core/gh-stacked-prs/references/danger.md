@@ -1,49 +1,49 @@
-# Dangerous operations & hard rules
+# Dangerous operations and hard rules
 
-Read before force-pushing, rebasing shared history, or merging stack bottoms.
-Recovery recipes: [failure-modes.md](failure-modes.md).
+Read this before you force-push, rebase shared history, or merge the bottom of a stack.
+For recovery recipes, see [failure-modes.md](failure-modes.md).
 
 ## Never do these
 
-0. **Claim native stack membership from `--base` / `baseRefName` alone**
-   - `gh pr create --base` does not create a Stack. After dependent creates: `gh stack link` or `submit --auto`, then verify with `view --json` / GraphQL `.stack`.
+0. **Claim native stack membership from `--base` or `baseRefName` alone.**
+   `gh pr create --base` does not create a Stack. After you create dependent PRs, run `gh stack link` or `submit --auto`, then verify with `view --json` or GraphQL `.stack`.
 
-1. **Force-push trunk**
-   - Forbidden targets: `main`, `master`, `dev`, and any protected integration branch.
-   - Includes: `git push --force`, `--force-with-lease`, `-f` to those refs.
-   - If an agent is about to do this: **stop** and ask the user.
+1. **Force-push trunk.**
+   - Forbidden targets: the repo default branch (often `main` or `master`) and any protected integration branch.
+   - This covers `git push --force`, `--force-with-lease`, and `-f` to those refs.
+   - If an agent is about to do this, it must stop and ask the user.
 
-2. **Force-push without lease on collaborative feature branches**
-   - Prefer `git push --force-with-lease` / `gh stack push`.
-   - Bare `--force` can silently delete someone else’s commits.
+2. **Force-push a shared feature branch without a lease.**
+   - Use `git push --force-with-lease` or `gh stack push`.
+   - Bare `--force` can silently delete someone else's commits.
 
-3. **Rewrite history on a branch you do not own**
-   - No rebase/force-push of coworkers’ in-flight branches without explicit approval.
+3. **Rewrite history on a branch you do not own.**
+   Do not rebase or force-push a coworker's in-flight branch without explicit approval.
 
-4. **Land mid-stack or tip before bottom**
-   - Native: use `gh stack merge` (merges contiguous unmerged prefix). Never `gh pr merge` on stacked PRs.
-   - Manual: always land **bottom → tip**.
+4. **Land the middle or tip of a stack before the bottom.**
+   - Native: use `gh stack merge`, which merges the contiguous unmerged prefix. Never use `gh pr merge` on stacked PRs.
+   - Manual: always land from bottom to tip.
 
-5. **Assume squash-merge preserves SHAs**
-   - Native: `gh stack sync` after land. Manual: retarget + `rebase --onto` new trunk.
+5. **Assume a squash merge preserves SHAs.**
+   Native: run `gh stack sync` after a land. Manual: retarget, then `rebase --onto` the new trunk.
 
-6. **Delete the remote parent branch before retargeting children** (manual path)
-   - GitHub may **auto-close** upstack PRs (orphaned tops). Always `gh pr edit --base` first.
+6. **Delete the remote parent branch before you retarget its children (manual path).**
+   GitHub may auto-close upstack PRs and leave orphaned tops. Always run `gh pr edit --base` first.
 
-7. **Open every PR with `--base trunk`**
-   - Reviewers see entire stack cumulative diffs; CI does not match dependency order.
+7. **Open every PR with `--base` set to trunk.**
+   Reviewers then see the cumulative diff of the whole stack, and CI does not follow the dependency order.
 
-8. **Continue upstack rebase after unresolved conflicts**
-   - Abort or finish the current rebase first (`gh stack rebase --continue` / `--abort`).
+8. **Continue an upstack rebase while conflicts are unresolved.**
+   Finish or abort the current rebase first (`gh stack rebase --continue` or `--abort`).
 
-9. **Amend commits already on trunk**
-   - Only amend unpushed or exclusively owned feature-branch commits (then restack children).
+9. **Amend commits that are already on trunk.**
+   Amend only unpushed commits, or commits on a feature branch that only you own. Then restack the children.
 
-10. **Run bare `gh stack` TUI commands in agents**
-    - No bare `view` / `submit` / `merge` / `modify` / `switch`.
+10. **Run bare `gh stack` TUI commands in agents.**
+    No bare `view`, `submit`, or `merge`, and no `modify` or `switch`.
 
-11. **Mix Graphite and `gh stack` on the same chain**
-    - If `.graphite_repo_config` + user wants gt → Graphite skill only.
+11. **Mix Graphite and `gh stack` on the same chain.**
+    If `.graphite_repo_config` exists and the user wants gt, use only the Graphite skill.
 
 ## Safe force-with-lease pattern
 
@@ -52,48 +52,49 @@ git push --force-with-lease origin HEAD
 git push --force-with-lease=refs/heads/my-feature:refs/heads/my-feature
 ```
 
-If rejected: `git fetch` and reconcile — do not escalate to `--force` unless the user explicitly orders it.
+If the push is rejected, run `git fetch` and reconcile. Do not escalate to `--force` unless the user explicitly says to.
 
-## Protected branch checklist (before any push)
+## Protected branch check (before any push)
 
 ```bash
 br=$(git rev-parse --abbrev-ref HEAD)
+trunk=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
 case "$br" in
-  main|master|dev) echo "REFUSING: will not force-push trunk"; exit 1 ;;
+  main|master|"$trunk") echo "REFUSING: will not force-push trunk"; exit 1 ;;
 esac
 ```
 
 ## Merge permissions
 
-- Do not merge unless the user asked **or** standing team rules say to.
-- Native stacks: `gh stack merge <t> --yes [--squash]` only — never `gh pr merge`.
-- Manual / standalone PRs: `gh pr merge` with method per **repo rules**.
-- After merge: native `sync --prune`; manual retarget + restack remaining PRs.
+- Do not merge unless the user asked or the team's standing rules say to.
+- Native stacks: use only `gh stack merge <t> --yes [--squash]`. Never use `gh pr merge`.
+- Manual or standalone PRs: use `gh pr merge` with the method the repo rules require.
+- After a merge: native stacks run `sync --prune`. Manual stacks retarget and restack the remaining PRs.
 
-## Worktrees & multiple checkouts
+## Worktrees and multiple checkouts
 
-- Same branch in two worktrees blocks checkout/rebase.
-- `git fetch --prune origin` before restacking.
+- A branch checked out in two worktrees blocks checkout and rebase.
+- Run `git fetch --prune origin` before you restack.
 
-## Incident: pushed to wrong base / wrong remote
+## Incident: pushed to the wrong base or remote
 
-1. Do not force-push trunk to “fix” it.
-2. Open a revert PR onto trunk if bad commits landed.
-3. For feature-branch mistakes: reset/rebase locally, force-with-lease that feature branch only, fix `gh pr edit --base`.
+1. Do not force-push trunk to fix it.
+2. If bad commits landed on trunk, open a revert PR onto trunk.
+3. For a mistake on a feature branch, reset or rebase locally, force-push that feature branch with a lease, and fix the PR with `gh pr edit --base`.
 
-## Incident: leaked secrets in a stack commit
+## Incident: leaked secret in a stack commit
 
-Follow org incident process. History rewrite of a **feature** branch may be required before merge; once on trunk, rotate secrets and revert — do not rewrite trunk.
+Follow your organization's incident process. You may need to rewrite the history of a feature branch before it merges. Once the commit is on trunk, rotate the secret and revert. Do not rewrite trunk.
 
 ## Agent stop conditions
 
 Stop and report to the user when:
 
-- Restack would require force-pushing trunk
-- Lease push rejected and remote has unknown commits
-- Merge of bottom PR fails checks/reviews and user did not waive
-- Stack parentage is ambiguous without a map
-- Retarget failed and child PR was auto-closed (recover with reopen + `--base`)
-- Exit **9** (stacked PRs unavailable) and user expected native stacks
-- Tip still missing from `view --json` / `.stack` after `link` attempt
-- Cross-fork stack requested (unsupported)
+- A restack would require a force-push to trunk.
+- A lease push is rejected and the remote has unknown commits.
+- The bottom PR fails checks or reviews and the user did not waive them.
+- The stack's parentage is ambiguous and there is no branch map.
+- A retarget failed and the child PR was auto-closed (recover with reopen and `--base`).
+- The command exits 9 (stacked PRs unavailable) and the user expected native stacks.
+- The tip is still missing from `view --json` or `.stack` after a `link` attempt.
+- The user asks for a cross-fork stack, which is unsupported.

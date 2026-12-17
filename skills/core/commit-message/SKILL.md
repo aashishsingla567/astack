@@ -5,15 +5,15 @@ description: Write Conventional Commit messages from staged git changes with con
 
 # Commit message
 
-Write Conventional Commit messages directly from staged changes in the working tree.
+Write Conventional Commit messages from the staged changes.
 
 ## Process
 
 1. Run `git status --short` and `git diff --cached` before writing a message.
 2. Stop and ask if nothing is staged or if the staged diff mixes unrelated changes that belong in separate commits.
-3. Choose one type from the list below, then add an optional lowercase scope in parentheses when a single subsystem changed.
-4. Write a subject line in imperative mood of 50 characters or fewer with no trailing period.
-5. Add a blank line and a short body wrapped at 72 characters only when the diff does not explain why the change happened or when a breaking change needs a `BREAKING CHANGE:` footer.
+3. Choose one type from the list below. If a single subsystem changed, you may add a lowercase scope in parentheses.
+4. Write the subject line in imperative mood, in 50 characters or fewer, with no trailing period.
+5. Add a short body only when the diff does not explain why the change happened, or when a breaking change needs a `BREAKING CHANGE:` footer. Put a blank line before the body and wrap it at 72 characters.
 
 ## Types
 

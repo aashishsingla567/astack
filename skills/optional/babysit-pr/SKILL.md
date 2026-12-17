@@ -8,7 +8,7 @@ description: >-
 
 # PR babysitter
 
-Monitor an open GitHub pull request continuously using [packages/babysit-pr](../../../packages/babysit-pr) until the PR merges, closes, or hits a blocker that needs human help.
+Monitor an open GitHub pull request with [packages/babysit-pr](../../../packages/babysit-pr) until the PR merges, closes, or hits a blocker that needs human help.
 
 Treat a green, mergeable, review-clean snapshot as a progress milestone rather than a reason to stop. Keep watching while the PR stays open so late review comments and merge conflicts surface right away.
 
@@ -88,7 +88,7 @@ Patch code only when logs point to files, tests, lint, types, or build configura
 
 The watcher surfaces published PR issue comments, inline review comments, and review submissions (`COMMENTED`, `APPROVED`, `CHANGES_REQUESTED`). Pending reviews and their inline comments stay hidden and unmarked until the reviewer publishes the review.
 
-By default, the watcher surfaces comments from trusted human authors (`OWNER`, `MEMBER`, `COLLABORATOR`, and the authenticated operator) plus bots whose login matches `--bot-keywords` (default `codex,github-actions`, such as `chatgpt-codex-connector[bot]` and `github-actions[bot]`). Unrelated bot noise is ignored. On a fresh state file, existing published review feedback surfaces right away so open comments are not missed.
+By default, the watcher surfaces comments from trusted human authors (`OWNER`, `MEMBER`, `COLLABORATOR`, and the authenticated operator). It also surfaces bots whose login matches `--bot-keywords` (default `codex,github-actions`, which matches `chatgpt-codex-connector[bot]` and `github-actions[bot]`). It ignores other bots. On a fresh state file, existing published review feedback surfaces right away, so open comments are not missed.
 
 When a published review comment is technically valid and actionable:
 
