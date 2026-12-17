@@ -31,7 +31,7 @@
 
   const raf = document.getElementById("raf2d");
   const rafCtx = raf.getContext("2d");
-  function frame(now) {
+  function draw(now) {
     const angle = (now / 1000) * Math.PI;
     rafCtx.fillStyle = "#13151a";
     rafCtx.fillRect(0, 0, raf.width, raf.height);
@@ -41,9 +41,15 @@
     rafCtx.fillStyle = "#ffd23f";
     rafCtx.fillRect(-60, -8, 120, 16);
     rafCtx.restore();
+  }
+  function frame(now) {
+    draw(now);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  // Called by the probe with its scheduled time (capture.ts `probeScheduleMs`), with the
+  // page clock paused: the canvas shows the frame for that time until the clock resumes.
+  window.fidelityFreeze = (ms) => draw(ms);
 
   function gl(canvas, preserveDrawingBuffer) {
     // A cell that cannot render on the real page says so; the gate then fails the run

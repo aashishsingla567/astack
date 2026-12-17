@@ -19,12 +19,15 @@
   <section class="cell" data-fid-cell="lottie-canvas" data-fid-ready="canvas signal"><span class="label">lottie-canvas</span><div id="lottieCanvas" data-fid-target style="width:200px;height:120px"></div></section>
 </div>
 <script>
+  // The animated charts change data when the gate calls `fidelityUpdateCharts()` before a
+  // probe, never on a timer. Both animations end well inside the probe's settle time
+  // (corpus.ts), so every probe sees the same settled bars on any host.
   const data = [12, 30, 21, 44, 17];
   function option(animated, values) {
     return {
       animation: animated,
-      animationDuration: 2500,
-      animationDurationUpdate: 2500,
+      animationDuration: 1000,
+      animationDurationUpdate: 300,
       animationEasingUpdate: "linear",
       grid: { left: 24, right: 6, top: 8, bottom: 20 },
       xAxis: { type: "category", data: ["A", "B", "C", "D", "E"] },
@@ -43,15 +46,16 @@
     return { chart, animated };
   });
   let step = 0;
-  setInterval(() => {
+  window.fidelityUpdateCharts = () => {
     step++;
     const values = data.map((v, i) => ((v + step * 9 + i * 7) % 55) + 3);
     for (const { chart, animated } of charts) if (animated) chart.setOption(option(true, values));
-  }, 1500);
+  };
 
   // Page-scope readiness signal for the gate. It is not written into the DOM, so the
   // recording does not change because of it.
   window.fidelityReady = new Set();
+  const lotties = [];
   for (const [id, renderer] of [["lottieSvg", "svg"], ["lottieCanvas", "canvas"]]) {
     const container = document.getElementById(id);
     const animation = lottie.loadAnimation({
@@ -61,10 +65,22 @@
       autoplay: true,
       path: "/assets/shape.lottie.json",
     });
+    lotties.push(animation);
     animation.addEventListener("DOMLoaded", () =>
       window.fidelityReady.add(container.closest("[data-fid-cell]").dataset.fidCell),
     );
   }
+  // Called by the probe with its scheduled time (capture.ts `probeScheduleMs`): each
+  // looping animation stops on the frame that time falls on, and plays on afterwards.
+  window.fidelityFreeze = (ms) => {
+    for (const animation of lotties) {
+      if (!animation.totalFrames) continue;
+      animation.goToAndStop(Math.floor((ms / 1000) * animation.frameRate) % animation.totalFrames, true);
+    }
+  };
+  window.fidelityResume = () => {
+    for (const animation of lotties) animation.play();
+  };
 </script>
 </body>
 </html>

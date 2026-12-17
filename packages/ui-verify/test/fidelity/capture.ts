@@ -1,4 +1,4 @@
-import type { Browser, CDPSession, Page } from "@playwright/test";
+import type { Browser, Page, Request } from "@playwright/test";
 import { observeReplay } from "../../src/replay.ts";
 import { array, nullable, number, object, string, type Infer } from "../../src/schema.ts";
 import type { Recording } from "../../src/types.ts";
@@ -55,6 +55,12 @@ export interface ProbeShot {
    * those as media events; the gate removes them before rendering.
    */
   mediaFreeze: { from: number; to: number; videos: number };
+  /**
+   * The seek of CSS and Web Animations to `atMs` (see `probeScheduleMs`): when it started
+   * in wall time and how many animations it set. The gate checks that rrweb recorded no
+   * event between `from` and the probe marker, so the seek itself changed nothing it records.
+   */
+  seek: { from: number; atMs: number; animations: number };
 }
 
 export interface Capture {
@@ -70,6 +76,21 @@ export const captureViewport = { width: 960, height: 720 };
 
 /** rrweb emits a media event once the element fires `pause`/`play`; this covers the delay. */
 const mediaEventSlackMs = 250;
+
+/** Real milliseconds the page runs after load, with the page clock installed, before the first step. */
+export const startWaitMs = 300;
+
+/**
+ * The time a probe puts every CSS animation, CSS transition and Web Animation at: the
+ * scheduled milliseconds since the page clock was installed, `startWaitMs` plus the
+ * `settleMs` of every step up to and including this one. It is set as each animation's
+ * `currentTime`, so an animation reads as if it had started when the clock was installed.
+ * The document timeline is held at playback rate 0 from that point on, so no animation
+ * advances or finishes with wall time, and the same probe sees the same phase on any host.
+ */
+export function probeScheduleMs(steps: ReadonlyArray<{ settleMs: number }>, index: number): number {
+  return steps.slice(0, index + 1).reduce((sum, step) => sum + step.settleMs, startWaitMs);
+}
 
 /**
  * Pauses the page clock just ahead of its current time. The clock keeps flowing between
@@ -92,20 +113,40 @@ async function pauseClock(page: Page): Promise<void> {
 
 /**
  * Freezes the real page, writes a probe marker into the recording and screenshots it.
- * JS time stops through the page clock, CSS and WAAPI animations through the CDP
- * animation playback rate, and videos are paused and resumed around the shot. The list of
- * paused videos stays in a page-scope handle, never in the DOM, so the recorder sees no
- * mutation from the probe.
+ * JS time stops through the page clock and videos are paused and resumed around the shot.
+ * CSS and Web Animations stay frozen through the CDP animation playback rate, which
+ * `capturePage` holds at 0, and are sought to `seekMs`. A page that animates in script on
+ * its own schedule (Lottie) defines page-scope `fidelityFreeze(ms)` and `fidelityResume()`;
+ * the probe calls them so that animation also shows a fixed frame. The list of paused
+ * videos stays in a page-scope handle, never in the DOM, so the recorder sees no mutation
+ * from the probe.
  */
 async function probe(
   page: Page,
-  cdp: CDPSession,
-  { id, dpr }: { id: string; dpr: number },
+  { id, dpr, seekMs }: { id: string; dpr: number; seekMs: number },
 ): Promise<ProbeShot> {
   const frozenAt = Date.now();
   await pauseClock(page);
-  await cdp.send("Animation.enable");
-  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0 });
+  await page.evaluate((ms) => {
+    const freeze: unknown = Reflect.get(window, "fidelityFreeze");
+    if (typeof freeze === "function") Reflect.apply(freeze, window, [ms]);
+  }, seekMs);
+  // Seeking changes no DOM node, so rrweb must record nothing from here to the marker.
+  const seekFrom = Date.now();
+  const animations = await page.evaluate((ms) => {
+    // document.getAnimations() leaves out animations inside shadow trees.
+    const found = new Set<Animation>(document.getAnimations());
+    const visit = (root: Document | ShadowRoot): void => {
+      for (const element of root.querySelectorAll("*")) {
+        if (!element.shadowRoot) continue;
+        for (const animation of element.shadowRoot.getAnimations()) found.add(animation);
+        visit(element.shadowRoot);
+      }
+    };
+    visit(document);
+    for (const animation of found) animation.currentTime = ms;
+    return found.size;
+  }, seekMs);
   const mediaFrom = Date.now();
   const paused = await page.evaluateHandle(() => {
     const list: HTMLVideoElement[] = [];
@@ -158,8 +199,13 @@ async function probe(
               if (!img.complete || img.naturalWidth === 0) return `image ${img.alt || img.src} not loaded`;
             }
           } else if (check.startsWith("font:")) {
+            // document.fonts.check() is true when no face matches, so look for the face itself.
             const family = check.slice(5);
-            if (!document.fonts.check(`16px "${family}"`)) return `font ${family} not loaded`;
+            let loaded = false;
+            for (const face of document.fonts) {
+              if (face.family.replace(/^["']|["']$/g, "") === family && face.status === "loaded") loaded = true;
+            }
+            if (!loaded) return `font ${family} is not a loaded FontFace in document.fonts`;
           } else if (check === "signal") {
             if (!(signals instanceof Set) || !signals.has(name)) return "page did not signal ready";
           } else if (check === "video") {
@@ -223,7 +269,10 @@ async function probe(
   });
   await paused.dispose();
   const mediaTo = Date.now() + mediaEventSlackMs;
-  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+  await page.evaluate(() => {
+    const resume: unknown = Reflect.get(window, "fidelityResume");
+    if (typeof resume === "function") Reflect.apply(resume, window, []);
+  });
   await page.clock.resume();
   // Catch the page clock up with wall time so later documents and timers do not lag.
   await page.clock.fastForward(Math.max(1, Date.now() - frozenAt));
@@ -234,6 +283,7 @@ async function probe(
     png: first,
     frozenIdentical: first.equals(second),
     mediaFreeze: { from: mediaFrom, to: mediaTo, videos },
+    seek: { from: seekFrom, atMs: seekMs, animations },
   };
 }
 
@@ -256,8 +306,19 @@ export async function capturePage({
     serviceWorkers: "block",
   });
   const problems: string[] = [];
+  // The frame's URL when each request started, to tell a request cut off by navigation.
+  const startedOn = new WeakMap<Request, string>();
+  context.on("request", (request) => startedOn.set(request, request.frame().url()));
   context.on("requestfailed", (request) => {
-    problems.push(`request failed: ${request.url()} (${request.failure()?.errorText ?? "unknown"})`);
+    const errorText = request.failure()?.errorText ?? "unknown";
+    if (errorText === "net::ERR_ABORTED") {
+      // Chromium aborts media range requests once it has buffered enough, and every request
+      // of a document that a navigation replaced. Both are expected; any other failure is not.
+      if (request.resourceType() === "media") return;
+      const started = startedOn.get(request);
+      if (started !== undefined && request.frame().url() !== started) return;
+    }
+    problems.push(`request failed: ${request.url()} (${errorText})`);
   });
   context.on("response", (response) => {
     if (response.status() >= 400) problems.push(`HTTP ${response.status()}: ${response.url()}`);
@@ -289,12 +350,15 @@ export async function capturePage({
     await page.evaluate(() => document.fonts.ready.then(() => true));
     // Installed after load so rrweb keeps the real Date.now it captured at startup.
     await page.clock.install();
-    await page.waitForTimeout(300);
+    // CSS and Web Animations move only when a probe seeks them (see `probeScheduleMs`).
+    await cdp.send("Animation.enable");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0 });
+    await page.waitForTimeout(startWaitMs);
     const shots: ProbeShot[] = [];
-    for (const step of spec.probes) {
+    for (const [index, step] of spec.probes.entries()) {
       await step.act?.(page);
       await page.waitForTimeout(step.settleMs);
-      shots.push(await probe(page, cdp, { id: step.id, dpr }));
+      shots.push(await probe(page, { id: step.id, dpr, seekMs: probeScheduleMs(spec.probes, index) }));
     }
     const recording = await finish();
     return { spec, dpr, recording, shots, problems };

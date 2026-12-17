@@ -48,8 +48,8 @@ export interface PageSpec {
   colorScheme?: "light" | "dark";
 }
 
-const timed = (count: number, settleMs: number): ProbeStep[] =>
-  Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, settleMs }));
+const timed = (count: number, settleMs: number, firstSettleMs = settleMs): ProbeStep[] =>
+  Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, settleMs: i === 0 ? firstSettleMs : settleMs }));
 
 const staticCell: CellSpec = { name: "static", class: "static" };
 /** Compares the replay cursor with the real pointer on every probe after the mouse moved. */
@@ -60,6 +60,15 @@ const pointerCell: CellSpec = { name: "cursor-position", class: "pointer" };
  * the batched positions 500 ms later, so a shorter settle probes before the move is recorded.
  */
 export const mouseSettleMs = 700;
+
+/** Gives the animated charts on pages/charts.html their next data set. */
+async function updateCharts(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const update: unknown = Reflect.get(window, "fidelityUpdateCharts");
+    if (typeof update !== "function") throw new Error("charts page has no fidelityUpdateCharts");
+    Reflect.apply(update, window, []);
+  });
+}
 
 async function center(page: Page, selector: string): Promise<{ x: number; y: number }> {
   const box = await page.locator(selector).boundingBox();
@@ -93,7 +102,10 @@ export const corpus: PageSpec[] = [
       { name: "lottie-svg", class: "temporal" },
       { name: "lottie-canvas", class: "temporal" },
     ],
-    probes: timed(5, 700),
+    // Every probe lands after the echarts animation it follows has ended, so host speed
+    // cannot move a bar: p1 waits 2 s for the 1 s initial animation, and each later probe
+    // starts a 300 ms update and waits 900 ms (pages/charts.html).
+    probes: timed(5, 900, 2000).map((step, i) => (i === 0 ? step : { ...step, act: updateCharts })),
   },
   {
     name: "motion",
