@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import {
@@ -6,6 +7,7 @@ import {
   readBundleAsRecording,
   resolveBundleSource,
   streamBundleDocument,
+  writeRecordingTempFile,
 } from "./bundle.ts";
 import { hash, readJSON } from "./core.ts";
 import { replayPlayerHTML } from "./replay-player.ts";
@@ -160,6 +162,7 @@ export async function renderReplayFrames(
     viewport: { width: 1280, height: 800 },
     serviceWorkers: "block",
   });
+  const tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-upload-"));
   const clips: RenderedClip[] = [];
   let frameCount = 0;
   try {
@@ -195,18 +198,20 @@ export async function renderReplayFrames(
         ...(docs.recorderVersion !== undefined ? { recorderVersion: docs.recorderVersion } : {}),
         documents: [doc],
       };
-      await page.setInputFiles("#file", {
-        name: "replay.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(singleDocRecording)),
-      });
-      await page.waitForFunction(
-        (expectedDocId) =>
-          window.uiVerifyFilePlayer?.recording?.documents?.[0]?.documentId === expectedDocId &&
-          Boolean(window.uiVerifyFilePlayer?.player),
-        doc.documentId,
-        { timeout: 30_000 },
-      );
+      const uploadPath = path.join(tempUploadDir, `replay-${index}.json`);
+      await writeRecordingTempFile(uploadPath, singleDocRecording);
+      try {
+        await page.setInputFiles("#file", uploadPath);
+        await page.waitForFunction(
+          (expectedDocId) =>
+            window.uiVerifyFilePlayer?.recording?.documents?.[0]?.documentId === expectedDocId &&
+            Boolean(window.uiVerifyFilePlayer?.player),
+          doc.documentId,
+          { timeout: 30_000 },
+        );
+      } finally {
+        await fs.rm(uploadPath, { force: true });
+      }
 
       const stamps = doc.events.map((e) => e.timestamp);
       const start = Math.min(...stamps);
@@ -262,6 +267,7 @@ export async function renderReplayFrames(
       });
     }
   } finally {
+    await fs.rm(tempUploadDir, { recursive: true, force: true });
     await context.close();
   }
   return clips;

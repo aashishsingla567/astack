@@ -8,6 +8,9 @@ import { writeBundleFromRecording } from "../../src/bundle.ts";
 import { command, hash, readJSON, writeJSON } from "../../src/core.ts";
 import { packageVideo } from "../../src/media.ts";
 import { launchChromium, renderReplayFrames, renderVideo } from "../../src/render-video.ts";
+import { writeReplay } from "../../src/replay.ts";
+import { writeReplayPlayer } from "../../src/replay-player.ts";
+import { writeReplaySteps } from "../../src/replay-steps.ts";
 import { object, parse, string } from "../../src/schema.ts";
 import { syntheticRecording } from "./synthetic-replay.ts";
 
@@ -192,4 +195,73 @@ test("package renders review video directly from a streamed doc bundle", async (
   assert.ok(mapping && mapping.kind === "replay-render");
   assert.equal(mapping.sourceSha256, hash(metaBytes));
   assert.ok((await fs.readdir(caseDir)).includes("doc-1.jsonl.gz"));
+
+  // Tampering with doc-1.jsonl.gz after packaging fails loudly even when meta.json matches sha256.
+  const firstLine = JSON.stringify({ type: 2, timestamp: 1, data: {} }) + "\n";
+  await fs.writeFile(path.join(caseDir, "doc-1.jsonl.gz"), gzipSync(firstLine));
+  await fs.rm(path.join(runDir, "review.mp4"), { force: true });
+  await assert.rejects(packageVideo(runDir), /Replay changed/);
+}, 60_000);
+
+test("writeReplaySteps validates bundle-to-player binding and loads standalone player via temp file", async () => {
+  const browser = await browserForTest();
+  const root = await tmp("ui-verify-steps-bundle-");
+  const baseRec = syntheticRecording();
+  const doc = baseRec.documents[0];
+  assert.ok(doc);
+  const firstSnap = doc.events[1];
+  assert.ok(firstSnap);
+  doc.events.splice(2, 0, {
+    type: 5,
+    timestamp: firstSnap.timestamp + 20,
+    data: { tag: "ui-verify", payload: { kind: "click", target: "Paragraph" } },
+  });
+
+  const reportDir = path.join(root, "report");
+  await writeReplay(baseRec, reportDir);
+
+  const playerDir = path.join(root, "player");
+  await writeReplayPlayer(playerDir);
+
+  const stepsFromInline = await writeReplaySteps(
+    path.join(reportDir, "meta.json"),
+    path.join(reportDir, "replay.html"),
+    path.join(root, "steps-inline"),
+    { browser },
+  );
+  assert.equal(stepsFromInline.steps, 1);
+
+  const stepsFromFilePlayer = await writeReplaySteps(
+    path.join(reportDir, "meta.json"),
+    path.join(playerDir, "index.html"),
+    path.join(root, "steps-file"),
+    { browser },
+  );
+  assert.equal(stepsFromFilePlayer.steps, 1);
+  assert.equal(stepsFromFilePlayer.recordingSha256, stepsFromInline.recordingSha256);
+
+  // Mismatched inline player or arbitrary HTML without uiVerifyFilePlayer must be rejected for bundles.
+  const otherDir = path.join(root, "other-report");
+  await writeReplay(syntheticRecording([100, 200]), otherDir);
+  await assert.rejects(
+    writeReplaySteps(
+      path.join(reportDir, "meta.json"),
+      path.join(otherDir, "replay.html"),
+      path.join(root, "steps-mismatch"),
+      { browser },
+    ),
+    /Player and recording data differ/,
+  );
+
+  const bogusHtml = path.join(root, "bogus.html");
+  await fs.writeFile(bogusHtml, "<!doctype html><html><body>not a player</body></html>");
+  await assert.rejects(
+    writeReplaySteps(
+      path.join(reportDir, "meta.json"),
+      bogusHtml,
+      path.join(root, "steps-bogus"),
+      { browser },
+    ),
+    /Player and recording data differ/,
+  );
 }, 60_000);

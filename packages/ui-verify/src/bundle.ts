@@ -826,6 +826,35 @@ export async function copyBundle(
   return { meta: updated, metaBytes };
 }
 
+/** Writes `recording` as JSON to `filePath` in bounded chunks so large payloads avoid single-string limits. */
+export async function writeRecordingTempFile(filePath: string, recording: Recording): Promise<void> {
+  const fh = await fsp.open(filePath, "w", 0o600);
+  try {
+    const { documents, ...header } = recording;
+    const prefix = JSON.stringify(header);
+    await fh.write(`${prefix.slice(0, -1)},"documents":[`);
+    for (let i = 0; i < documents.length; i++) {
+      const doc = documents[i];
+      if (!doc) continue;
+      if (i > 0) await fh.write(",");
+      const { events, ...docMeta } = doc;
+      const docPrefix = JSON.stringify(docMeta);
+      await fh.write(`${docPrefix.slice(0, -1)},"events":[`);
+      for (let j = 0; j < events.length; j += 500) {
+        const chunk = events
+          .slice(j, j + 500)
+          .map((e) => JSON.stringify(e))
+          .join(",");
+        await fh.write(j > 0 ? `,${chunk}` : chunk);
+      }
+      await fh.write("]}");
+    }
+    await fh.write("]}");
+  } finally {
+    await fh.close();
+  }
+}
+
 /** Writes an existing in-memory `Recording` as a streaming gzip JSONL bundle. */
 export async function writeBundleFromRecording(
   recording: Recording,

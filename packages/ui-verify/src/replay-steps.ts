@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
@@ -6,6 +7,7 @@ import {
   bundleMetaSchema,
   readBundleAsRecording,
   resolveBundleSource,
+  writeRecordingTempFile,
 } from "./bundle.ts";
 import { validateRecording } from "./replay.ts";
 import { hash, writeJSON } from "./core.ts";
@@ -377,18 +379,26 @@ export async function writeReplaySteps(
     await page.goto(playerURL);
     const hasFilePlayer = await page.evaluate(() => Boolean(window.uiVerifyFilePlayer));
     if (hasFilePlayer) {
-      await page.setInputFiles("#file", {
-        name: "replay.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(recording)),
+      const tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-steps-upload-"));
+      try {
+        const uploadPath = path.join(tempUploadDir, "replay.json");
+        await writeRecordingTempFile(uploadPath, recording);
+        await page.setInputFiles("#file", uploadPath);
+        await page.waitForFunction(() => Boolean(window.uiVerifyFilePlayer?.player), null, {
+          timeout: 10_000,
+        });
+      } finally {
+        await fs.rm(tempUploadDir, { recursive: true, force: true });
+      }
+    } else {
+      await page.waitForFunction(() => Boolean(window.uiVerifyReplayPlayer), null, {
+        timeout: 10_000,
       });
     }
-    await page.waitForFunction(() => Boolean(window.uiVerifyReplayPlayer || window.uiVerifyFilePlayer?.player), null, {
-      timeout: 10_000,
-    });
     await page.addStyleTag({
-      content:
-        "#screen{overflow:visible;border:0}body{margin:0}body>*:not(#screen){display:none!important}",
+      content: hasFilePlayer
+        ? "#screen{overflow:visible;border:0}body{margin:0}body>*:not(.player-frame){display:none!important}.player-frame{border:0;border-radius:0}#empty,#playbackTools,.rr-controller{display:none!important}"
+        : "#screen{overflow:visible;border:0}body{margin:0}body>*:not(#screen){display:none!important}",
     });
     let imageBytes = 0;
     for (const step of report.steps) {
