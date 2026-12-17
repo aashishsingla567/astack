@@ -18,9 +18,17 @@ export type OverlayProjectSelection =
   | { ok: true; project: PlaywrightTestProject }
   | { ok: false; error: OverlayProjectError };
 
-/** Playwright runs Chromium unless `browserName` or a device's `defaultBrowserType` says otherwise. */
-function browserOf(project: PlaywrightTestProject, baseUse: Use): string {
-  return project.use?.browserName ?? project.use?.defaultBrowserType ?? baseUse?.browserName ?? baseUse?.defaultBrowserType ?? "chromium";
+/**
+ * Playwright merges the config `use` with the project `use`, then runs `browserName`, else a
+ * device's `defaultBrowserType`, else Chromium.
+ */
+function browserOf(projectUse: Use, baseUse: Use): string {
+  const use = { ...baseUse, ...projectUse };
+  return use.browserName ?? use.defaultBrowserType ?? "chromium";
+}
+
+function hasLinks(project: PlaywrightTestProject): boolean {
+  return (project.dependencies?.length ?? 0) > 0 || Boolean(project.teardown);
 }
 
 function nameOf(project: PlaywrightTestProject): string {
@@ -56,11 +64,12 @@ export function selectOverlayProject(
   if (options.projectName !== undefined) {
     chosen = projects.find((p) => p.name === options.projectName);
     if (!chosen) return fail("project-not-found", `Playwright project "${options.projectName}" was not found (projects: ${names}).`);
-    const browser = browserOf(chosen, options.baseUse);
+    const browser = browserOf(chosen.use, options.baseUse);
     if (browser !== "chromium") return fail("no-chromium-project", `Playwright project "${options.projectName}" runs ${browser}, not Chromium.`);
   } else {
     const linked = new Set(projects.flatMap((p) => [...(p.dependencies ?? []), ...(p.teardown ? [p.teardown] : [])]));
-    chosen = projects.find((p) => browserOf(p, options.baseUse) === "chromium" && !(p.name && linked.has(p.name)));
+    const candidates = projects.filter((p) => browserOf(p.use, options.baseUse) === "chromium" && !(p.name && linked.has(p.name)));
+    chosen = candidates.find((p) => !hasLinks(p)) ?? candidates[0];
     if (!chosen) return fail("no-chromium-project", `No Chromium project found in the Playwright config (projects: ${names}).`);
   }
   const error = isolationError(chosen);
@@ -91,6 +100,9 @@ export function buildOverlayConfig(base: PlaywrightTestConfig | undefined, optio
     if (!selection.ok) throw selection.error;
     const chosen = selection.project;
     selected = [{ ...chosen, retries: 0, repeatEach: 1, use: { ...base?.use, ...chosen.use, ...forcedUse } }];
+  } else {
+    const browser = browserOf(undefined, base?.use);
+    if (browser !== "chromium") throw new OverlayProjectError("no-chromium-project", `The Playwright config runs ${browser}, not Chromium.`);
   }
   return {
     ...base,

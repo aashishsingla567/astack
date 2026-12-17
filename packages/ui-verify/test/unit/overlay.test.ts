@@ -43,6 +43,39 @@ test("selectOverlayProject skips a setup project that other projects depend on",
   assert.equal(selected.project.name, "fixture-chrome");
 });
 
+test("selectOverlayProject merges config and project use like Playwright", () => {
+  const projects: PlaywrightTestProject[] = [
+    { name: "desktop-chrome", use: { defaultBrowserType: "chromium" } },
+    { name: "plain" },
+  ];
+
+  const selected = selectOverlayProject(projects, { baseUse: { browserName: "firefox" } });
+  assert.equal(selected.ok, false);
+  if (selected.ok) return;
+  assert.equal(selected.error.code, "no-chromium-project");
+});
+
+test("selectOverlayProject prefers a Chromium project with no dependencies", () => {
+  const projects: PlaywrightTestProject[] = [
+    { name: "setup" },
+    { name: "app", dependencies: ["setup"] },
+    { name: "fixture-chrome" },
+  ];
+
+  const selected = selectOverlayProject(projects);
+  assert.equal(selected.ok, true);
+  if (!selected.ok) return;
+  assert.equal(selected.project.name, "fixture-chrome");
+});
+
+test("buildOverlayConfig rejects a config without projects that runs another browser", () => {
+  assert.throws(
+    () => buildOverlayConfig({ use: { browserName: "webkit" } }, baseOptions),
+    (err: unknown) => err instanceof OverlayProjectError && err.code === "no-chromium-project" && err.message.includes("webkit"),
+  );
+  assert.equal(buildOverlayConfig({ use: { browserName: "chromium" } }, baseOptions).projects, undefined);
+});
+
 test("selectOverlayProject errors when no Chromium project exists", () => {
   const projects: PlaywrightTestProject[] = [
     { name: "firefox", use: { browserName: "firefox" } },
