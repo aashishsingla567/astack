@@ -24,11 +24,11 @@ import {
 import { publish } from "./publish.ts";
 import { runRecord } from "./record.ts";
 import {
-  errorMessage,
   jsonSchemaFor,
   resolveSchemaName,
   schemaNames,
 } from "./schemas.ts";
+import { errorMessage } from "./util.ts";
 
 type DoctorTarget = "check" | "video" | "publish" | "walkthrough";
 

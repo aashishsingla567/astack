@@ -32,7 +32,6 @@ import {
   withApp,
 } from "./project.ts";
 import {
-  errorMessage,
   parse,
   verdictRecordSchema,
   type Identity,
@@ -40,6 +39,7 @@ import {
   type VerdictRecord,
   type VerdictTestRecord,
 } from "./schemas.ts";
+import { errorMessage } from "./util.ts";
 
 export { buildResultPayload, type CheckBundleInfo };
 
@@ -290,6 +290,34 @@ export async function summarizeCheckCases(
   return { bundles, cases, errors };
 }
 
+export function createInterruptibleResultSaver<T>(save: (data: T) => Promise<void>): {
+  markInterrupted: () => void;
+  saveFinal: (data: T) => Promise<void>;
+  saveInterrupted: (data: T) => Promise<void>;
+} {
+  let interrupted = false;
+  let inFlight: Promise<void> | undefined;
+
+  return {
+    markInterrupted() {
+      interrupted = true;
+    },
+    saveFinal(data) {
+      if (interrupted) return Promise.resolve();
+      const next = save(data);
+      inFlight = next;
+      return next;
+    },
+    saveInterrupted(data) {
+      interrupted = true;
+      const run = () => save(data);
+      const next = inFlight ? inFlight.then(run, run) : run();
+      inFlight = next;
+      return next;
+    },
+  };
+}
+
 /** Runs Playwright checks against an owned app server and formats the verdict contract. */
 export async function runCheck(options: CheckOptions = {}): Promise<CheckResult> {
   const capMs = options.capMs === undefined ? VERB_CAPS_MS.check : options.capMs;
@@ -404,11 +432,11 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
       ...extra,
     });
 
-  let interrupted = false;
+  const resultSaver = createInterruptibleResultSaver(saveResult);
   const unregisterInterruptCleanup = registerInterruptCleanup(async () => {
-    interrupted = true;
+    resultSaver.markInterrupted();
     await fs.rm(overlayPath, { force: true });
-    await saveResult({
+    await resultSaver.saveInterrupted({
       testFiles: {},
       executionStatus: "unverified",
       evidenceStatus: "incomplete",
@@ -467,14 +495,12 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
       testFiles[rel] = hash(await fs.readFile(resolved));
     }
 
-    if (!interrupted) {
-      await saveResult({
-        testFiles,
-        executionStatus: EXIT_EXECUTION_STATUS[rendered.exitCode],
-        counts: rendered.counts,
-        cases: summarized.cases,
-      });
-    }
+    await resultSaver.saveFinal({
+      testFiles,
+      executionStatus: EXIT_EXECUTION_STATUS[rendered.exitCode],
+      counts: rendered.counts,
+      cases: summarized.cases,
+    });
 
     return {
       exitCode: rendered.exitCode,

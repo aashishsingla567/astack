@@ -7,10 +7,13 @@ import path from "node:path";
 import { openBundleWriter } from "../../src/bundle.ts";
 import {
   buildResultPayload,
+  createInterruptibleResultSaver,
   renderCheckVerdicts,
   summarizeCheckCases,
   type CheckBundleInfo,
 } from "../../src/check.ts";
+import { writeJSON } from "../../src/fsutil.ts";
+import { readJSON } from "../../src/proc.ts";
 import type { VerdictRecord } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -298,4 +301,60 @@ test("result.json maps truncated and error bundles to evidenceStatus incomplete"
   });
   assert.equal(payload.evidenceStatus, "incomplete");
   assert.equal(payload.executionStatus, "unverified");
+});
+
+test("createInterruptibleResultSaver serializes late interrupt after in-flight final save and skips final save if interrupted first", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-check-saver-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const resultFile = path.join(root, "result.json");
+
+  let releaseInFlight: (() => void) | undefined;
+  const inFlightStarted = Promise.withResolvers<void>();
+  let activeWrites = 0;
+  let maxConcurrentWrites = 0;
+  const writeOrder: string[] = [];
+
+  const saver = createInterruptibleResultSaver<{ executionStatus: string }>(async (data) => {
+    activeWrites++;
+    maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+    writeOrder.push(`start:${data.executionStatus}`);
+    if (data.executionStatus === "passed") {
+      inFlightStarted.resolve();
+      await new Promise<void>((resolve) => {
+        releaseInFlight = resolve;
+      });
+    }
+    await writeJSON(resultFile, data);
+    writeOrder.push(`end:${data.executionStatus}`);
+    activeWrites--;
+  });
+
+  const finalPromise = saver.saveFinal({ executionStatus: "passed" });
+  await inFlightStarted.promise;
+
+  // Late interrupt arrives while saveFinal is still in flight; it must wait and overwrite last.
+  const interruptPromise = saver.saveInterrupted({ executionStatus: "unverified" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(writeOrder, ["start:passed"]);
+
+  releaseInFlight?.();
+  await Promise.all([finalPromise, interruptPromise]);
+
+  assert.equal(maxConcurrentWrites, 1);
+  assert.deepEqual(writeOrder, [
+    "start:passed",
+    "end:passed",
+    "start:unverified",
+    "end:unverified",
+  ]);
+  assert.deepEqual(await readJSON(resultFile), { executionStatus: "unverified" });
+
+  // When interrupted before saveFinal starts, saveFinal must not overwrite the interrupted result.
+  const beforeSaver = createInterruptibleResultSaver<{ executionStatus: string }>(async (data) => {
+    await writeJSON(resultFile, data);
+  });
+  beforeSaver.markInterrupted();
+  await beforeSaver.saveInterrupted({ executionStatus: "unverified" });
+  await beforeSaver.saveFinal({ executionStatus: "passed" });
+  assert.deepEqual(await readJSON(resultFile), { executionStatus: "unverified" });
 });

@@ -8,13 +8,13 @@ import type { Browser, BrowserType } from "@playwright/test";
 import { writeJSON } from "./fsutil.ts";
 import { command, freePort, hash, isErrnoCode, readJSON, spawnOwned } from "./proc.ts";
 import {
-  errorMessage,
   packageVersionSchema,
   parse,
   projectConfigSchema,
   type Identity,
   type ProjectConfig,
 } from "./schemas.ts";
+import { errorMessage } from "./util.ts";
 
 export type { ProjectConfig };
 

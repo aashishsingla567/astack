@@ -4,7 +4,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { errorMessage, isRecord } from "./schemas.ts";
+import { errorMessage, isRecord } from "./util.ts";
 
 export const VERB_CAPS_MS = {
   doctor: 60_000,

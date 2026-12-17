@@ -1,6 +1,7 @@
 import path from "node:path";
 import { test as base, expect, type Page } from "@playwright/test";
-import { isRecord, parseIdentity, type Identity } from "../schemas.ts";
+import { parseIdentity, type Identity } from "../schemas.ts";
+import { isRecord } from "../util.ts";
 import { attachCapture } from "./attach.ts";
 import { caseIdForTest } from "./identity.ts";
 import { isLocatorErrorText, stripAnsi } from "./reporter.ts";

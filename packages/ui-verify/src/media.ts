@@ -11,7 +11,6 @@ import {
 } from "./render-video.ts";
 import type { Browser } from "@playwright/test";
 import {
-  errorMessage,
   packageResultSchema,
   packagedReviewMetadataSchema,
   parse,
@@ -100,7 +99,10 @@ async function assemble(
   const reviewPath = path.join(runDir, "review.json");
   const rawPrior = await readJSON(reviewPath).catch((error: unknown) => {
     if (isErrnoCode(error, "ENOENT")) return null;
-    throw new Error(`Invalid ${reviewPath}: ${errorMessage(error)}`, { cause: error });
+    if (error instanceof SyntaxError) {
+      throw new Error(`Invalid ${reviewPath}: ${error.message}`, { cause: error });
+    }
+    throw error;
   });
   const prior =
     rawPrior === null ? null : parse(packagedReviewMetadataSchema, rawPrior, reviewPath);

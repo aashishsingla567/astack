@@ -10,7 +10,6 @@ import {
   bundleDocumentMetaSchema,
   bundleMetaSchema,
   bundleStatusSchema,
-  errorMessage,
   legacyRecordingSchema,
   parse,
   rrwebEventSchema,
@@ -24,6 +23,7 @@ import {
   type ResultJson,
   type RrwebEvent,
 } from "./schemas.ts";
+import { errorMessage } from "./util.ts";
 
 export {
   bundleDocumentMetaSchema,

@@ -20,7 +20,7 @@ import {
 } from "../../src/bundle.ts";
 import { renderCheckVerdicts, type CheckBundleInfo } from "../../src/check.ts";
 import { writeReplay } from "../../src/replay.ts";
-import { isRecord } from "../../src/schemas.ts";
+import { isRecord } from "../../src/util.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

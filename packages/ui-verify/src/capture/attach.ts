@@ -6,12 +6,12 @@ import {
 } from "../bundle.ts";
 import { rrwebAssets } from "../project.ts";
 import {
-  errorMessage,
   formatZodIssues,
   replayBatchPayloadSchema,
   type Identity,
   type ReplayBatchPayload,
 } from "../schemas.ts";
+import { errorMessage } from "../util.ts";
 import { installRecorder } from "./recorder.ts";
 
 let cachedRecorderBundle: string | undefined;

@@ -35,3 +35,24 @@ test("packageVideo throws instead of swallowing corrupted review.json", async ()
       error.cause instanceof SyntaxError,
   );
 });
+
+test("packageVideo rethrows non-SyntaxError review.json read failures unchanged", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-media-eisdir-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const runDir = path.join(root, "20261217-1200-abcd");
+  await fs.mkdir(path.join(runDir, "review.json"), { recursive: true });
+  await writeJSON(path.join(runDir, "result.json"), {
+    id: path.basename(runDir),
+    runDir,
+    cases: [],
+  });
+
+  await assert.rejects(
+    packageVideo(runDir),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "EISDIR" &&
+      !/^Invalid /.test(error.message),
+  );
+});
