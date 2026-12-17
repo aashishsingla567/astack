@@ -96,6 +96,9 @@ export async function verifyEncodedVideo(
   return assertVideoProbe(raw, plannedFrames);
 }
 
+/** ffmpeg reads `-maxrate` and `-bufsize` as 32-bit ints, and bufsize is twice the maxrate. */
+export const MAX_X264_BITRATE = Math.floor((2 ** 31 - 1) / 2);
+
 /** Computes the target H.264 maxrate from the run's byte budget and planned duration. */
 export function computeMaxBitrate(
   maxBytes: number,
@@ -112,7 +115,7 @@ export function computeMaxBitrate(
       "Video budget too small for readable scoped capture; narrow the scope or increase it",
     );
   }
-  return bitrate;
+  return Math.min(bitrate, MAX_X264_BITRATE);
 }
 
 export interface EncodeSessionOptions {
@@ -147,7 +150,7 @@ export async function encodePngPipe(
     throw new Error("Cannot encode zero planned frames");
   }
 
-  const bitrate = Math.min(computeMaxBitrate(maxBytes, plannedFrames, fps), 1_000_000_000);
+  const bitrate = computeMaxBitrate(maxBytes, plannedFrames, fps);
   const resolvedOut = path.resolve(outPath);
   await fs.mkdir(path.dirname(resolvedOut), { recursive: true });
   const tempOut = `${resolvedOut}.${process.pid}.${Date.now()}.tmp.mp4`;

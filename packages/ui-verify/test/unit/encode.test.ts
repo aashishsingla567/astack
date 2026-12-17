@@ -9,6 +9,7 @@ import { command, hash } from "../../src/proc.ts";
 import {
   assertVideoProbe,
   computeMaxBitrate,
+  MAX_X264_BITRATE,
   encodePngPipe,
   packageVideo,
   verifyEncodedVideo,
@@ -112,6 +113,7 @@ test("computeMaxBitrate enforces the 500kbps readability floor", () => {
   assert.equal(computeMaxBitrate(8_000_000, 300, 30), 5_760_000);
   assert.throws(() => computeMaxBitrate(100_000, 600, 30), /Video budget too small/);
   assert.throws(() => computeMaxBitrate(8_000_000, 0, 30), /Cannot encode zero frames/);
+  assert.equal(computeMaxBitrate(8_000_000, 1, 30), MAX_X264_BITRATE);
 });
 
 test("encodePngPipe converts RGB input with bt709 color matrix within +-3 per channel", async () => {
@@ -143,6 +145,8 @@ test("encodePngPipe converts RGB input with bt709 color matrix within +-3 per ch
     outPath,
     "-frames:v",
     "1",
+    "-vf",
+    "scale=in_color_matrix=bt709:in_range=tv",
     "-f",
     "rawvideo",
     "-pix_fmt",

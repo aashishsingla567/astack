@@ -755,6 +755,45 @@ test("full-snapshot canvas with rr_dataURL renders its solid colour on frame 0",
     ],
   };
 
+  // The first seek must report the canvas the initial snapshot rebuild drew, so settle waits for it.
+  const bundle = await renderPageDocument({ width: 320, height: 240 });
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 240 },
+    serviceWorkers: "block",
+  });
+  cleanups.push(() => context.close());
+  const docNdjson = rec.documents[0]?.events.map((e) => JSON.stringify(e)).join("\n") ?? "";
+  await context.route("**/*", (route) => route.abort("blockedbyclient"));
+  await context.route(`${RENDER_ORIGIN}/events/**`, (route) =>
+    route.fulfill({ status: 200, contentType: "application/x-ndjson", body: docNdjson }),
+  );
+  await context.route(RENDER_PAGE_URL, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      headers: { "content-security-policy": bundle.csp },
+      body: bundle.html,
+    }),
+  );
+  const page = await context.newPage();
+  await page.goto(RENDER_PAGE_URL, { waitUntil: "domcontentloaded" });
+  // Separate evaluate calls, as the session makes them, so rrweb's deferred snapshot rebuild runs first.
+  await page.evaluate(async () => {
+    const api = window.uiVerifyRender;
+    if (!api) throw new Error("missing render api");
+    await api.loadDocument("doc-0");
+  });
+  await page.waitForFunction(() => {
+    const iframe = document.querySelector("#replayer-root iframe");
+    return iframe instanceof HTMLIFrameElement && iframe.contentDocument?.querySelector("canvas") !== null;
+  });
+  const firstSeek = await page.evaluate(() => {
+    const api = window.uiVerifyRender;
+    if (!api) throw new Error("missing render api");
+    return api.seek(0);
+  });
+  assert.deepEqual(firstSeek.touchedCanvases, [6]);
+
   const rendered = await renderRecordingToPngs(browser, rec, {
     fps: 24,
     includeCard: false,

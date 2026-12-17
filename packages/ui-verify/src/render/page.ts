@@ -67,7 +67,6 @@ export interface RenderPageApi {
 export interface RenderPageBundle {
   html: string;
   csp: string;
-  nonce: string;
 }
 
 function buildRenderPageCsp(nonce: string): string {
@@ -471,7 +470,7 @@ html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>ui-verify render</title><style>${rrwebCss}
 ${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><div id="overlay"><div id="skip-badge" hidden></div><div id="case-card" hidden><div id="case-card-id"></div><div id="case-card-outcome"></div><div id="case-card-note" hidden></div></div></div></div><!-- ${notices.replace(/--/g, "—")} --><script nonce="${nonce}">${rrwebUmd.replace(/<\/script/gi, "<\\/script")}</script><script nonce="${nonce}">(${installRenderPageRuntime.toString()})(${createStripHandlersPlugin.toString()},${createCanvasTouchedPlugin.toString()},${DEFAULT_SETTLE_TIMEOUT_MS});</script></body></html>`;
 
-  return { html, csp, nonce };
+  return { html, csp };
 }
 
 /** Returns the render page HTML with default dimensions. */
