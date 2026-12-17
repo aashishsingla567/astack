@@ -1,8 +1,15 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readBundleAsRecording, resolveBundleSource } from "./bundle.ts";
+import { gunzipSync } from "node:zlib";
+import {
+  bundleDigest,
+  bundleMetaSchema,
+  readBundleAsRecording,
+  resolveBundleSource,
+} from "./bundle.ts";
 import { validateRecording } from "./replay.ts";
 import { hash, writeJSON } from "./core.ts";
+import { parse } from "./schema.ts";
 import type { Browser } from "@playwright/test";
 import {
   actionPayload,
@@ -298,17 +305,57 @@ export async function writeReplaySteps(
   const recordingBytes = await fs.readFile(hashTarget);
   const html = await fs.readFile(playerFile, "utf8");
   const embedded = html.match(/atob\('([A-Za-z0-9+/=]+)'\)/)?.[1];
-  if (resolved.kind === "file" && embedded) {
-    if (hash(Buffer.from(embedded, "base64")) !== hash(recordingBytes)) {
+  let recordingSha256 = hash(recordingBytes);
+  if (resolved.kind === "bundle") {
+    const meta = parse(
+      bundleMetaSchema,
+      JSON.parse(recordingBytes.toString("utf8")),
+      "bundle meta.json",
+    );
+    if (
+      meta.status !== "recording" &&
+      meta.status !== "error" &&
+      meta.documents.some((doc) => !doc.sha256)
+    ) {
+      throw new Error("Replay changed after recording: missing document digest");
+    }
+    recordingSha256 = bundleDigest(recordingBytes, meta);
+    if (embedded) {
+      const playerBundleSha = html.match(/<!-- ui-verify:bundle:([a-f0-9]{64}) -->/)?.[1];
+      if (playerBundleSha !== recordingSha256) {
+        throw new Error("Player and recording data differ");
+      }
+      const embeddedRecording = validateRecording(
+        JSON.parse(gunzipSync(Buffer.from(embedded, "base64")).toString("utf8")),
+      );
+      if (
+        embeddedRecording.documents.length !== recording.documents.length ||
+        embeddedRecording.documents.some((doc, idx) => {
+          const expectedDoc = recording.documents[idx];
+          return (
+            !expectedDoc ||
+            doc.documentId !== expectedDoc.documentId ||
+            (doc.url ?? "") !== (expectedDoc.url ?? "") ||
+            hash(JSON.stringify(doc.events)) !== hash(JSON.stringify(expectedDoc.events))
+          );
+        })
+      ) {
+        throw new Error("Player and recording data differ");
+      }
+    } else if (!html.includes("uiVerifyFilePlayer")) {
       throw new Error("Player and recording data differ");
     }
-  } else if (resolved.kind === "file" && !html.includes("uiVerifyFilePlayer")) {
+  } else if (embedded) {
+    if (hash(Buffer.from(embedded, "base64")) !== recordingSha256) {
+      throw new Error("Player and recording data differ");
+    }
+  } else if (!html.includes("uiVerifyFilePlayer")) {
     throw new Error("Player and recording data differ");
   }
   const report = {
     ...planReplaySteps(recording, { maxSteps }),
     context: details,
-    recordingSha256: hash(recordingBytes),
+    recordingSha256,
   };
   await fs.mkdir(outDir, { recursive: true });
   if ((await fs.readdir(outDir)).length) throw new Error("Step evidence directory must be empty");

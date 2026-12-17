@@ -2,8 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import {
+  bundleMetaSchema,
   readBundleAsRecording,
-  readBundleMeta,
   resolveBundleSource,
   streamBundleDocument,
 } from "./bundle.ts";
@@ -14,6 +14,7 @@ import { encodeClips, type Clip } from "./encode.ts";
 import { frameOffsets, inactiveSpans, inactivePeriodThreshold, skipPlayMs } from "./replay-skip.ts";
 import { recordedViewport } from "./rrweb-events.ts";
 import type { Browser } from "@playwright/test";
+import { parse } from "./schema.ts";
 import { isRecord, type Recording, type ReplayDocument, type RrwebEvent } from "./types.ts";
 
 export const renderFps = 10;
@@ -102,13 +103,20 @@ async function openDocumentSource(
     if (sha256 && hash(metaBytes) !== sha256) {
       throw new Error("Replay changed after recording");
     }
-    const meta = await readBundleMeta(resolved.metaPath);
+    const meta = parse(
+      bundleMetaSchema,
+      JSON.parse(metaBytes.toString("utf8")),
+      "bundle meta.json",
+    );
     return {
       recorderVersion: meta.recorderVersion,
       count: meta.documents.length,
       async at(index) {
         const docMeta = meta.documents[index];
         if (!docMeta) throw new Error(`Missing document ${index}`);
+        if (meta.status !== "recording" && meta.status !== "error" && !docMeta.sha256) {
+          throw new Error(`Replay changed after recording: missing sha256 for doc-${docMeta.n}.jsonl.gz`);
+        }
         const events: RrwebEvent[] = [];
         for await (const event of streamBundleDocument(resolved.dir, docMeta.n)) {
           events.push(event);

@@ -4,6 +4,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import {
+  bundleDigest,
   copyBundle,
   DEFAULT_BUNDLE_MAX_BYTES,
   openBundleWriter,
@@ -406,12 +407,17 @@ export function readableTimeline(
   return lines.join("\n") + "\n";
 }
 
-async function buildInlinePlayerHTML(compressed: Buffer, text: string): Promise<string> {
+async function buildInlinePlayerHTML(
+  compressed: Buffer,
+  text: string,
+  bundleSha256?: string,
+): Promise<string> {
   const css = await fs.readFile(path.join(dist, "style.min.css"), "utf8");
   const data64 = compressed.toString("base64");
+  const bundleMarker = bundleSha256 ? `\n<!-- ui-verify:bundle:${bundleSha256} -->` : "";
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src about: blob:; connect-src 'none'">
-<title>UI replay</title><style>${css}\nbody{font:16px system-ui;margin:1rem;background:#f6f7f9;color:#152034}button,select,input{font:inherit;margin:.3rem;padding:.4rem}#screen{overflow:auto;background:white;border:1px solid #b9c4d4;min-height:10rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}</style>
+<title>UI replay</title>${bundleMarker}<style>${css}\nbody{font:16px system-ui;margin:1rem;background:#f6f7f9;color:#152034}button,select,input{font:inherit;margin:.3rem;padding:.4rem}#screen{overflow:auto;background:white;border:1px solid #b9c4d4;min-height:10rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}</style>
 <h1>UI replay</h1><p>Local rrweb playback. Network access is blocked. External assets, canvas and uninstrumented frames may be missing.</p>
 <label>Document <select id="documents"></select></label><button id="play">Play</button><button id="pause">Pause</button><label>Seek <input id="seek" type="range" min="0" value="0" step="100"></label><output id="status">Loading…</output>
 <div id="screen"></div><details open><summary>LLM-readable evidence</summary><pre id="evidence"></pre></details>
@@ -442,7 +448,7 @@ export async function writeReplay(
   if (!/^[\w-]+$/.test(name)) throw new Error("Invalid replay filename");
   await fs.mkdir(outDir, { recursive: true });
   const targetBundleDir = details.bundleDir ?? outDir;
-  await writeBundleFromRecording(recording, targetBundleDir, {
+  const bundleMeta = await writeBundleFromRecording(recording, targetBundleDir, {
     caseId: recording.caseId ?? name,
     ...(details.requirement !== undefined ? { requirement: details.requirement } : {}),
     ...(details.expected !== undefined ? { expected: details.expected } : {}),
@@ -451,7 +457,7 @@ export async function writeReplay(
   const metaBytes = await fs.readFile(path.join(targetBundleDir, "meta.json"));
   const compressed = gzipSync(JSON.stringify(recording));
   const text = readableTimeline(recording, details);
-  const html = await buildInlinePlayerHTML(compressed, text);
+  const html = await buildInlinePlayerHTML(compressed, text, bundleDigest(metaBytes, bundleMeta));
   await Promise.all([
     fs.writeFile(path.join(outDir, `${name}.json.gz`), compressed, { mode: 0o600 }),
     fs.writeFile(path.join(outDir, `${name}.txt`), text, { mode: 0o600 }),

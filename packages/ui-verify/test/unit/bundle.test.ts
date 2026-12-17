@@ -5,6 +5,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
+  bundleDigest,
+  copyBundle,
   DEFAULT_BUNDLE_MAX_BYTES,
   openBundleWriter,
   readBundleAsRecording,
@@ -12,8 +14,12 @@ import {
   readableTimelineFromBundle,
   streamBundleDocument,
   streamBundleDocuments,
+  writeBundleFromRecording,
 } from "../../src/bundle.ts";
+import { gzipSync } from "node:zlib";
+import { readReplayReceipt, writeReplay } from "../../src/replay.ts";
 import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
+import { isRecord } from "../../src/schema.ts";
 import type { TestAttempt } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -362,4 +368,122 @@ test("bundle writer catches stream errors without uncaught exceptions and reconc
   assert.equal(reconciled.cases[0]?.replay?.status, "error");
   assert.equal(reconciled.cases[0]?.evidenceStatus, "incomplete");
   assert.match(reconciled.cases[0]?.reasons.join(" ") ?? "", /Capture error: Simulated sink write failure/);
+});
+
+test("bundle records per-document sha256 on stream close and rejects tampered documents or missing digests", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-digest-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const bundleDir = path.join(root, "bundle");
+  const meta = await writeBundleFromRecording(
+    {
+      version: 1,
+      provider: "rrweb",
+      recorderVersion: "2.2.0",
+      runId: "run-digest",
+      caseId: "CASE-DIG",
+      source: "automated",
+      documents: [
+        {
+          documentId: "50000000-0000-4000-8000-000000000001",
+          url: "https://fixture.test/",
+          events: [
+            { type: 2, timestamp: 1000, data: {} },
+            { type: 5, timestamp: 1100, data: { tag: "ui-verify", payload: { kind: "end" } } },
+          ],
+        },
+      ],
+    },
+    bundleDir,
+    { caseId: "CASE-DIG" },
+  );
+  const docSha = meta.documents[0]?.sha256;
+  assert.ok(typeof docSha === "string" && /^[a-f0-9]{64}$/.test(docSha));
+
+  // Tamper with doc-1.jsonl.gz while keeping valid gzipped rrweb JSONL and untouched meta.json.
+  const tamperedLine = JSON.stringify({ type: 2, timestamp: 9999, data: {} }) + "\n";
+  await fs.writeFile(path.join(bundleDir, "doc-1.jsonl.gz"), gzipSync(tamperedLine));
+
+  await assert.rejects(readBundleAsRecording(bundleDir), /Replay changed after recording/);
+  await assert.rejects(readableTimelineFromBundle(bundleDir), /Replay changed after recording/);
+  await assert.rejects(
+    copyBundle(bundleDir, path.join(root, "copied")),
+    /Replay changed after recording/,
+  );
+  await assert.rejects(
+    (async () => {
+      for await (const _ev of streamBundleDocument(bundleDir, 1)) {
+        /* drain stream to verify trailing digest */
+      }
+    })(),
+    /Replay changed after recording/,
+  );
+
+  // Removing sha256 from a finalized bundle meta also fails loudly.
+  const rawMeta: unknown = JSON.parse(await fs.readFile(path.join(bundleDir, "meta.json"), "utf8"));
+  assert.ok(isRecord(rawMeta) && Array.isArray(rawMeta.documents) && isRecord(rawMeta.documents[0]));
+  Reflect.deleteProperty(rawMeta.documents[0], "sha256");
+  await fs.writeFile(path.join(bundleDir, "meta.json"), JSON.stringify(rawMeta));
+  await assert.rejects(readBundleAsRecording(bundleDir), /missing sha256/);
+
+  // writeReplay binds the inline HTML player to meta + document digests.
+  const reportDir = path.join(root, "report");
+  await writeReplay(
+    {
+      version: 1,
+      provider: "rrweb",
+      recorderVersion: "2.2.0",
+      runId: "run-digest",
+      caseId: "CASE-DIG",
+      source: "manual",
+      documents: [
+        {
+          documentId: "50000000-0000-4000-8000-000000000001",
+          url: "https://fixture.test/",
+          events: [
+            { type: 2, timestamp: 1000, data: {} },
+            { type: 5, timestamp: 1100, data: { tag: "ui-verify", payload: { kind: "end" } } },
+          ],
+        },
+      ],
+    },
+    reportDir,
+  );
+  const reportMetaBytes = await fs.readFile(path.join(reportDir, "meta.json"));
+  const reportMeta = await readBundleMeta(reportDir);
+  const playerHtml = await fs.readFile(path.join(reportDir, "replay.html"), "utf8");
+  assert.ok(playerHtml.includes(`<!-- ui-verify:bundle:${bundleDigest(reportMetaBytes, reportMeta)} -->`));
+
+  // readReplayReceipt rejects a tampered doc even when receipt path is valid.
+  const stageRoot = path.join(root, "stage");
+  const stagedBundle = path.join(stageRoot, "pw-bundle");
+  await writeBundleFromRecording(
+    {
+      version: 1,
+      provider: "rrweb",
+      recorderVersion: "2.2.0",
+      runId: "run-stage",
+      caseId: "CASE-STAGE",
+      source: "automated",
+      documents: [
+        {
+          documentId: "50000000-0000-4000-8000-000000000002",
+          url: "https://fixture.test/",
+          events: [
+            { type: 2, timestamp: 1000, data: {} },
+            { type: 5, timestamp: 1100, data: { tag: "ui-verify", payload: { kind: "end" } } },
+          ],
+        },
+      ],
+    },
+    stagedBundle,
+    { caseId: "CASE-STAGE" },
+  );
+  await fs.writeFile(path.join(stagedBundle, "doc-1.jsonl.gz"), gzipSync(tamperedLine));
+  await assert.rejects(
+    readReplayReceipt({ path: path.join(stagedBundle, "meta.json") }, stageRoot, {
+      runId: "run-stage",
+      caseId: "CASE-STAGE",
+    }),
+    /Replay changed after recording/,
+  );
 });

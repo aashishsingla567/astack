@@ -52,6 +52,7 @@ export const bundleDocumentMetaSchema = object({
   startedAt: number,
   events: integer,
   bytes: integer,
+  sha256: optional(string),
   hasSnapshot: optional(boolean),
   hasEnd: optional(boolean),
   truncated: optional(boolean),
@@ -133,6 +134,25 @@ interface OpenDocState {
 
 const digest = (data: string | Uint8Array): string =>
   createHash("sha256").update(data).digest("hex");
+
+async function digestFile(filePath: string): Promise<string> {
+  const hasher = createHash("sha256");
+  const stream = fs.createReadStream(filePath);
+  for await (const chunk of stream) {
+    hasher.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return hasher.digest("hex");
+}
+
+/** Computes a digest binding `meta.json` and every document's compressed `sha256`. */
+export function bundleDigest(metaBytes: Uint8Array, meta: BundleMeta): string {
+  return digest(
+    JSON.stringify({
+      metaSha256: digest(metaBytes),
+      documents: meta.documents.map((doc) => ({ n: doc.n, sha256: doc.sha256 ?? null })),
+    }),
+  );
+}
 
 function docFileName(n: number): string {
   if (!Number.isInteger(n) || n < 1) {
@@ -316,6 +336,7 @@ export async function openBundleWriter(
       await closeGzipStream(gz, out);
       const st = await fsp.stat(doc.filePath);
       doc.meta.bytes = st.size;
+      doc.meta.sha256 = await digestFile(doc.filePath);
     } catch (error) {
       recordFailure(`Bundle stream close failed (${docFileName(doc.meta.n)}): ${errorMessage(error)}`);
     }
@@ -330,6 +351,9 @@ export async function openBundleWriter(
 
   const openDocStream = (doc: OpenDocState, append: boolean) => {
     delete doc.streamError;
+    if (append) {
+      delete doc.meta.sha256;
+    }
     const out = fs.createWriteStream(doc.filePath, {
       flags: append ? "a" : "w",
       mode: 0o600,
@@ -552,7 +576,61 @@ export async function readBundleMeta(bundleDirOrMetaPath: string): Promise<Bundl
   return parse(bundleMetaSchema, raw, "bundle meta.json");
 }
 
-/** Streams events line-by-line from `doc-<n>.jsonl.gz` without size or event caps. */
+function expectedDocSha256(
+  meta: BundleMeta,
+  doc: BundleDocumentMeta | undefined,
+  docNumber: number,
+): string | undefined {
+  if (!doc) {
+    throw new Error(`Replay changed after recording: missing metadata for ${docFileName(docNumber)}`);
+  }
+  if (doc.sha256 !== undefined) return doc.sha256;
+  if (meta.status !== "recording" && meta.status !== "error") {
+    throw new Error(`Replay changed after recording: missing sha256 for ${docFileName(docNumber)}`);
+  }
+  return undefined;
+}
+
+async function* streamVerifiedDoc(
+  bundleDir: string,
+  docNumber: number,
+  expectedSha256: string | undefined,
+): AsyncGenerator<RrwebEvent> {
+  const docPath = path.join(bundleDir, docFileName(docNumber));
+  const realDir = await fsp.realpath(bundleDir);
+  const realDoc = await fsp.realpath(docPath);
+  if (!realDoc.startsWith(realDir + path.sep)) {
+    throw new Error("Bundle document leaves bundle directory");
+  }
+  const fileStream = fs.createReadStream(realDoc);
+  const hasher = createHash("sha256");
+  fileStream.on("data", (chunk) => {
+    hasher.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  });
+  const gunzip = zlib.createGunzip();
+  fileStream.on("error", (err) => gunzip.destroy(err));
+  const stream = fileStream.pipe(gunzip);
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  let completed = false;
+  try {
+    for await (const rawLine of rl) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const parsed: unknown = JSON.parse(line);
+      yield parse(rrwebEventSchema, parsed, "rrweb event");
+    }
+    completed = true;
+  } finally {
+    rl.close();
+    fileStream.destroy();
+    gunzip.destroy();
+  }
+  if (completed && expectedSha256 !== undefined && hasher.digest("hex") !== expectedSha256) {
+    throw new Error(`Replay changed after recording: ${docFileName(docNumber)} digest mismatch`);
+  }
+}
+
+/** Streams events line-by-line from `doc-<n>.jsonl.gz` without size or event caps, verifying `sha256`. */
 export async function* streamBundleDocument(
   bundleDirOrMetaPath: string,
   docNumber: number,
@@ -561,38 +639,26 @@ export async function* streamBundleDocument(
   if (source.kind !== "bundle") {
     throw new Error(`Expected a bundle directory or meta.json: ${bundleDirOrMetaPath}`);
   }
-  const docPath = path.join(source.dir, docFileName(docNumber));
-  const realDir = await fsp.realpath(source.dir);
-  const realDoc = await fsp.realpath(docPath);
-  if (!realDoc.startsWith(realDir + path.sep)) {
-    throw new Error("Bundle document leaves bundle directory");
-  }
-  const fileStream = fs.createReadStream(realDoc);
-  const gunzip = zlib.createGunzip();
-  fileStream.on("error", (err) => gunzip.destroy(err));
-  const stream = fileStream.pipe(gunzip);
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-  try {
-    for await (const rawLine of rl) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      const parsed: unknown = JSON.parse(line);
-      yield parse(rrwebEventSchema, parsed, "rrweb event");
-    }
-  } finally {
-    rl.close();
-    fileStream.destroy();
-    gunzip.destroy();
-  }
+  const meta = await readBundleMeta(source.metaPath);
+  const docMeta = meta.documents.find((d) => d.n === docNumber);
+  const expectedSha256 = expectedDocSha256(meta, docMeta, docNumber);
+  yield* streamVerifiedDoc(source.dir, docNumber, expectedSha256);
 }
 
-/** Streams every document in a bundle in order. */
+/** Streams every document in a bundle in order, verifying each document's `sha256`. */
 export async function* streamBundleDocuments(
   bundleDirOrMetaPath: string,
 ): AsyncGenerator<{ doc: BundleDocumentMeta; events: AsyncGenerator<RrwebEvent> }> {
-  const meta = await readBundleMeta(bundleDirOrMetaPath);
+  const source = await resolveBundleSource(bundleDirOrMetaPath);
+  if (source.kind !== "bundle") {
+    throw new Error(`Expected a bundle directory or meta.json: ${bundleDirOrMetaPath}`);
+  }
+  const meta = await readBundleMeta(source.metaPath);
   for (const doc of meta.documents) {
-    yield { doc, events: streamBundleDocument(bundleDirOrMetaPath, doc.n) };
+    yield {
+      doc,
+      events: streamVerifiedDoc(source.dir, doc.n, expectedDocSha256(meta, doc, doc.n)),
+    };
   }
 }
 
@@ -679,7 +745,11 @@ export async function readBundleAsRecording(
     const documents: ReplayDocument[] = [];
     for (const doc of meta.documents) {
       const events: RrwebEvent[] = [];
-      for await (const event of streamBundleDocument(source.dir, doc.n)) {
+      for await (const event of streamVerifiedDoc(
+        source.dir,
+        doc.n,
+        expectedDocSha256(meta, doc, doc.n),
+      )) {
         events.push(event);
       }
       documents.push({
@@ -733,10 +803,15 @@ export async function copyBundle(
   const resolvedDest = path.resolve(destDir);
   await fsp.mkdir(resolvedDest, { recursive: true, mode: 0o700 });
   const sameDir = (await fsp.realpath(source.dir)) === (await fsp.realpath(resolvedDest));
-  if (!sameDir) {
-    for (const doc of meta.documents) {
-      const name = docFileName(doc.n);
-      await fsp.copyFile(path.join(source.dir, name), path.join(resolvedDest, name));
+  for (const doc of meta.documents) {
+    const name = docFileName(doc.n);
+    const srcDocPath = path.join(source.dir, name);
+    const expectedSha = expectedDocSha256(meta, doc, doc.n);
+    if (expectedSha !== undefined && (await digestFile(srcDocPath)) !== expectedSha) {
+      throw new Error(`Replay changed after recording: ${name} digest mismatch`);
+    }
+    if (!sameDir) {
+      await fsp.copyFile(srcDocPath, path.join(resolvedDest, name));
       await fsp.chmod(path.join(resolvedDest, name), 0o600);
     }
   }
@@ -817,7 +892,11 @@ export async function readableTimelineFromBundle(
     outcome,
   }: { requirement?: string; expected?: string; outcome?: string } = {},
 ): Promise<string> {
-  const meta = await readBundleMeta(bundleDirOrMetaPath);
+  const source = await resolveBundleSource(bundleDirOrMetaPath);
+  if (source.kind !== "bundle") {
+    throw new Error(`Expected a bundle directory or meta.json: ${bundleDirOrMetaPath}`);
+  }
+  const meta = await readBundleMeta(source.metaPath);
   const lines = [
     `Replay ${meta.runId || "manual"} / ${meta.case || "manual"}`,
     `Source: ${meta.source}; build: ${meta.testedCommit || "unknown"}; rrweb: ${meta.recorderVersion || "unknown"}`,
@@ -834,7 +913,11 @@ export async function readableTimelineFromBundle(
 
   for (const doc of meta.documents) {
     const label = doc.pageId || `document-${doc.n}`;
-    for await (const event of streamBundleDocument(bundleDirOrMetaPath, doc.n)) {
+    for await (const event of streamVerifiedDoc(
+      source.dir,
+      doc.n,
+      expectedDocSha256(meta, doc, doc.n),
+    )) {
       if (start === undefined || event.timestamp < start) start = event.timestamp;
       if (isMarker(event)) {
         markers.push({ label, timestamp: event.timestamp, payload: event.data.payload });
