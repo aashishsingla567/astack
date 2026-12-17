@@ -32,6 +32,13 @@ jobs:
       - name: Run repository checks
         run: bun run check
 
+      # `ui-verify doctor` checks for Playwright's Chromium, as it checks for ffprobe.
+      - name: Install Playwright Chromium
+        working-directory: packages/ui-verify
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
       - name: Verify isolated packages
         run: |
           for pkg in packages/*; do
