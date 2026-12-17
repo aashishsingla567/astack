@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { command } from "./proc.ts";
 import { cardPNG } from "./cards.ts";
-import { isRecord, type ReviewMappingEntry } from "./types.ts";
+import { ffprobeFormatSchema, parse, type ReviewMappingEntry } from "./schemas.ts";
 
 export interface ReplayClipDetails {
   source: string;
@@ -122,12 +122,8 @@ export async function encodeClips(
       ])
     ).stdout,
   );
-  const duration =
-    isRecord(probeRaw) &&
-    isRecord(probeRaw.format) &&
-    (typeof probeRaw.format.duration === "string" || typeof probeRaw.format.duration === "number")
-      ? Number(probeRaw.format.duration)
-      : NaN;
+  const probe = parse(ffprobeFormatSchema, probeRaw, "ffprobe output");
+  const duration = Number(probe.format.duration);
   if (!(duration > 0)) throw new Error("Final video is empty");
   return { candidate, bytes, duration, mapping };
 }

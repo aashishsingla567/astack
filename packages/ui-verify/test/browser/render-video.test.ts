@@ -12,7 +12,7 @@ import { launchChromium, renderReplayFrames, renderVideo } from "../../src/rende
 import { writeReplay } from "../../src/replay.ts";
 import { writeReplayPlayer } from "../../src/replay-player.ts";
 import { writeReplaySteps } from "../../src/replay-steps.ts";
-import { object, parse, string } from "../../src/schema.ts";
+import { parse, z } from "../../src/schemas.ts";
 import { syntheticRecording } from "./synthetic-replay.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -40,8 +40,8 @@ const frameHashes = async (dir: string) =>
       .map(async (name) => hash(await fs.readFile(path.join(dir, name)))),
   );
 
-const publishedResultSchema = object({
-  review: object({ sha256: string }),
+const publishedResultSchema = z.object({
+  review: z.object({ sha256: z.string() }),
 });
 
 test("frames are identical across renders and skip the idle stretch", async () => {

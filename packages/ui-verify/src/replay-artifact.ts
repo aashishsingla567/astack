@@ -3,8 +3,12 @@ import path from "node:path";
 import { writeJSON } from "./fsutil.ts";
 import { hash, readJSON } from "./proc.ts";
 import { writeReplaySteps } from "./replay-steps.ts";
-import { array, number, object, optional, parse, string } from "./schema.ts";
-import { identitySchema, replaySummarySchema } from "./types.ts";
+import {
+  parse,
+  reviewMetadataSchema,
+  stageResultSchema,
+  stepsReportSchema,
+} from "./schemas.ts";
 import type { Browser } from "@playwright/test";
 
 export interface ArtifactFileDigest {
@@ -44,32 +48,6 @@ export interface ReplayArtifactManifest {
   entries: ReplayArtifactEntry[];
   video?: ArtifactFileDigest & { duration: number; source: string };
 }
-
-const stageCaseSchema = object({
-  id: string,
-  outcome: string,
-  requirement: optional(string),
-  expected: optional(string),
-  replay: optional(replaySummarySchema),
-});
-
-const stageResultSchema = object({
-  id: string,
-  identity: identitySchema,
-  cases: array(stageCaseSchema),
-  review: optional(object({ path: string, sha256: string })),
-});
-
-const stageReviewSchema = object({
-  sha256: string,
-  duration: number,
-  source: optional(string),
-});
-
-const stepsReportSchema = object({
-  steps: array(object({ id: string, description: string })),
-  limitations: array(string),
-});
 
 const replayFileKinds = [
   ["player", "html"],
@@ -187,7 +165,7 @@ export async function stageReplayArtifact(
   if (result.review) {
     if (result.review.path !== "review.mp4") throw new Error("Invalid review video path");
     const review = parse(
-      stageReviewSchema,
+      reviewMetadataSchema,
       await readJSON(path.join(root, "review.json")),
       "review.json",
     );

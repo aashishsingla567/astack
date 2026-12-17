@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Reporter, TestCase, TestError, TestResult } from "@playwright/test/reporter";
-import type { VerdictRecord } from "../types.ts";
+import type { VerdictRecord } from "../schemas.ts";
 import { caseIdForTest, displayTitleForTest } from "./identity.ts";
 
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;

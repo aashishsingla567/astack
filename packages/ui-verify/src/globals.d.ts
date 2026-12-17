@@ -1,16 +1,4 @@
-import type { Recording } from "./types.ts";
-
-export interface ReplayBatchPayload {
-  documentId: string;
-  url: string;
-  ndjson: string;
-  count: number;
-  firstTs?: number;
-  lastTs?: number;
-  hasSnapshot?: boolean;
-  hasEnd?: boolean;
-  final?: boolean;
-}
+import type { Recording, ReplayBatchPayload } from "./schemas.ts";
 
 export interface UiVerifyRecorderHandle {
   stop: () => Promise<{

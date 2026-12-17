@@ -8,7 +8,7 @@ import { command, readJSON, hash } from "../../src/proc.ts";
 import { gitIdentity } from "../../src/project.ts";
 import { parsePR, publish, stableMarker } from "../../src/publish.ts";
 import { composeEvidenceComment } from "../../src/evidence-comment.ts";
-import { array, number, object, optional, parse, string } from "../../src/schema.ts";
+import { parse, z } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -18,19 +18,19 @@ afterEach(async () => {
   }
 });
 
-const mockStateSchema = object({
-  comments: array(
-    object({
-      id: number,
-      body: string,
-      user: object({ login: string }),
-      html_url: optional(string),
+const mockStateSchema = z.strictObject({
+  comments: z.array(
+    z.strictObject({
+      id: z.number(),
+      body: z.string(),
+      user: z.strictObject({ login: z.string() }),
+      html_url: z.string().optional(),
     }),
   ),
-  nextId: number,
-  pr: object({
-    state: string,
-    head: object({ sha: string }),
+  nextId: z.number(),
+  pr: z.strictObject({
+    state: z.string(),
+    head: z.strictObject({ sha: z.string() }),
   }),
 });
 

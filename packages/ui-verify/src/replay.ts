@@ -9,16 +9,13 @@ import {
 import { rrwebAssets } from "./project.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
 import {
-  isRecord,
-  parseIdentity,
-  rrwebEventSchema,
+  parse,
+  recordingSchema,
   type Identity,
   type Recording,
-  type ReplayDocument,
   type ReplayFiles,
   type ReplaySummary,
-  type RrwebEvent,
-} from "./types.ts";
+} from "./schemas.ts";
 
 const digest = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
@@ -29,62 +26,16 @@ async function script(): Promise<string> {
   return `/*! ${notices} */\n${umd}`;
 }
 
-function isRrwebEvent(value: unknown): value is RrwebEvent {
-  return rrwebEventSchema.is(value);
-}
-
 /** Validates untrusted JSON into a typed rrweb Recording (no document or event caps). */
 export function validateRecording(raw: unknown): Recording {
   const assets = rrwebAssets();
-  if (
-    !isRecord(raw) ||
-    raw.version !== 1 ||
-    raw.provider !== "rrweb" ||
-    !Array.isArray(raw.documents)
-  ) {
-    throw new Error("Invalid rrweb recording");
-  }
-  if (typeof raw.recorderVersion === "string" && raw.recorderVersion !== assets.version) {
+  const recording = parse(recordingSchema, raw, "rrweb recording");
+  if (recording.recorderVersion !== undefined && recording.recorderVersion !== assets.version) {
     throw new Error(
       "Replay version mismatch; use the matching pinned rrweb version to import this recording",
     );
   }
-  const documents: ReplayDocument[] = [];
-  for (const doc of raw.documents) {
-    if (
-      !isRecord(doc) ||
-      typeof doc.documentId !== "string" ||
-      !Array.isArray(doc.events) ||
-      !doc.events.every(isRrwebEvent)
-    ) {
-      throw new Error("Invalid rrweb document");
-    }
-    documents.push({
-      documentId: doc.documentId,
-      ...(typeof doc.pageId === "string" ? { pageId: doc.pageId } : {}),
-      url: typeof doc.url === "string" ? doc.url : "",
-      events: doc.events,
-      ...(typeof doc.truncated === "boolean" ? { truncated: doc.truncated } : {}),
-      ...(doc.storageError === null || typeof doc.storageError === "string"
-        ? { storageError: doc.storageError }
-        : {}),
-    });
-  }
-  return {
-    version: 1,
-    provider: "rrweb",
-    ...(typeof raw.recorderVersion === "string" ? { recorderVersion: raw.recorderVersion } : {}),
-    ...(raw.testedIdentity !== undefined ? { testedIdentity: parseIdentity(raw.testedIdentity) } : {}),
-    ...(typeof raw.runId === "string" ? { runId: raw.runId } : {}),
-    ...(typeof raw.caseId === "string" ? { caseId: raw.caseId } : {}),
-    source: typeof raw.source === "string" ? raw.source : "manual",
-    ...(typeof raw.testedCommit === "string" ? { testedCommit: raw.testedCommit } : {}),
-    documents,
-    ...(typeof raw.truncated === "boolean" ? { truncated: raw.truncated } : {}),
-    ...(Array.isArray(raw.missingPages)
-      ? { missingPages: raw.missingPages.filter((p): p is string => typeof p === "string") }
-      : {}),
-  };
+  return recording;
 }
 
 /** Builds a bounded 32KB text timeline of observed semantic checkpoints and gaps. */
@@ -185,7 +136,12 @@ export async function writeReplay(
   outDir: string,
   name = "replay",
   details: { requirement?: string; expected?: string; outcome?: string; bundleDir?: string } = {},
-): Promise<ReplaySummary & { files: ReplayFiles; sha256: ReplayFiles }> {
+): Promise<
+  ReplaySummary & {
+    files: Required<ReplayFiles>;
+    sha256: Required<ReplayFiles>;
+  }
+> {
   const recording = validateRecording(rawRecording);
   if (!/^[\w-]+$/.test(name)) throw new Error("Invalid replay filename");
   await fs.mkdir(outDir, { recursive: true });

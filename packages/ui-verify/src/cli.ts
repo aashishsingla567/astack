@@ -16,7 +16,7 @@ import {
 } from "./project.ts";
 import { publish } from "./publish.ts";
 import { runRecord } from "./record.ts";
-import { errorMessage } from "./schema.ts";
+import { errorMessage } from "./schemas.ts";
 
 type DoctorTarget = "check" | "video" | "publish" | "walkthrough";
 

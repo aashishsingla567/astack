@@ -4,8 +4,7 @@ import path from "node:path";
 import type { Browser, Page, Request } from "@playwright/test";
 import { readBundleAsRecording } from "../../src/bundle.ts";
 import { attachCapture } from "../../src/capture/attach.ts";
-import { array, nullable, number, object, string, type Infer } from "../../src/schema.ts";
-import type { Recording } from "../../src/types.ts";
+import { parse, z, type Recording } from "../../src/schemas.ts";
 import type { PageSpec } from "../../examples/deviations/corpus.ts";
 
 // The production recorder injects the pinned rrweb bundle as a page global.
@@ -15,40 +14,40 @@ export const probeTag = "fidelity-probe";
 /** Written into the recording right before a probe seeks the page's animations. */
 export const seekTag = "fidelity-seek";
 
-export const cellRectSchema = object({
-  name: string,
+export const cellRectSchema = z.strictObject({
+  name: z.string(),
   /** The measured rect: the cell's `[data-fid-target]` element, or the cell itself. */
-  x: number,
-  y: number,
-  width: number,
-  height: number,
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
   /** Set by the page when the cell could not render on the real side. */
-  error: nullable(string),
+  error: z.string().nullable(),
   /** First readiness check that failed on the real page (`data-fid-ready`), or null. */
-  notReady: nullable(string),
+  notReady: z.string().nullable(),
   /** `currentTime` of the first video in the cell, so the gate can see it advance. */
-  mediaTime: nullable(number),
+  mediaTime: z.number().nullable(),
 });
-export const pointSchema = object({ x: number, y: number });
-export const probePayloadSchema = object({
-  id: string,
-  dpr: number,
-  viewport: object({ width: number, height: number }),
-  cells: array(cellRectSchema),
+export const pointSchema = z.strictObject({ x: z.number(), y: z.number() });
+export const probePayloadSchema = z.strictObject({
+  id: z.string(),
+  dpr: z.number(),
+  viewport: z.strictObject({ width: z.number(), height: z.number() }),
+  cells: z.array(cellRectSchema),
   /** Last real pointer position in CSS pixels, or null before the mouse moved. */
-  pointer: nullable(pointSchema),
+  pointer: pointSchema.nullable(),
 });
 /** What the probe writes into the recording: only what the renderer needs. */
-export const probeMarkerSchema = object({
-  id: string,
-  dpr: number,
-  viewport: object({ width: number, height: number }),
+export const probeMarkerSchema = z.strictObject({
+  id: z.string(),
+  dpr: z.number(),
+  viewport: z.strictObject({ width: z.number(), height: z.number() }),
 });
 /** What the seek writes into the recording before it moves any animation. */
-export const seekMarkerSchema = object({ id: string });
-export type CellRect = Infer<typeof cellRectSchema>;
-export type ProbePayload = Infer<typeof probePayloadSchema>;
-export type Point = Infer<typeof pointSchema>;
+export const seekMarkerSchema = z.strictObject({ id: z.string() });
+export type CellRect = z.infer<typeof cellRectSchema>;
+export type ProbePayload = z.infer<typeof probePayloadSchema>;
+export type Point = z.infer<typeof pointSchema>;
 
 export interface ProbeShot {
   id: string;
@@ -270,7 +269,7 @@ async function probe(
     },
     { id, dpr, tag: probeTag },
   );
-  if (!probePayloadSchema.is(raw)) throw new Error(`Probe ${id} returned an invalid payload`);
+  const payload = parse(probePayloadSchema, raw, `probe ${id}`);
   const options = { type: "png", scale: "device", animations: "allow", caret: "hide" } as const;
   const first = await page.screenshot(options);
   const second = await page.screenshot(options);
@@ -290,7 +289,7 @@ async function probe(
   return {
     id,
     wallTime,
-    payload: raw,
+    payload,
     png: first,
     frozenIdentical: first.equals(second),
     mediaFreeze: { from: mediaFrom, to: mediaTo, videos },

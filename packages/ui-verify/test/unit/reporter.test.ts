@@ -10,8 +10,7 @@ import UiVerifyReporter, {
   type VerdictTestCase,
   type VerdictTestResult,
 } from "../../src/capture/reporter.ts";
-import { parse } from "../../src/schema.ts";
-import { verdictRecordSchema, type VerdictRecord } from "../../src/types.ts";
+import { parse, verdictRecordSchema, type VerdictRecord } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

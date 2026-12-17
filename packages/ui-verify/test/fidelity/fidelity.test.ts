@@ -7,8 +7,7 @@ import { command, readJSON } from "../../src/proc.ts";
 import { launchChromium } from "../../src/render-video.ts";
 import { replayPlayerHTML } from "../../src/replay-player.ts";
 import { EventType } from "../../src/rrweb-events.ts";
-import { array, dictionary, literal, nullable, number, object, optional, parse, string, type Infer } from "../../src/schema.ts";
-import { isRecord, type ReplayDocument, type RrwebEvent } from "../../src/types.ts";
+import { isRecord, parse, z, type ReplayDocument, type RrwebEvent } from "../../src/schemas.ts";
 import { corpus, type CellClass, type CellSpec, type PageSpec, type StreamCheck } from "../../examples/deviations/corpus.ts";
 import { startCorpusServers } from "../../examples/deviations/server.ts";
 import { capturePage, probeMarkerSchema, probeTag, seekMarkerSchema, seekTag, type Capture, type CellRect } from "./capture.ts";
@@ -57,8 +56,8 @@ type Metric = "pixels" | "blur" | "stream" | "cursor";
  * recorder stopped and reported that it hit its cap; `marker-missing` means the marker is
  * gone without such a report.
  */
-const rowKind = literal("ok", "diff", "blur", "stream", "cursor", "truncated", "marker-missing", "no-snapshot", "outside-frame", "n/a");
-type RowKind = Infer<typeof rowKind>;
+const rowKind = z.enum(["ok", "diff", "blur", "stream", "cursor", "truncated", "marker-missing", "no-snapshot", "outside-frame", "n/a"]);
+type RowKind = z.infer<typeof rowKind>;
 
 interface Row {
   page: string;
@@ -85,47 +84,48 @@ interface Control {
  * Every kind the row showed across the baseline runs, sorted, and its highest value. A row
  * with more than one kind is unstable.
  */
-const rowBaselineSchema = object({
-  kinds: array(rowKind),
-  value: nullable(number),
+const rowBaselineSchema = z.strictObject({
+  kinds: z.array(rowKind),
+  value: z.number().nullable(),
 });
-const cellBaselineSchema = object({
-  verdict: literal("pass", "known-gap", "n/a"),
-  reason: string,
-  maxLagMs: nullable(number),
-  rows: dictionary(rowBaselineSchema),
+const cellBaselineSchema = z.strictObject({
+  verdict: z.enum(["pass", "known-gap", "n/a"]),
+  reason: z.string(),
+  maxLagMs: z.number().nullable(),
+  rows: z.record(z.string(), rowBaselineSchema),
 });
 /**
  * Per page and DPR: the earliest probe, by index, that the recorder's cap cut off in any
  * baseline run (null when no run was cut), and the most bytes any run recorded.
  */
-const pageBaselineSchema = object({
-  earliestCut: nullable(number),
-  bytes: number,
+const pageBaselineSchema = z.strictObject({
+  earliestCut: z.number().nullable(),
+  bytes: z.number(),
 });
-const thresholdsSchema = object({
-  version: literal(4),
-  pages: dictionary(object({ dpr1: pageBaselineSchema, dpr2: pageBaselineSchema })),
-  cells: dictionary(
-    object({
-      class: literal("static", "temporal", "data", "pointer"),
+const thresholdsSchema = z.strictObject({
+  version: z.literal(4),
+  pages: z.record(z.string(), z.strictObject({ dpr1: pageBaselineSchema, dpr2: pageBaselineSchema })),
+  cells: z.record(
+    z.string(),
+    z.strictObject({
+      class: z.enum(["static", "temporal", "data", "pointer"]),
       dpr1: cellBaselineSchema,
       dpr2: cellBaselineSchema,
     }),
   ),
 });
 /** The previous baseline, readable from this and the earlier format, to print what changed. */
-const previousCellSchema = object({
-  verdict: string,
-  rows: dictionary(object({ kind: optional(string), kinds: optional(array(string)), value: nullable(number) })),
+const previousCellSchema = z.object({
+  verdict: z.string(),
+  rows: z.record(z.string(), z.object({ kind: z.string().optional(), kinds: z.array(z.string()).optional(), value: z.number().nullable() })),
 });
-const previousSchema = object({
-  cells: dictionary(object({ dpr1: previousCellSchema, dpr2: previousCellSchema })),
+const previousSchema = z.object({
+  cells: z.record(z.string(), z.object({ dpr1: previousCellSchema, dpr2: previousCellSchema })),
 });
-type RowBaseline = Infer<typeof rowBaselineSchema>;
-type PageBaseline = Infer<typeof pageBaselineSchema>;
-type CellBaseline = Infer<typeof cellBaselineSchema>;
-type Thresholds = Infer<typeof thresholdsSchema>;
+type RowBaseline = z.infer<typeof rowBaselineSchema>;
+type PageBaseline = z.infer<typeof pageBaselineSchema>;
+type CellBaseline = z.infer<typeof cellBaselineSchema>;
+type Thresholds = z.infer<typeof thresholdsSchema>;
 
 interface ProbeEvent {
   documentIndex: number;

@@ -14,7 +14,7 @@ import {
   type ReplayPageLike,
 } from "../../src/capture/attach.ts";
 import { readableTimeline, writeReplay } from "../../src/replay.ts";
-import type { Recording, RrwebEvent } from "../../src/types.ts";
+import type { Recording, RrwebEvent } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

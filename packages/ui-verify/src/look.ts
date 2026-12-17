@@ -6,7 +6,7 @@ import {
 } from "./check.ts";
 import { VERB_CAPS_MS, withCap } from "./proc.ts";
 import { launchChromium } from "./project.ts";
-import { isRecord } from "./schema.ts";
+import { lookGridListSchema, parse } from "./schemas.ts";
 
 export interface LookOptions {
   root?: string;
@@ -66,16 +66,7 @@ export async function runLook(options: LookOptions): Promise<LookResult> {
               ),
             })),
           );
-          const grids: LookResult["grids"] = Array.isArray(rawGrids)
-            ? rawGrids.flatMap((item) => {
-                if (!isRecord(item) || typeof item.name !== "string") return [];
-                const rows = typeof item.rows === "string" ? item.rows : null;
-                const columns = Array.isArray(item.columns)
-                  ? item.columns.filter((c): c is string => typeof c === "string")
-                  : [];
-                return [{ name: item.name, rows, columns }];
-              })
-            : [];
+          const grids = parse(lookGridListSchema, rawGrids, "look grids");
 
           const tree = (await page.locator("body").ariaSnapshot()).split("\n");
           const shown = tree.slice(0, maxLines);

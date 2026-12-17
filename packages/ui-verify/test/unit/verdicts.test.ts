@@ -11,7 +11,7 @@ import {
   summarizeCheckCases,
   type CheckBundleInfo,
 } from "../../src/check.ts";
-import type { VerdictRecord } from "../../src/types.ts";
+import type { VerdictRecord } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

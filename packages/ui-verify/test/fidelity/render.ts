@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Browser } from "@playwright/test";
 import { rrwebAssets } from "../../src/project.ts";
 import { recordedViewport } from "../../src/rrweb-events.ts";
-import type { RrwebEvent } from "../../src/types.ts";
+import type { RrwebEvent } from "../../src/schemas.ts";
 import type { Point } from "./capture.ts";
 
 // The pinned rrweb bundle, loaded as a page global by the render page below.

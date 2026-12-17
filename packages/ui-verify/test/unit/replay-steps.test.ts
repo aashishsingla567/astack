@@ -1,7 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { planReplaySteps } from "../../src/replay-steps.ts";
-import type { Recording, RrwebEvent } from "../../src/types.ts";
+import type { Recording, RrwebEvent } from "../../src/schemas.ts";
 
 const marker = (timestamp: number, payload: Record<string, unknown>): RrwebEvent => ({
   type: 5,

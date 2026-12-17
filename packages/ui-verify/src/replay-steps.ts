@@ -5,7 +5,6 @@ import { gunzipSync } from "node:zlib";
 import {
   bundleDigest,
   bundleDocumentPath,
-  bundleMetaSchema,
   readBundleAsRecording,
   readBundleRecordingFromMeta,
   resolveBundleSource,
@@ -13,60 +12,31 @@ import {
 import { validateRecording } from "./replay.ts";
 import { writeJSON } from "./fsutil.ts";
 import { hash } from "./proc.ts";
-import { parse } from "./schema.ts";
+import {
+  actionPayloadSchema,
+  bundleMetaSchema,
+  parse,
+  statePayloadSchema,
+  type ActionPayload,
+  type Recording,
+  type ReplayStep,
+  type ReplayStepPlan,
+  type RrwebEvent,
+  type StepFrame,
+} from "./schemas.ts";
 import type { Browser } from "@playwright/test";
 import {
-  actionPayload,
   isMarker,
   markerKind,
   recordedViewport,
-  statePayload,
-  type ActionPayload,
 } from "./rrweb-events.ts";
-import type { Recording, RrwebEvent } from "./types.ts";
+
+export type { ReplayStep, ReplayStepPlan, StepFrame };
 
 interface StateCheckpoint {
   timestamp: number;
   text: string;
   bounded: boolean;
-}
-
-export interface StepFrame {
-  timestamp: number;
-  checkpoint: StateCheckpoint | null;
-  available: boolean;
-  reason?: string;
-  image?: { path: string; sha256: string; bytes: number };
-  viewport?: { width: number; height: number };
-  renderedText?: string;
-}
-
-export interface ReplayStep {
-  id: string;
-  documentIndex: number;
-  documentId: string;
-  pageId: string | null;
-  url: string;
-  eventIndex: number;
-  timestamp: number;
-  action: ActionPayload;
-  description: string;
-  before: StepFrame;
-  after: StepFrame;
-  limitations: string[];
-}
-
-export interface ReplayStepPlan {
-  version: number;
-  source: string;
-  runId: string | undefined;
-  caseId: string | undefined;
-  testedCommit: string;
-  screenshotSource: string;
-  selection: string;
-  limitations: string[];
-  totalMarkers: number;
-  steps: ReplayStep[];
 }
 
 const htmlEscapes: Record<string, string> = {
@@ -171,16 +141,20 @@ export function planReplaySteps(
     for (const { event, eventIndex } of events) {
       if (!isMarker(event)) continue;
       const payload = event.data.payload;
+      const parsedState = statePayloadSchema.safeParse(payload);
       if (markerKind(event) === "end") {
         hasEndMarker = true;
-      } else if (statePayload.is(payload)) {
+      } else if (parsedState.success) {
         states.push({
           timestamp: event.timestamp,
-          text: payload.text,
-          bounded: Boolean(payload.bounded),
+          text: parsedState.data.text,
+          bounded: Boolean(parsedState.data.bounded),
         });
-      } else if (actionPayload.is(payload)) {
-        boundaries.push({ eventIndex, timestamp: event.timestamp, payload });
+      } else {
+        const parsedAction = actionPayloadSchema.safeParse(payload);
+        if (parsedAction.success) {
+          boundaries.push({ eventIndex, timestamp: event.timestamp, payload: parsedAction.data });
+        }
       }
     }
     const snapshot = events.find((e) => e.event.type === 2)?.event;

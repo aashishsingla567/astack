@@ -10,130 +10,15 @@ import {
   renderReplayFrames,
 } from "./render-video.ts";
 import type { Browser } from "@playwright/test";
-import { array, errorMessage } from "./schema.ts";
 import {
-  isRecord,
-  reviewMappingEntrySchema,
+  errorMessage,
+  packageResultSchema,
+  packagedReviewMetadataSchema,
+  parse,
+  type PackageResult,
   type PackagedReviewMetadata,
   type RetentionMode,
-} from "./types.ts";
-
-interface PackageCaseRecord {
-  id: string;
-  outcome: string;
-  replay?: {
-    files?: { bundle?: string; events?: string };
-    sha256?: { bundle?: string; events?: string };
-  };
-  raw: Record<string, unknown>;
-}
-
-interface PackageResultRecord {
-  id: string;
-  runDir: string;
-  root?: string;
-  cases: PackageCaseRecord[];
-  retention?: RetentionMode;
-  review?: { path: string; bytes: number; sha256: string };
-  raw: Record<string, unknown>;
-}
-
-function parsePackageResult(raw: unknown): PackageResultRecord {
-  if (
-    !isRecord(raw) ||
-    typeof raw.id !== "string" ||
-    typeof raw.runDir !== "string" ||
-    !Array.isArray(raw.cases)
-  ) {
-    throw new Error("Invalid result.json");
-  }
-  const cases: PackageCaseRecord[] = raw.cases.map((item) => {
-    if (!isRecord(item) || typeof item.id !== "string" || typeof item.outcome !== "string") {
-      throw new Error("Invalid case entry in result.json");
-    }
-    const replay = isRecord(item.replay)
-      ? {
-          files: isRecord(item.replay.files)
-            ? {
-                bundle:
-                  typeof item.replay.files.bundle === "string"
-                    ? item.replay.files.bundle
-                    : undefined,
-                events:
-                  typeof item.replay.files.events === "string"
-                    ? item.replay.files.events
-                    : undefined,
-              }
-            : undefined,
-          sha256: isRecord(item.replay.sha256)
-            ? {
-                bundle:
-                  typeof item.replay.sha256.bundle === "string"
-                    ? item.replay.sha256.bundle
-                    : undefined,
-                events:
-                  typeof item.replay.sha256.events === "string"
-                    ? item.replay.sha256.events
-                    : undefined,
-              }
-            : undefined,
-        }
-      : undefined;
-    return {
-      id: item.id,
-      outcome: item.outcome,
-      ...(replay !== undefined ? { replay } : {}),
-      raw: item,
-    };
-  });
-  return {
-    id: raw.id,
-    runDir: raw.runDir,
-    ...(typeof raw.root === "string" ? { root: raw.root } : {}),
-    cases,
-    raw,
-  };
-}
-
-const mappingListSchema = array(reviewMappingEntrySchema);
-
-function parsePriorReview(raw: unknown): PackagedReviewMetadata | null {
-  if (
-    !isRecord(raw) ||
-    typeof raw.path !== "string" ||
-    typeof raw.bytes !== "number" ||
-    typeof raw.duration !== "number" ||
-    typeof raw.sha256 !== "string" ||
-    typeof raw.source !== "string" ||
-    typeof raw.encoding !== "string" ||
-    typeof raw.processing !== "string" ||
-    typeof raw.editing !== "string" ||
-    !mappingListSchema.is(raw.mapping)
-  ) {
-    return null;
-  }
-  const retention =
-    raw.retention === "compact" ||
-    raw.retention === "compact-pending-cleanup" ||
-    raw.retention === "debug"
-      ? raw.retention
-      : undefined;
-  if (!retention) return null;
-  return {
-    path: raw.path,
-    bytes: raw.bytes,
-    duration: raw.duration,
-    sha256: raw.sha256,
-    source: raw.source,
-    encoding: raw.encoding,
-    processing: raw.processing,
-    editing: raw.editing,
-    retention,
-    mapping: raw.mapping,
-    ...(typeof raw.maxBytes === "number" ? { maxBytes: raw.maxBytes } : {}),
-    ...(typeof raw.renderSeconds === "number" ? { renderSeconds: raw.renderSeconds } : {}),
-  };
-}
+} from "./schemas.ts";
 
 /** Packages recorded replay evidence into one review MP4 and updates retention state. */
 export async function packageVideo(
@@ -166,9 +51,9 @@ export async function packageVideo(
 
 async function finalizeCompact(
   runDir: string,
-  result: PackageResultRecord,
+  result: PackageResult,
   review: PackagedReviewMetadata,
-) {
+): Promise<PackageResult> {
   for (const name of [
     "artifacts",
     "html",
@@ -182,10 +67,11 @@ async function finalizeCompact(
   ]) {
     await fs.rm(path.join(runDir, name), { recursive: true, force: true });
   }
-  result.raw.retention = "compact";
+  const nextResult: PackageResult = { ...result, retention: "compact" };
   review.retention = "compact";
-  await writeJSON(path.join(runDir, "result.json"), result.raw);
+  await writeJSON(path.join(runDir, "result.json"), nextResult);
   await writeJSON(path.join(runDir, "review.json"), review);
+  return nextResult;
 }
 
 async function assemble(
@@ -203,7 +89,7 @@ async function assemble(
   if (!Number.isInteger(maxBytes) || maxBytes < 100_000 || maxBytes > 100_000_000) {
     throw new Error("Video size budget must be 100KB-100MB");
   }
-  const result = parsePackageResult(await readJSON(path.join(runDir, "result.json")));
+  const result = parse(packageResultSchema, await readJSON(path.join(runDir, "result.json")), "result.json");
   if (
     result.runDir !== (await fs.realpath(runDir)) ||
     result.id !== path.basename(runDir) ||
@@ -212,12 +98,12 @@ async function assemble(
     throw new Error("Bundle identity mismatch; refusing packaging or cleanup");
   }
   const reviewPath = path.join(runDir, "review.json");
-  const prior = parsePriorReview(
-    await readJSON(reviewPath).catch((error: unknown) => {
-      if (isErrnoCode(error, "ENOENT")) return null;
-      throw new Error(`Invalid ${reviewPath}: ${errorMessage(error)}`, { cause: error });
-    }),
-  );
+  const rawPrior = await readJSON(reviewPath).catch((error: unknown) => {
+    if (isErrnoCode(error, "ENOENT")) return null;
+    throw new Error(`Invalid ${reviewPath}: ${errorMessage(error)}`, { cause: error });
+  });
+  const prior =
+    rawPrior === null ? null : parse(packagedReviewMetadataSchema, rawPrior, reviewPath);
   const output = path.join(runDir, "review.mp4");
   const existingBytes = await fs.readFile(output).catch((error: unknown) => {
     if (isErrnoCode(error, "ENOENT")) return null;
@@ -312,9 +198,12 @@ async function assemble(
     mapping,
   };
   await writeJSON(path.join(runDir, "review.json"), review);
-  result.raw.review = { path: review.path, bytes, sha256: review.sha256 };
-  result.raw.retention = retention;
-  await writeJSON(path.join(runDir, "result.json"), result.raw);
-  if (!keepDebug) await finalizeCompact(runDir, result, review);
+  const nextResult: PackageResult = {
+    ...result,
+    review: { path: review.path, bytes, sha256: review.sha256 },
+    retention,
+  };
+  await writeJSON(path.join(runDir, "result.json"), nextResult);
+  if (!keepDebug) await finalizeCompact(runDir, nextResult, review);
   return review;
 }

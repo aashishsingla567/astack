@@ -6,34 +6,17 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserType } from "@playwright/test";
 import { writeJSON } from "./fsutil.ts";
 import { command, hash, isErrnoCode, readJSON } from "./proc.ts";
-import { isRecord, isStringArray, object, parse, string } from "./schema.ts";
-import type { Identity } from "./types.ts";
+import {
+  packageVersionSchema,
+  parse,
+  projectConfigSchema,
+  type Identity,
+  type ProjectConfig,
+} from "./schemas.ts";
+
+export type { ProjectConfig };
 
 export const PROJECT_CONFIG_FILE = "ui-verify.json";
-
-export interface ProjectConfig {
-  serve?: string | string[];
-  readyUrl: string;
-  identityHeader?: string;
-  testsDir: string;
-  playwrightConfig?: string;
-  playwrightProject?: string;
-  serverTimeoutMs: number;
-  caseTimeoutMs: number;
-  artifactsDir: string;
-}
-
-const ALLOWED_CONFIG_KEYS = new Set([
-  "serve",
-  "readyUrl",
-  "identityHeader",
-  "testsDir",
-  "playwrightConfig",
-  "playwrightProject",
-  "serverTimeoutMs",
-  "caseTimeoutMs",
-  "artifactsDir",
-]);
 
 const PLAYWRIGHT_CONFIG_NAMES = [
   "playwright.config.ts",
@@ -43,8 +26,6 @@ const PLAYWRIGHT_CONFIG_NAMES = [
   "playwright.config.mjs",
   "playwright.config.cjs",
 ] as const;
-
-const packageVersionSchema = object({ version: string });
 
 export interface RrwebAssets {
   dist: string;
@@ -164,104 +145,18 @@ export async function launchChromium(
 }
 
 export function parseProjectConfig(raw: unknown, root: string): ProjectConfig {
-  if (!isRecord(raw)) {
-    throw new Error("ui-verify.json must be a JSON object");
+  const parsed = parse(projectConfigSchema, raw, PROJECT_CONFIG_FILE);
+  inside(root, parsed.testsDir);
+  if (parsed.playwrightConfig !== undefined) {
+    inside(root, parsed.playwrightConfig);
   }
-  for (const key of Object.keys(raw)) {
-    if (!ALLOWED_CONFIG_KEYS.has(key)) {
-      throw new Error(`Unknown key in ui-verify.json: ${key}`);
-    }
-  }
+  inside(root, parsed.artifactsDir);
 
-  let serve: string | string[] | undefined;
-  if (raw.serve !== undefined) {
-    if (typeof raw.serve === "string") {
-      if (!raw.serve.trim()) {
-        throw new Error("ui-verify.json serve string must not be empty");
-      }
-      serve = raw.serve;
-    } else if (isStringArray(raw.serve) && raw.serve.length > 0 && raw.serve.every((s) => s.length > 0)) {
-      serve = [...raw.serve];
-    } else {
-      throw new Error("ui-verify.json serve must be a non-empty command string or string array");
-    }
-  }
-
-  const readyUrl = raw.readyUrl === undefined ? "/" : raw.readyUrl;
-  if (typeof readyUrl !== "string" || !readyUrl) {
-    throw new Error("ui-verify.json readyUrl must be a non-empty string");
-  }
-  if (
-    !readyUrl.startsWith("/") &&
-    !readyUrl.startsWith("http://") &&
-    !readyUrl.startsWith("https://")
-  ) {
-    throw new Error("ui-verify.json readyUrl must start with '/', 'http://', or 'https://'");
-  }
-
-  let identityHeader: string | undefined;
-  if (raw.identityHeader !== undefined) {
-    if (typeof raw.identityHeader !== "string") {
-      throw new Error("ui-verify.json identityHeader must be a string");
-    }
-    const trimmed = raw.identityHeader.trim();
-    if (trimmed.length > 0) {
-      if (!/^[a-z0-9-]+$/i.test(trimmed)) {
-        throw new Error("ui-verify.json identityHeader must be a valid HTTP header name");
-      }
-      identityHeader = trimmed;
-    }
-  }
-
-  const testsDir = raw.testsDir === undefined ? "tests" : raw.testsDir;
-  if (typeof testsDir !== "string" || !testsDir.trim()) {
-    throw new Error("ui-verify.json testsDir must be a relative path");
-  }
-  inside(root, testsDir);
-
-  let playwrightConfig: string | undefined;
-  if (raw.playwrightConfig !== undefined) {
-    if (typeof raw.playwrightConfig !== "string" || !raw.playwrightConfig.trim()) {
-      throw new Error("ui-verify.json playwrightConfig must be a relative path");
-    }
-    inside(root, raw.playwrightConfig);
-    playwrightConfig = raw.playwrightConfig;
-  }
-
-  let playwrightProject: string | undefined;
-  if (raw.playwrightProject !== undefined) {
-    if (typeof raw.playwrightProject !== "string" || !raw.playwrightProject.trim()) {
-      throw new Error("ui-verify.json playwrightProject must be a non-empty string");
-    }
-    playwrightProject = raw.playwrightProject;
-  }
-
-  const serverTimeoutMs = raw.serverTimeoutMs === undefined ? 60_000 : raw.serverTimeoutMs;
-  if (typeof serverTimeoutMs !== "number" || !Number.isInteger(serverTimeoutMs) || serverTimeoutMs < 100) {
-    throw new Error("ui-verify.json serverTimeoutMs must be an integer >= 100");
-  }
-
-  const caseTimeoutMs = raw.caseTimeoutMs === undefined ? 45_000 : raw.caseTimeoutMs;
-  if (typeof caseTimeoutMs !== "number" || !Number.isInteger(caseTimeoutMs) || caseTimeoutMs < 100) {
-    throw new Error("ui-verify.json caseTimeoutMs must be an integer >= 100");
-  }
-
-  const artifactsDir = raw.artifactsDir === undefined ? ".ui-verify/runs" : raw.artifactsDir;
-  if (typeof artifactsDir !== "string" || !artifactsDir.trim()) {
-    throw new Error("ui-verify.json artifactsDir must be a relative path");
-  }
-  inside(root, artifactsDir);
-
+  const { identityHeader: rawHeader, ...rest } = parsed;
+  const trimmedHeader = rawHeader?.trim();
   return {
-    ...(serve !== undefined ? { serve } : {}),
-    readyUrl,
-    ...(identityHeader !== undefined ? { identityHeader } : {}),
-    testsDir,
-    ...(playwrightConfig !== undefined ? { playwrightConfig } : {}),
-    ...(playwrightProject !== undefined ? { playwrightProject } : {}),
-    serverTimeoutMs,
-    caseTimeoutMs,
-    artifactsDir,
+    ...rest,
+    ...(trimmedHeader ? { identityHeader: trimmedHeader } : {}),
   };
 }
 

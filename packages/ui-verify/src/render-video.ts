@@ -9,7 +9,7 @@ import {
   resolveBundleSource,
   streamBundleDocumentFromMeta,
 } from "./bundle.ts";
-import { hash, readJSON } from "./proc.ts";
+import { hash, isErrnoCode, readJSON } from "./proc.ts";
 import { launchChromium } from "./project.ts";
 import { replayPlayerHTML } from "./replay-player.ts";
 import { validateRecording } from "./replay.ts";
@@ -17,8 +17,14 @@ import { encodeClips, type Clip } from "./encode.ts";
 import { frameOffsets, inactiveSpans, inactivePeriodThreshold, skipPlayMs } from "./replay-skip.ts";
 import { recordedViewport } from "./rrweb-events.ts";
 import type { Browser } from "@playwright/test";
-import { parse } from "./schema.ts";
-import { isRecord, type Recording, type ReplayDocument, type RrwebEvent } from "./types.ts";
+import {
+  legacyContractSchema,
+  parse,
+  renderResultSchema,
+  type Recording,
+  type ReplayDocument,
+  type RrwebEvent,
+} from "./schemas.ts";
 
 export { launchChromium };
 
@@ -354,48 +360,34 @@ export async function renderVideo(
         file: replay,
       });
     } else {
-      const rawResult = await readJSON(path.join(replay, "result.json"));
-      if (!isRecord(rawResult) || !Array.isArray(rawResult.cases)) {
-        throw new Error("Invalid result.json in run directory");
+      const result = parse(
+        renderResultSchema,
+        await readJSON(path.join(replay, "result.json")),
+        "result.json",
+      );
+      const rawContract = await readJSON(path.join(replay, "contract.json")).catch(
+        (error: unknown) => {
+          if (isErrnoCode(error, "ENOENT")) return null;
+          throw error;
+        },
+      );
+      if (rawContract !== null) {
+        const contract = parse(legacyContractSchema, rawContract, "contract.json");
+        if (contract.profile?.viewport) {
+          size = contract.profile.viewport;
+        }
       }
-      const rawContract = await readJSON(path.join(replay, "contract.json")).catch(() => null);
-      if (
-        isRecord(rawContract) &&
-        isRecord(rawContract.profile) &&
-        isRecord(rawContract.profile.viewport) &&
-        typeof rawContract.profile.viewport.width === "number" &&
-        typeof rawContract.profile.viewport.height === "number"
-      ) {
-        size = {
-          width: rawContract.profile.viewport.width,
-          height: rawContract.profile.viewport.height,
-        };
-      }
-      for (const c of rawResult.cases) {
-        if (!isRecord(c) || typeof c.id !== "string") continue;
+      for (const c of result.cases) {
         if (caseId && c.id !== caseId) continue;
-        const files = isRecord(c.replay) && isRecord(c.replay.files) ? c.replay.files : undefined;
-        const shaObj =
-          isRecord(c.replay) && isRecord(c.replay.sha256) ? c.replay.sha256 : undefined;
-        const relative =
-          typeof files?.bundle === "string"
-            ? files.bundle
-            : typeof files?.events === "string"
-              ? files.events
-              : undefined;
+        const files = c.replay?.files;
+        const shaObj = c.replay?.sha256;
+        const relative = files?.bundle ?? files?.events;
         const file = relative ? path.resolve(replay, relative) : undefined;
         if (!file || !file.startsWith(replay + path.sep)) continue;
-        const sha =
-          typeof files?.bundle === "string"
-            ? typeof shaObj?.bundle === "string"
-              ? shaObj.bundle
-              : undefined
-            : typeof shaObj?.events === "string"
-              ? shaObj.events
-              : undefined;
+        const sha = files?.bundle !== undefined ? shaObj?.bundle : shaObj?.events;
         sources.push({
           caseId: c.id,
-          label: typeof c.outcome === "string" ? c.outcome : "recorded",
+          label: c.outcome,
           file,
           ...(sha !== undefined ? { sha256: sha } : {}),
         });

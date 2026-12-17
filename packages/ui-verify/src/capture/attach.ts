@@ -4,10 +4,14 @@ import {
   openBundleWriter,
   type BundleMeta,
 } from "../bundle.ts";
-import type { ReplayBatchPayload } from "../globals.d.ts";
 import { rrwebAssets } from "../project.ts";
-import { boolean, errorMessage, integer, number, object, optional, string } from "../schema.ts";
-import type { Identity } from "../types.ts";
+import {
+  errorMessage,
+  formatZodIssues,
+  replayBatchPayloadSchema,
+  type Identity,
+  type ReplayBatchPayload,
+} from "../schemas.ts";
 import { installRecorder } from "./recorder.ts";
 
 let cachedRecorderBundle: string | undefined;
@@ -20,18 +24,6 @@ async function recorderScript(): Promise<string> {
   cachedRecorderBundle = `/*! ${notices} */\n${umd}`;
   return cachedRecorderBundle;
 }
-
-const replayBatchMessageSchema = object({
-  documentId: string,
-  url: string,
-  ndjson: string,
-  count: integer,
-  firstTs: optional(number),
-  lastTs: optional(number),
-  hasSnapshot: optional(boolean),
-  hasEnd: optional(boolean),
-  final: optional(boolean),
-});
 
 export interface ReplayPageLike {
   mainFrame(): unknown;
@@ -119,16 +111,16 @@ export async function attachCapture(
         return { truncated };
       }
       const task = (async () => {
-        const batchIssue = replayBatchMessageSchema.issue(value, "batch");
-        if (batchIssue !== null || !replayBatchMessageSchema.is(value)) {
-          return recordFailure(`Invalid replay batch: ${batchIssue ?? "schema mismatch"}`);
+        const parsedBatch = replayBatchPayloadSchema.safeParse(value);
+        if (!parsedBatch.success) {
+          return recordFailure(`Invalid replay batch: ${formatZodIssues(parsedBatch.error, "batch")}`);
         }
-        if (!/^[\da-f-]{36}$/.test(value.documentId)) {
-          return recordFailure(`Invalid replay documentId: ${value.documentId}`);
+        const batch: ReplayBatchPayload = parsedBatch.data;
+        if (!/^[\da-f-]{36}$/.test(batch.documentId)) {
+          return recordFailure(`Invalid replay documentId: ${batch.documentId}`);
         }
         const assignedPage = pageId(page);
         recordedDocPages.add(assignedPage);
-        const batch: ReplayBatchPayload = value;
         try {
           const res = await writer.appendBatch({
             documentId: batch.documentId,

@@ -7,79 +7,34 @@ import { createHash } from "node:crypto";
 import { writeJSON } from "./fsutil.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
 import {
-  array,
-  boolean,
+  bundleDocumentMetaSchema,
+  bundleMetaSchema,
+  bundleStatusSchema,
   errorMessage,
-  integer,
-  isRecord,
-  literal,
-  nullable,
-  number,
-  object,
-  optional,
   parse,
-  string,
-  type Infer,
-} from "./schema.ts";
-import {
-  identitySchema,
+  recordingSchema,
   rrwebEventSchema,
+  type BundleDocumentMeta,
+  type BundleMeta,
+  type BundleStatus,
   type Identity,
   type Recording,
   type ReplayDocument,
   type RrwebEvent,
-} from "./types.ts";
+} from "./schemas.ts";
+
+export {
+  bundleDocumentMetaSchema,
+  bundleMetaSchema,
+  bundleStatusSchema,
+  type BundleDocumentMeta,
+  type BundleMeta,
+  type BundleStatus,
+};
 
 export const DEFAULT_BUNDLE_MAX_BYTES = 1024 * 1024 * 1024;
 export const BATCH_FLUSH_MS = 100;
 export const BATCH_FLUSH_BYTES = 256 * 1024;
-
-export const bundleStatusSchema = literal(
-  "recording",
-  "recorded",
-  "partial",
-  "unavailable",
-  "truncated",
-  "error",
-);
-export type BundleStatus = Infer<typeof bundleStatusSchema>;
-
-export const bundleDocumentMetaSchema = object({
-  n: integer,
-  documentId: string,
-  pageId: optional(string),
-  url: string,
-  startedAt: number,
-  events: integer,
-  bytes: integer,
-  sha256: optional(string),
-  hasSnapshot: optional(boolean),
-  hasEnd: optional(boolean),
-  truncated: optional(boolean),
-  storageError: optional(nullable(string)),
-});
-export type BundleDocumentMeta = Infer<typeof bundleDocumentMetaSchema>;
-
-export const bundleMetaSchema = object({
-  version: literal(1),
-  case: string,
-  testId: optional(string),
-  runId: optional(string),
-  source: literal("automated", "manual"),
-  testedCommit: optional(string),
-  testedIdentity: optional(identitySchema),
-  recorderVersion: optional(string),
-  status: bundleStatusSchema,
-  atMs: optional(number),
-  bypassCSP: optional(boolean),
-  documents: array(bundleDocumentMetaSchema),
-  missingPages: optional(array(string)),
-  captureErrors: optional(array(string)),
-  requirement: optional(string),
-  expected: optional(string),
-  outcome: optional(string),
-});
-export type BundleMeta = Infer<typeof bundleMetaSchema>;
 
 export interface BundleBatch {
   documentId: string;
@@ -710,48 +665,7 @@ async function readGunzipText(filePath: string): Promise<string> {
 }
 
 function validateUncappedRecording(raw: unknown): Recording {
-  if (
-    !isRecord(raw) ||
-    raw.version !== 1 ||
-    raw.provider !== "rrweb" ||
-    !Array.isArray(raw.documents)
-  ) {
-    throw new Error("Invalid rrweb recording");
-  }
-  const documents: ReplayDocument[] = [];
-  for (const doc of raw.documents) {
-    if (!isRecord(doc) || typeof doc.documentId !== "string" || !Array.isArray(doc.events)) {
-      throw new Error("Invalid rrweb document");
-    }
-    const events: RrwebEvent[] = doc.events.map((e) => parse(rrwebEventSchema, e, "rrweb event"));
-    documents.push({
-      documentId: doc.documentId,
-      ...(typeof doc.pageId === "string" ? { pageId: doc.pageId } : {}),
-      url: typeof doc.url === "string" ? doc.url : "",
-      events,
-      ...(typeof doc.truncated === "boolean" ? { truncated: doc.truncated } : {}),
-      ...(doc.storageError === null || typeof doc.storageError === "string"
-        ? { storageError: doc.storageError }
-        : {}),
-    });
-  }
-  return {
-    version: 1,
-    provider: "rrweb",
-    ...(typeof raw.recorderVersion === "string" ? { recorderVersion: raw.recorderVersion } : {}),
-    ...(raw.testedIdentity !== undefined
-      ? { testedIdentity: parse(identitySchema, raw.testedIdentity, "testedIdentity") }
-      : {}),
-    ...(typeof raw.runId === "string" ? { runId: raw.runId } : {}),
-    ...(typeof raw.caseId === "string" ? { caseId: raw.caseId } : {}),
-    source: typeof raw.source === "string" ? raw.source : "manual",
-    ...(typeof raw.testedCommit === "string" ? { testedCommit: raw.testedCommit } : {}),
-    documents,
-    ...(typeof raw.truncated === "boolean" ? { truncated: raw.truncated } : {}),
-    ...(Array.isArray(raw.missingPages)
-      ? { missingPages: raw.missingPages.filter((p): p is string => typeof p === "string") }
-      : {}),
-  };
+  return parse(recordingSchema, raw, "rrweb recording");
 }
 
 /** Reads a `Recording` from an already-validated `BundleMeta`, verifying every document digest. */

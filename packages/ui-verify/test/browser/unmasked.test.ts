@@ -8,8 +8,7 @@ import { chromium } from "@playwright/test";
 import { readBundleAsRecording } from "../../src/bundle.ts";
 import { attachCapture } from "../../src/capture/attach.ts";
 import { EventType } from "../../src/rrweb-events.ts";
-import { isRecord } from "../../src/schema.ts";
-import type { RrwebEvent } from "../../src/types.ts";
+import { isRecord, type RrwebEvent } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

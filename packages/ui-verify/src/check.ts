@@ -29,13 +29,16 @@ import {
   rrwebAssets,
   type ProjectConfig,
 } from "./project.ts";
-import { errorMessage, parse } from "./schema.ts";
 import {
+  errorMessage,
+  parse,
   verdictRecordSchema,
   type Identity,
+  type ResultCaseEntry,
+  type ResultJson,
   type VerdictRecord,
   type VerdictTestRecord,
-} from "./types.ts";
+} from "./schemas.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.extname(fileURLToPath(import.meta.url));
@@ -54,22 +57,7 @@ export interface RenderedVerdicts {
   counts: { passed: number; failed: number; skipped: number };
 }
 
-export interface ResultCaseEntry {
-  id: string;
-  title: string;
-  outcome: string;
-  evidenceStatus: string;
-  replay?: {
-    provider: "rrweb";
-    status: string;
-    atMs?: number;
-    documents: number;
-    events: number;
-    bytes: number;
-    files: { bundle: string };
-    sha256: { bundle: string };
-  };
-}
+export type { ResultCaseEntry };
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -502,7 +490,7 @@ export function buildResultPayload(options: {
   evidenceStatus?: "complete-per-page" | "incomplete";
   counts: { passed: number; failed: number; skipped: number };
   cases: ResultCaseEntry[];
-}) {
+}): ResultJson {
   return {
     version: 1,
     id: options.runId,

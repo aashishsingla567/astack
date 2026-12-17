@@ -1,4 +1,4 @@
-import type { Recording, RrwebEvent } from "../../src/types.ts";
+import type { Recording, RrwebEvent } from "../../src/schemas.ts";
 
 // A hand-built rrweb recording: a page whose paragraph text changes at each step, with a
 // click at the start of every step. `gaps` are the idle ms before each later step.

@@ -13,8 +13,7 @@ import { runCheck } from "../../src/check.ts";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, freePort, readJSON } from "../../src/proc.ts";
 import { EventType } from "../../src/rrweb-events.ts";
-import { isRecord, parse } from "../../src/schema.ts";
-import { verdictRecordSchema, type RrwebEvent } from "../../src/types.ts";
+import { isRecord, parse, verdictRecordSchema, type RrwebEvent } from "../../src/schemas.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cliPath = path.join(packageDir, "src/cli.ts");

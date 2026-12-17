@@ -6,65 +6,21 @@ import { command, readJSON, hash } from "./proc.ts";
 import { gitIdentity } from "./project.ts";
 import { stableMarker, composeEvidenceComment } from "./evidence-comment.ts";
 import {
-  array,
-  dictionary,
-  isRecord,
-  number,
-  object,
-  optional,
+  githubCommentSchema,
+  githubPullSchema,
   parse,
-  string,
-  type Infer,
-} from "./schema.ts";
-import { identitySchema, replaySummarySchema } from "./types.ts";
+  publishResultSchema,
+  publishReviewSchema,
+  z,
+  type GithubComment,
+  type GithubPull,
+  type PublishResult,
+  type PublishReview,
+  type ResultCaseEntry,
+} from "./schemas.ts";
 
 export { stableMarker } from "./evidence-comment.ts";
-
-const publishCaseSchema = object({
-  id: string,
-  outcome: string,
-  evidenceStatus: string,
-  replay: optional(replaySummarySchema),
-});
-export type PublishCase = Infer<typeof publishCaseSchema>;
-
-const publishResultSchema = object({
-  id: string,
-  identity: identitySchema,
-  contractHash: optional(string),
-  executionStatus: string,
-  evidenceStatus: string,
-  planned: number,
-  counts: dictionary(number),
-  cases: array(publishCaseSchema),
-  retention: optional(string),
-  publicationStatus: optional(string),
-});
-export type PublishResult = Infer<typeof publishResultSchema>;
-
-const publishReviewSchema = object({
-  sha256: string,
-  bytes: number,
-  duration: number,
-  source: optional(string),
-  editing: optional(string),
-  retention: optional(string),
-});
-export type PublishReview = Infer<typeof publishReviewSchema>;
-
-const githubPullSchema = object({
-  state: string,
-  head: object({ sha: string }),
-});
-export type GithubPull = Infer<typeof githubPullSchema>;
-
-const githubCommentSchema = object({
-  id: number,
-  body: string,
-  user: object({ login: string }),
-  html_url: optional(string),
-});
-type GithubComment = Infer<typeof githubCommentSchema>;
+export type PublishCase = ResultCaseEntry;
 
 export function replayComment(cases: PublishCase[]): string {
   if (!cases.some((c) => c.replay)) return "";
@@ -162,7 +118,7 @@ export async function publish(
       (await gh("api", `repos/${repo}/issues/${number}/comments`, "--paginate", "--slurp")).stdout,
     );
     const flat = Array.isArray(pages) ? pages.flat() : pages;
-    return parse(array(githubCommentSchema), flat, "GitHub issue comments");
+    return parse(z.array(githubCommentSchema), flat, "GitHub issue comments");
   };
   const patchComment = async (id: number, body: string): Promise<GithubComment> => {
     const input = path.join(runDir, "comment-update.json");
@@ -182,7 +138,7 @@ export async function publish(
     return parse(githubCommentSchema, patched, "patched GitHub comment");
   };
   const markResultPublished = async () => {
-    const updated = isRecord(rawResult) ? { ...rawResult, publicationStatus: "published" } : { ...result, publicationStatus: "published" };
+    const updated: PublishResult = { ...result, publicationStatus: "published" };
     await writeJSON(path.join(runDir, "result.json"), updated);
   };
   try {
@@ -212,8 +168,8 @@ export async function publish(
     ) {
       latest = await patchComment(latest.id, renderLatest(pr, existingAsset));
       const receipt = {
-        version: 1,
-        status: "already-published",
+        version: 1 as const,
+        status: "already-published" as const,
         runId: result.id,
         prURL,
         commentId: latest.id,
@@ -325,10 +281,10 @@ export async function publish(
       throw new Error("Published comment identity failed readback");
     }
     const receipt = {
-      version: 1,
-      status: "published",
-      prURL,
+      version: 1 as const,
+      status: "published" as const,
       runId: result.id,
+      prURL,
       commentId: verify.id,
       commentURL: verify.html_url,
       reviewSha256: review.sha256,

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, readJSON } from "../../src/proc.ts";
 import { loadProjectConfig } from "../../src/project.ts";
-import { array, boolean, literal, nullable, object, parse, string } from "../../src/schema.ts";
+import { doctorJsonSchema, parse } from "../../src/schemas.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cliPath = path.join(packageDir, "src/cli.ts");
@@ -18,29 +18,6 @@ afterEach(async () => {
     const cleanup = cleanups.pop();
     if (cleanup) await cleanup();
   }
-});
-
-const binaryStatusSchema = object({
-  available: boolean,
-  version: nullable(string),
-});
-
-const doctorJsonSchema = object({
-  status: literal("ok", "error"),
-  exitCode: literal(0, 2),
-  target: literal("check", "video", "publish", "walkthrough"),
-  root: string,
-  runtime: object({
-    active: literal("bun", "node"),
-    node: binaryStatusSchema,
-  }),
-  checks: array(
-    object({
-      name: string,
-      ok: boolean,
-      detail: string,
-    }),
-  ),
 });
 
 test("cli --help prints concise usage (<= 60 lines) and supported verbs", async () => {

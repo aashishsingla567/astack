@@ -1,5 +1,5 @@
 import { isUserInteraction } from "./rrweb-events.ts";
-import type { RrwebEvent } from "./types.ts";
+import type { RrwebEvent } from "./schemas.ts";
 
 // rrweb's own threshold is 10s. ui-verify recordings are page loads and short waits
 // (typically 1–10s) between scripted actions, so anything idle for more than 1.5s is skipped.
