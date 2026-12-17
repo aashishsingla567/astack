@@ -1,5 +1,9 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import type { Browser, Page, Request } from "@playwright/test";
-import { observeReplay } from "../../src/replay.ts";
+import { readBundleAsRecording } from "../../src/bundle.ts";
+import { attachCapture } from "../../src/capture/attach.ts";
 import { array, nullable, number, object, string, type Infer } from "../../src/schema.ts";
 import type { Recording } from "../../src/types.ts";
 import type { PageSpec } from "../../examples/deviations/corpus.ts";
@@ -294,7 +298,7 @@ async function probe(
   };
 }
 
-/** Records one corpus page through the production `observeReplay` capture path. */
+/** Records one corpus page through the production `attachCapture` capture path. */
 export async function capturePage({
   browser,
   spec,
@@ -330,6 +334,7 @@ export async function capturePage({
   context.on("response", (response) => {
     if (response.status() >= 400) problems.push(`HTTP ${response.status()}: ${response.url()}`);
   });
+  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fidelity-"));
   try {
     // The real pointer position, kept in page scope so the recording does not change.
     await context.addInitScript(() => {
@@ -344,12 +349,11 @@ export async function capturePage({
       );
       Object.defineProperty(window, "fidelityPointer", { value: pointer });
     });
-    // Production defaults: `{ provider: "rrweb" }` uses unmasked streamed capture up to 1 GiB compressed.
-    const finish = await observeReplay(
-      context,
-      { title: `[FID-${spec.name.toUpperCase()}] fidelity corpus` },
-      { provider: "rrweb" },
-    );
+    // Production defaults use unmasked streamed capture up to 1 GiB compressed.
+    const capture = await attachCapture(context, {
+      bundleDir,
+      caseId: `FID-${spec.name.toUpperCase()}`,
+    });
     const page = await context.newPage();
     page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
     const cdp = await context.newCDPSession(page);
@@ -367,9 +371,11 @@ export async function capturePage({
       await page.waitForTimeout(step.settleMs);
       shots.push(await probe(page, { id: step.id, dpr, seekMs: probeScheduleMs(spec.probes, index) }));
     }
-    const recording = await finish();
+    await capture.stop();
+    const recording = await readBundleAsRecording(bundleDir);
     return { spec, dpr, recording, shots, problems };
   } finally {
     await context.close();
+    await fs.rm(bundleDir, { recursive: true, force: true });
   }
 }

@@ -1,5 +1,4 @@
 import type { eventWithTime, record, recordOptions } from "rrweb";
-import type { RecorderOptions } from "../types.ts";
 
 // Serialized into the page alongside the pinned upstream rrweb bundle.
 // It must stay self-contained: only browser globals and the injected `rrweb`.
@@ -8,7 +7,7 @@ declare const rrweb: {
 };
 
 /** Installs the self-contained unmasked rrweb + checkpoint recorder into a browser document. */
-export function installRecorder(_options: RecorderOptions) {
+export function installRecorder() {
   if (window !== window.top || window.uiVerifyReplay) return;
   if (location.href === "about:blank") return;
 
@@ -342,7 +341,7 @@ export function installRecorder(_options: RecorderOptions) {
     if (event.persisted) {
       window.removeEventListener("pageshow", resume);
       delete window.uiVerifyReplay;
-      installRecorder(_options);
+      installRecorder();
     }
   }
   window.addEventListener("pageshow", resume);

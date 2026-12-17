@@ -20,14 +20,6 @@ import {
   type RrwebEvent,
 } from "./types.ts";
 
-export {
-  observeReplay,
-  replayConfig,
-  type ObserveReplayIdentity,
-  type ReplayBrowserContext,
-  type ReplayPageLike,
-} from "./capture/attach.ts";
-
 const digest = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 async function script(): Promise<string> {

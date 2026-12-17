@@ -34,18 +34,6 @@ export function parseIdentity(value: unknown): Identity {
   return parse(identitySchema, value, "identity");
 }
 
-export const replayOptionsSchema = object({
-  provider: string,
-  maxBytes: optional(number),
-  projectUrl: optional(unknownValue),
-});
-export type ReplayOptions = Infer<typeof replayOptionsSchema>;
-
-export interface ReplayConfig {
-  provider: "rrweb";
-  maxBytes: number;
-}
-
 export const rrwebEventSchema = object({
   type: integer,
   timestamp: number,
@@ -78,16 +66,6 @@ export const recordingSchema = object({
   captureErrors: optional(array(string)),
 });
 export type Recording = Infer<typeof recordingSchema>;
-
-export const recorderOptionsSchema = object({
-  recorderVersion: string,
-  source: literal("automated", "manual"),
-  testedIdentity: optional(identitySchema),
-  runId: optional(string),
-  caseId: optional(string),
-  testedCommit: optional(string),
-});
-export type RecorderOptions = Infer<typeof recorderOptionsSchema>;
 
 export type ReplayFiles = {
   bundle?: string;
@@ -185,6 +163,7 @@ export const verdictTestRecordSchema = object({
   testId: string,
   titlePath: array(string),
   title: string,
+  file: optional(string),
   status: verdictStatusSchema,
   expectedStatus: verdictStatusSchema,
   durationMs: number,

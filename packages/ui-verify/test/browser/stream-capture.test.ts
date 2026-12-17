@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { openBundleWriter, readBundleAsRecording, readBundleMeta } from "../../src/bundle.ts";
 import { command, readJSON, writeJSON } from "../../src/proc.ts";
-import { observeReplay } from "../../src/replay.ts";
+import { attachCapture } from "../../src/capture/attach.ts";
 import { EventType } from "../../src/rrweb-events.ts";
 import { isRecord, parse } from "../../src/schema.ts";
 import { verdictRecordSchema, type RrwebEvent } from "../../src/types.ts";
@@ -106,12 +106,12 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   const context = await browser.newContext({ serviceWorkers: "block" });
   cleanups.push(() => context.close());
 
-  const finish = await observeReplay(
-    context,
-    { title: "[STREAM-1] batching and nav tail" },
-    { provider: "rrweb" },
-    { bundle: trackedWriter, runId: "stream-run", head: "head123" },
-  );
+  const capture = await attachCapture(context, {
+    bundle: trackedWriter,
+    caseId: "STREAM-1",
+    runId: "stream-run",
+    head: "head123",
+  });
 
   const page = await context.newPage();
   await page.goto(`${baseUrl}/first`);
@@ -168,8 +168,7 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   await page.goto(`${baseUrl}/second`);
   await page.waitForTimeout(200);
 
-  await finish();
-  const finalizedMeta = await writer.finalize();
+  const finalizedMeta = await capture.stop();
   assert.equal(finalizedMeta.documents.length, 2);
 
   const meta = await readBundleMeta(bundleDir);
@@ -331,12 +330,12 @@ test("page sink rejection sets deliveryError, stops sending, and marks bundle st
   const context = await browser.newContext({ serviceWorkers: "block" });
   cleanups.push(() => context.close());
 
-  const finish = await observeReplay(
-    context,
-    { title: "[STREAM-ERR] page catch" },
-    { provider: "rrweb" },
-    { bundle: writer, runId: "stream-err-run", head: "head123" },
-  );
+  const capture = await attachCapture(context, {
+    bundle: writer,
+    caseId: "STREAM-ERR",
+    runId: "stream-err-run",
+    head: "head123",
+  });
 
   const page = await context.newPage();
   await page.goto(`http://127.0.0.1:${address.port}/`);
@@ -348,9 +347,7 @@ test("page sink rejection sets deliveryError, stops sending, and marks bundle st
   assert.equal(stopResult.truncated, true);
   assert.match(stopResult.deliveryError ?? "", /transport failed/);
 
-  const rec = await finish();
-  const meta = await writer.finalize();
-  assert.equal(rec.truncated, true);
+  const meta = await capture.stop();
   assert.equal(meta.status, "error");
   assert.ok(meta.captureErrors?.some((e) => e.includes("transport failed")));
 }, 60_000);

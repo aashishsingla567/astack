@@ -4,15 +4,17 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_BUNDLE_MAX_BYTES, openBundleWriter, readBundleMeta } from "../../src/bundle.ts";
 import {
-  replayConfig,
-  readableTimeline,
-  observeReplay,
-  writeReplay,
+  openBundleWriter,
+  readBundleAsRecording,
+  readBundleMeta,
+} from "../../src/bundle.ts";
+import {
+  attachCapture,
   type ReplayBrowserContext,
   type ReplayPageLike,
-} from "../../src/replay.ts";
+} from "../../src/capture/attach.ts";
+import { readableTimeline, writeReplay } from "../../src/replay.ts";
 import type { Recording, RrwebEvent } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -46,7 +48,10 @@ const recording = (): Recording => ({
     },
   ],
 });
+
 test("capture stops cleanly at the compressed ceiling and rejects subsequent batches", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-cap-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   let binding:
     | ((source: { page: ReplayPageLike; frame: unknown }, arg: unknown) => Promise<unknown>)
     | undefined;
@@ -65,8 +70,9 @@ test("capture stops cleanly at the compressed ceiling and rejects subsequent bat
     async addInitScript() {},
     pages: () => [],
   };
-  const stop = await observeReplay(context, { title: "[CASE-1] cap" }, {
-    provider: "rrweb",
+  const capture = await attachCapture(context, {
+    bundleDir: root,
+    caseId: "CASE-1",
     maxBytes: 100_000,
   });
   assert.ok(binding);
@@ -97,7 +103,9 @@ test("capture stops cleanly at the compressed ceiling and rejects subsequent bat
   ]);
   assert.deepEqual(over, { truncated: true, atMs: 1100 });
   assert.deepEqual(after, { truncated: true, atMs: 1100 });
-  const result = await stop();
+  const meta = await capture.stop();
+  assert.equal(meta.status, "truncated");
+  const result = await readBundleAsRecording(root);
   assert.equal(result.truncated, true);
   const firstDoc = result.documents[0];
   assert.ok(firstDoc);
@@ -108,24 +116,7 @@ test("capture stops cleanly at the compressed ceiling and rejects subsequent bat
     [1000, 1100],
   );
 });
-test("local recorder config defaults to 1 GiB compressed and rejects removed/dashboard options", () => {
-  assert.equal(replayConfig(undefined), null);
-  assert.deepEqual(replayConfig({ provider: "rrweb" }), {
-    provider: "rrweb",
-    maxBytes: DEFAULT_BUNDLE_MAX_BYTES,
-  });
-  for (const config of [
-    null,
-    { provider: "posthog" },
-    { provider: "rrweb", projectUrl: "https://us.posthog.com/project/1" },
-    { provider: "rrweb", maxBytes: 10 },
-    { provider: "rrweb", maxBytes: Infinity },
-    { provider: "rrweb", maxBytes: DEFAULT_BUNDLE_MAX_BYTES + 1 },
-    { provider: "rrweb", showInputValues: true },
-    { provider: "rrweb", showInputValues: false },
-  ])
-    assert.throws(() => replayConfig(config));
-});
+
 test("writeReplay writes durable local files and unsafe text stays escaped data", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
@@ -148,6 +139,7 @@ test("writeReplay writes durable local files and unsafe text stays escaped data"
     ),
   );
 });
+
 test("timeline bounds model input and makes partial/missing snapshots explicit", () => {
   const replay = recording();
   const doc = replay.documents[0];
@@ -165,7 +157,8 @@ test("timeline bounds model input and makes partial/missing snapshots explicit",
   assert.ok(readableTimeline(replay).length < 33_000);
   assert.match(readableTimeline(replay), /Timeline limited/);
 });
-test("observeReplay records binding errors, invalid batches, and page deliveryError as capture errors", async () => {
+
+test("attachCapture records binding errors, invalid batches, and page deliveryError as capture errors", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-err-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
 
@@ -219,14 +212,13 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
       async addInitScript() {},
       pages: () => (pageStopResult !== undefined ? [page] : []),
     };
-    const stop = await observeReplay(
-      context,
-      { title: "[CASE-ERR] err" },
-      { provider: "rrweb" },
-      { bundle: writer, runId: "run-err" },
-    );
+    const capture = await attachCapture(context, {
+      bundle: writer,
+      caseId: "CASE-ERR",
+      runId: "run-err",
+    });
     assert.ok(binding);
-    return { binding, frame, page, writer, stop };
+    return { binding, frame, page, writer, capture };
   };
 
   // 1. appendBatch SchemaError is caught in the binding handler and marks the writer failed.
@@ -243,8 +235,7 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
     },
   );
   assert.deepEqual(schemaRes, { truncated: true, atMs: 1000 });
-  await schemaCase.stop();
-  await schemaCase.writer.finalize();
+  await schemaCase.capture.stop();
   const schemaMeta = await readBundleMeta(schemaCase.writer.dir);
   assert.equal(schemaMeta.status, "error");
   assert.ok(schemaMeta.captureErrors?.some((e) => e.includes("Replay batch failed")));
@@ -256,8 +247,7 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
     { bogus: true },
   );
   assert.deepEqual(badSchemaRes, { truncated: true });
-  await invalidBatchCase.stop();
-  await invalidBatchCase.writer.finalize();
+  await invalidBatchCase.capture.stop();
   const badSchemaMeta = await readBundleMeta(invalidBatchCase.writer.dir);
   assert.equal(badSchemaMeta.status, "error");
   assert.ok(badSchemaMeta.captureErrors?.some((e) => e.includes("Invalid replay batch")));
@@ -273,8 +263,7 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
     },
   );
   assert.deepEqual(badDocRes, { truncated: true });
-  await badDocIdCase.stop();
-  await badDocIdCase.writer.finalize();
+  await badDocIdCase.capture.stop();
   const badDocMeta = await readBundleMeta(badDocIdCase.writer.dir);
   assert.equal(badDocMeta.status, "error");
   assert.ok(badDocMeta.captureErrors?.some((e) => e.includes("Invalid replay documentId")));
@@ -286,31 +275,24 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
     truncated: true,
     deliveryError: "Error: sink rejected",
   });
-  const stopped = await pageErrCase.stop();
-  await pageErrCase.writer.finalize();
-  assert.equal(stopped.truncated, true);
-  assert.ok(stopped.captureErrors?.some((e) => e.includes("sink rejected")));
-  const pageErrMeta = await readBundleMeta(pageErrCase.writer.dir);
+  const pageErrMeta = await pageErrCase.capture.stop();
   assert.equal(pageErrMeta.status, "error");
+  assert.ok(pageErrMeta.captureErrors?.some((e) => e.includes("sink rejected")));
 
   // 4. page.evaluate(stop) throwing (e.g. crashed page) records failure instead of leaving status partial.
   const crashCase = await setup(path.join(root, "page-crash"));
-  let crashStop: (() => Promise<Recording>) | undefined;
   const crashContext: ReplayBrowserContext = {
     on() {},
     async exposeBinding() {},
     async addInitScript() {},
     pages: () => [crashCase.page],
   };
-  crashStop = await observeReplay(
-    crashContext,
-    { title: "[CASE-CRASH] crash" },
-    { provider: "rrweb" },
-    { bundle: crashCase.writer, runId: "run-err" },
-  );
-  const crashStopped = await crashStop();
-  const crashMeta = await crashCase.writer.finalize();
-  assert.ok(crashStopped.captureErrors?.some((e) => e.includes("Browser stop failed: stub page evaluate")));
+  const crashCapture = await attachCapture(crashContext, {
+    bundle: crashCase.writer,
+    caseId: "CASE-CRASH",
+    runId: "run-err",
+  });
+  const crashMeta = await crashCapture.stop();
   assert.equal(crashMeta.status, "error");
   assert.equal(typeof crashMeta.atMs, "number");
   assert.ok(crashMeta.captureErrors?.some((e) => e.includes("Browser stop failed: stub page evaluate")));

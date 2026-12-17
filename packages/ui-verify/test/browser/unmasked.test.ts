@@ -1,8 +1,12 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { chromium } from "@playwright/test";
-import { observeReplay } from "../../src/replay.ts";
+import { readBundleAsRecording } from "../../src/bundle.ts";
+import { attachCapture } from "../../src/capture/attach.ts";
 import { EventType } from "../../src/rrweb-events.ts";
 import { isRecord } from "../../src/schema.ts";
 import type { RrwebEvent } from "../../src/types.ts";
@@ -111,16 +115,18 @@ test("records text, password, textarea, select, contenteditable, URLs, and priva
   assert.ok(address && typeof address !== "string");
   const targetUrl = `http://127.0.0.1:${address.port}/app?token=secret-query#secret-hash`;
 
+  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-unmasked-"));
+  cleanups.push(() => fs.rm(bundleDir, { recursive: true, force: true }));
+
   const browser = await chromium.launch();
   cleanups.push(() => browser.close());
   const context = await browser.newContext({ serviceWorkers: "block" });
   cleanups.push(() => context.close());
 
-  const finish = await observeReplay(
-    context,
-    { title: "[UNMASKED-1] records all values verbatim" },
-    { provider: "rrweb" },
-  );
+  const capture = await attachCapture(context, {
+    bundleDir,
+    caseId: "UNMASKED-1",
+  });
 
   const page = await context.newPage();
   await page.goto(targetUrl);
@@ -133,7 +139,8 @@ test("records text, password, textarea, select, contenteditable, URLs, and priva
   await page.locator("#ign").pressSequentially("IgnoredInputValue");
   await page.waitForTimeout(200);
 
-  const recording = await finish();
+  await capture.stop();
+  const recording = await readBundleAsRecording(bundleDir);
   const doc = recording.documents[0];
   assert.ok(doc, "expected recorded document");
 

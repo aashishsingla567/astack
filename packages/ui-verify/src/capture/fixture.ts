@@ -1,8 +1,9 @@
 import path from "node:path";
-import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import { isRecord, parseIdentity, type Identity } from "../types.ts";
 import { attachCapture } from "./attach.ts";
 import { caseIdForTest } from "./identity.ts";
+import { isLocatorErrorText } from "./reporter.ts";
 
 const INTERACTIVE_ARIA_RE =
   /- (textbox|spinbutton|searchbox|combobox|slider|switch|checkbox|radio|radiogroup|button|link|tab|menuitem|option|group|region|grid|table|status) "([^"]+)"/g;
@@ -13,17 +14,6 @@ function parseEnvIdentity(): Identity | undefined {
   const parsed: unknown = JSON.parse(rawText);
   if (isRecord(parsed) && Object.keys(parsed).length === 0) return undefined;
   return parseIdentity(parsed);
-}
-
-function isLocatorError(error: TestInfo["errors"][number]): boolean {
-  const text = `${error.message ?? ""}\n${error.value ?? ""}`;
-  return (
-    text.includes("Call log:") ||
-    text.includes("Locator:") ||
-    text.includes("strict mode violation") ||
-    text.includes("waiting for ") ||
-    /locator\.|getBy(?:Role|Label|Text|Placeholder|TestId)|toMatchAriaSnapshot/.test(text)
-  );
 }
 
 function extractNamedThings(snapshot: string): string[] {
@@ -37,9 +27,9 @@ function extractNamedThings(snapshot: string): string[] {
   return [...found];
 }
 
-async function captureNamedThingsOnFailure(page: Page): Promise<string[]> {
+async function captureNamedThingsOnFailure(page: Page, timeout: number): Promise<string[]> {
   if (page.isClosed()) return [];
-  const snapshot = await page.locator("body").ariaSnapshot({ timeout: 1000 });
+  const snapshot = await page.locator("body").ariaSnapshot({ timeout });
   return extractNamedThings(snapshot);
 }
 
@@ -77,16 +67,16 @@ export const test = base.extend<{}>({
     } finally {
       if (
         testInfo.status !== testInfo.expectedStatus &&
-        testInfo.status !== "timedOut" &&
-        testInfo.errors.some(isLocatorError)
+        testInfo.errors.some((e) => isLocatorErrorText(`${e.message ?? ""}\n${e.value ?? ""}`))
       ) {
         const activePage = context
           .pages()
           .filter((p) => !p.isClosed())
           .at(-1);
         if (activePage) {
+          const snapTimeout = Math.min(1000, Math.max(250, Math.floor(testInfo.timeout / 2)));
           try {
-            const named = await captureNamedThingsOnFailure(activePage);
+            const named = await captureNamedThingsOnFailure(activePage, snapTimeout);
             if (named.length > 0) {
               await testInfo.attach("ui-verify-named", {
                 body: Buffer.from(named.join(", "), "utf8"),
@@ -95,12 +85,10 @@ export const test = base.extend<{}>({
             }
           } catch (snapError) {
             const msg = snapError instanceof Error ? snapError.message : String(snapError);
-            if (!msg.includes("closed")) {
-              await testInfo.attach("ui-verify-named", {
-                body: Buffer.from(`unavailable (${msg})`, "utf8"),
-                contentType: "text/plain",
-              });
-            }
+            await testInfo.attach("ui-verify-named", {
+              body: Buffer.from(`unavailable (${msg})`, "utf8"),
+              contentType: "text/plain",
+            });
           }
         }
       }

@@ -24,6 +24,7 @@ function makeTestCase(options: {
   id: string;
   titlePath: string[];
   projectName?: string;
+  file?: string;
   annotations?: Array<{ type: string; description?: string }>;
   expectedStatus?: VerdictTestCase["expectedStatus"];
   outcome?: ReturnType<VerdictTestCase["outcome"]>;
@@ -31,6 +32,7 @@ function makeTestCase(options: {
   return {
     id: options.id,
     titlePath: () => options.titlePath,
+    ...(options.file !== undefined ? { location: { file: options.file, line: 1, column: 1 } } : {}),
     annotations: options.annotations ?? [],
     expectedStatus: options.expectedStatus ?? "passed",
     outcome: () => options.outcome ?? "expected",
@@ -51,8 +53,12 @@ function makeTestResult(overrides: Partial<VerdictTestResult> = {}): VerdictTest
   };
 }
 
-test("UiVerifyReporter satisfies Playwright Reporter interface", () => {
-  const reporter: Reporter = new UiVerifyReporter({ outputFile: "/tmp/unused.jsonl" });
+test("UiVerifyReporter satisfies Playwright Reporter interface", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-reporter-iface-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const reporter: Reporter = new UiVerifyReporter({
+    outputFile: path.join(root, "unused.jsonl"),
+  });
   assert.equal(typeof reporter.onTestEnd, "function");
   assert.equal(typeof reporter.onError, "function");
 });
@@ -100,6 +106,7 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
       id: "test-1",
       titlePath: ["", "chromium", "form.spec.ts", "saves the amount"],
       projectName: "chromium",
+      file: "/project/tests/form.spec.ts",
     }),
     makeTestResult({
       status: "passed",
@@ -218,6 +225,7 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
   assert.ok(passLine?.kind === "test");
   assert.equal(passLine.status, "passed");
   assert.equal(passLine.title, "form > saves the amount");
+  assert.equal(passLine.file, "/project/tests/form.spec.ts");
   assert.equal(passLine.durationMs, 2100);
   assert.equal(passLine.bundlePath, path.join(root, "cases/case-1"));
 

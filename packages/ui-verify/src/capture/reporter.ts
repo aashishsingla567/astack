@@ -1,43 +1,36 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Reporter, TestCase, TestError, TestResult } from "@playwright/test/reporter";
-import type { VerdictRecord, VerdictStatus } from "../types.ts";
+import type { VerdictRecord } from "../types.ts";
 import { caseIdForTest, displayTitleForTest } from "./identity.ts";
 
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const STACK_LINE_RE = /^\s+at\s|^at\s+\S+\s+\(/;
+const CALL_LOG_GETBY_RE =
+  /getBy(Role|Label|Placeholder|Text|TestId)\(\s*['"]([^'"]+)['"](?:\s*,\s*\{[^}]*?name:\s*['"]([^'"]+)['"][^}]*\})?/gi;
 const MAX_DETAIL_LINES = 8;
 const MAX_NAMED_ITEMS = 25;
 
-export interface VerdictTestCase {
-  id: string;
-  titlePath(): string[];
-  annotations: Array<{ type: string; description?: string }>;
-  expectedStatus: VerdictStatus;
-  outcome(): "skipped" | "expected" | "unexpected" | "flaky";
-  parent: {
-    project(): { name: string } | undefined;
+export type VerdictTestCase = Pick<
+  TestCase,
+  "id" | "titlePath" | "annotations" | "expectedStatus" | "outcome"
+> &
+  Partial<Pick<TestCase, "location">> & {
+    parent: {
+      project(): Pick<NonNullable<ReturnType<TestCase["parent"]["project"]>>, "name"> | undefined;
+    };
   };
-}
 
-export interface VerdictTestResult {
-  status: VerdictStatus;
-  duration: number;
-  annotations: Array<{ type: string; description?: string }>;
-  errors: Array<Pick<TestError, "message" | "value">>;
-  attachments: Array<{
-    name: string;
-    contentType: string;
-    path?: string;
-    body?: Buffer;
-  }>;
-}
+export type VerdictTestResult = Pick<
+  TestResult,
+  "status" | "duration" | "annotations" | "errors" | "attachments"
+>;
 
 export function stripAnsi(text: string): string {
   return text.replace(ANSI_RE, "");
 }
 
-function isLocatorErrorText(text: string): boolean {
+export function isLocatorErrorText(text: string): boolean {
   return (
     text.includes("Call log:") ||
     text.includes("Locator:") ||
@@ -49,42 +42,19 @@ function isLocatorErrorText(text: string): boolean {
 
 function extractNamedThingsFromText(message: string): string[] {
   const names = new Set<string>();
-
-  for (const match of message.matchAll(
-    /- (textbox|spinbutton|searchbox|combobox|slider|switch|checkbox|radio|radiogroup|button|link|tab|menuitem|option|group|region|grid|table|status) "([^"]+)"/g,
-  )) {
-    if (match[1] && match[2]) names.add(`${match[1]} "${match[2]}"`);
-  }
-
-  for (const match of message.matchAll(
-    /getByRole\(\s*['"]([a-z0-9-]+)['"]\s*(?:,\s*\{[^}]*?name:\s*['"]([^'"]+)['"][^}]*\})?/gi,
-  )) {
-    if (match[1] && match[2]) names.add(`${match[1]} "${match[2]}"`);
-    else if (match[1]) names.add(match[1]);
-  }
-
-  for (const [pattern, prefix] of [
-    [/getByLabel\(\s*['"]([^'"]+)['"]/g, "label"],
-    [/getByPlaceholder\(\s*['"]([^'"]+)['"]/g, "placeholder"],
-    [/getByText\(\s*['"]([^'"]+)['"]/g, "text"],
-    [/getByTestId\(\s*['"]([^'"]+)['"]/g, "testid"],
-  ] as const) {
-    for (const match of message.matchAll(pattern)) {
-      if (match[1]) names.add(`${prefix} "${match[1]}"`);
+  for (const match of message.matchAll(CALL_LOG_GETBY_RE)) {
+    const kind = match[1]?.toLowerCase();
+    const arg = match[2];
+    const roleName = match[3];
+    if (!kind || !arg) continue;
+    if (kind === "role") {
+      names.add(roleName ? `${arg} "${roleName}"` : arg);
+    } else {
+      names.add(`${kind} "${arg}"`);
     }
+    if (names.size >= MAX_NAMED_ITEMS) break;
   }
-
-  for (const match of message.matchAll(
-    /resolved to (?:visible |hidden )?<([a-z0-9-]+)[^>]*>([^<]+)<\/\1>/gi,
-  )) {
-    const tag = match[1];
-    const inner = match[2]?.trim();
-    if (tag && inner && inner !== "…" && inner.length <= 60) {
-      names.add(`${tag} "${inner}"`);
-    }
-  }
-
-  return [...names].slice(0, MAX_NAMED_ITEMS);
+  return [...names];
 }
 
 function readAttachmentText(
@@ -182,6 +152,7 @@ export function buildTestVerdict(test: VerdictTestCase, result: VerdictTestResul
     testId: test.id,
     titlePath,
     title,
+    ...(test.location?.file ? { file: test.location.file } : {}),
     status: failed && result.status === "passed" ? "failed" : result.status,
     expectedStatus: test.expectedStatus,
     durationMs: Math.round(result.duration),
@@ -231,5 +202,3 @@ export default class UiVerifyReporter implements Reporter {
     this.appendRecord(buildTestVerdict(test, result));
   }
 }
-
-export type { TestCase, TestResult };
