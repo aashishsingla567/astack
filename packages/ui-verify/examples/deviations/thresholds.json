@@ -1,0 +1,783 @@
+{
+  "version": 1,
+  "cells": {
+    "canvas/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "canvas/raf-2d": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 65.36% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 65.42% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "canvas/webgl-preserve": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 60.20% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 60.33% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "canvas/webgl-default": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 60.20% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 60.35% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "canvas/canvas-shadow": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 57.47% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 57.18% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "canvas/canvas-iframe": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 44.83% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 44.98% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "charts/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "charts/echarts-canvas-static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 12.51% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 13.94% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "charts/echarts-canvas-animated": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 7.19% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 6.92% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "charts/echarts-svg-static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 1.77% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "charts/echarts-svg-animated": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/5 probes fail; p1: diff 2.14% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "charts/lottie-svg": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 3.56% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 4.04% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "charts/lottie-canvas": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 13.94% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 14.50% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "motion/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "motion/css-finite": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/5 probes fail; p1: diff 9.51% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "1/5 probes fail; p1: diff 9.83% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "motion/css-infinite": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "4/5 probes fail; p2: diff 7.63% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 3.97% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "motion/css-transition": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "4/5 probes fail; p1: diff 16.98% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/5 probes fail; p1: diff 17.33% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "motion/waapi": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 9.39% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 9.74% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "motion/raf-style": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "stream/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "4/5 probes fail; p2: probe marker missing from the recording (recording truncated: true)"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/5 probes fail; p2: probe marker missing from the recording (recording truncated: true)"
+      }
+    },
+    "stream/svg-stream": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "4/5 probes fail; p2: probe marker missing from the recording (recording truncated: true)"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 11.10% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "media/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "media/video-vp9": {
+      "class": "temporal",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 59.56% > 2.00%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1: diff 62.62% > 2.00%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "assets/font-local": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 3.01% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 5.32% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/font-remote": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 3.01% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 5.34% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/font-api": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 3.01% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 5.30% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/img-local": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 17.95% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 19.14% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/img-remote": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 17.90% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 19.25% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/img-query": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 17.86% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 19.15% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/img-data": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 13.85% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 14.82% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/img-blob": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 18.56% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 19.50% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/img-srcset": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 17.90% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 19.50% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "assets/css-background": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 18.54% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 19.22% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "structure/iframe-same-origin": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 3.25% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/iframe-cross-origin": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 3.19% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 3.27% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/shadow-open": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 1.08% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/shadow-closed": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 29.89% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 30.56% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/adopted-stylesheet": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 1.21% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/insert-rule": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 0.92% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/custom-element": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 1.34% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "structure/details-open": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/3 probes fail; p1: diff 1.81% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "state/hover": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/4 probes fail; p2-hover: diff 62.01% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "1/4 probes fail; p2-hover: diff 62.13% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/focus-visible": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-initial: diff 0.86% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/active": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/4 probes fail; p4-active-element-scroll: diff 11.13% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-initial: diff 0.60% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/selection": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-initial: diff 2.60% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/element-scroll": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-initial: diff 1.37% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/page-scroll": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "state/sticky": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1-initial: diff 0.79% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "state/fixed": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/5 probes fail; p1-initial: diff 1.94% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "toplayer/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "toplayer/dialog-modal": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "1/1 probes fail; p2-dialog: diff 0.71% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "toplayer/popover": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/1 probes fail; p3-popover: diff 8.70% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "1/1 probes fail; p3-popover: diff 8.88% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "device/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "device/color-scheme-dark": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-wide: diff 60.48% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-wide: diff 61.44% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "device/viewport-resize": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-wide: diff 1.01% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "device/device-pixel-ratio": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-wide: diff 61.75% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "device/hairline": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "4/4 probes fail; p1-wide: diff 13.94% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "data/input-text": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "5/6 probes fail; p2-text: diff 1.07% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/6 probes fail; p2-text: diff 1.39% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/input-password": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/6 probes fail; stream: event stream lacks \"hunter2-secret\""
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/6 probes fail; p2-text: diff 0.65% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/input-checkbox": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/6 probes fail; p3-choices: diff 4.92% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "1/6 probes fail; p3-choices: diff 5.84% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/select": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/6 probes fail; p1-empty: diff 0.56% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/textarea": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/6 probes fail; p4-free-text: diff 0.70% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/6 probes fail; p4-free-text: diff 0.90% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/contenteditable": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/6 probes fail; p4-free-text: diff 0.79% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/6 probes fail; p1-empty: diff 0.55% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/rr-block": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "6/6 probes fail; p1-empty: diff 8.71% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "6/6 probes fail; p1-empty: diff 9.23% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/rr-mask": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "6/6 probes fail; p1-empty: diff 1.62% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "6/6 probes fail; p1-empty: diff 1.88% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/rr-ignore": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "3/6 probes fail; p4-free-text: diff 0.80% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "3/6 probes fail; p4-free-text: diff 0.89% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/data-replay-private": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "6/6 probes fail; p1-empty: diff 1.82% > 0.50%"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "6/6 probes fail; p1-empty: diff 2.36% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "data/ph-no-capture": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "5/6 probes fail; p1-empty: diff 1.38% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "navigation/static": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "pass"
+      }
+    },
+    "navigation/nav-first": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "2/2 probes fail; p1-first: diff 3.08% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    },
+    "navigation/nav-second": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass"
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "2/2 probes fail; p3-second: diff 1.71% > 0.50%; replay rendered at DPR 1 and scaled x2"
+      }
+    }
+  }
+}

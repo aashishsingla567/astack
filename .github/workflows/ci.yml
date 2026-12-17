@@ -42,3 +42,29 @@ jobs:
               echo "::endgroup::"
             fi
           done
+
+  replay-fidelity:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/ui-verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium and ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          bunx playwright install --with-deps chromium
+
+      - name: Run replay fidelity gate
+        run: bun run test:fidelity

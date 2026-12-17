@@ -45,8 +45,23 @@
   requestAnimationFrame(frame);
 
   function gl(canvas, preserveDrawingBuffer) {
+    // A cell that cannot render on the real page says so; the gate then fails the run
+    // instead of comparing two blank regions.
+    const cell = canvas.closest("[data-fid-cell]");
     const context = canvas.getContext("webgl", { preserveDrawingBuffer });
+    if (!context) {
+      cell.dataset.fidError = "WebGL context unavailable";
+      return;
+    }
+    canvas.addEventListener("webglcontextlost", () => {
+      cell.dataset.fidError = "WebGL context lost";
+    });
+    let frames = 0;
+    setTimeout(() => {
+      if (frames === 0 || context.isContextLost()) cell.dataset.fidError = "WebGL drew no frames";
+    }, 500);
     function draw(now) {
+      frames++;
       const t = (now / 2000) % 1;
       context.clearColor(t, 0.35, 1 - t, 1);
       context.clear(context.COLOR_BUFFER_BIT);

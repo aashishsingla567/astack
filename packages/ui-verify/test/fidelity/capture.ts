@@ -1,6 +1,6 @@
 import type { Browser, CDPSession, Page } from "@playwright/test";
 import { observeReplay } from "../../src/replay.ts";
-import { array, number, object, string, type Infer } from "../../src/schema.ts";
+import { array, nullable, number, object, string, type Infer } from "../../src/schema.ts";
 import type { Recording } from "../../src/types.ts";
 import type { PageSpec } from "../../examples/deviations/corpus.ts";
 
@@ -15,6 +15,8 @@ export const cellRectSchema = object({
   y: number,
   width: number,
   height: number,
+  /** Set by the page when the cell could not render on the real side. */
+  error: nullable(string),
 });
 export const probePayloadSchema = object({
   id: string,
@@ -104,6 +106,7 @@ async function probe(
           y,
           width: right - x,
           height: bottom - y,
+          error: element.getAttribute("data-fid-error"),
         });
       }
       const payload = { id, dpr, viewport: { width, height }, cells };

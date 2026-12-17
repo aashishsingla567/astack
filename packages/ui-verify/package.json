@@ -15,6 +15,7 @@
     "typecheck": "bunx tsc --noEmit",
     "test": "bun test ./test/unit",
     "test:browser": "bun test ./test/browser",
+    "test:fidelity": "bun test ./test/fidelity",
     "doctor": "bun run src/cli.ts doctor --self"
   },
   "dependencies": {

@@ -131,6 +131,17 @@ async function judge(
       });
     }
     previous = { timestamp: event.timestamp, wall: shot.wallTime };
+  }
+  for (const shot of capture.shots) {
+    // Control: a cell the real page could not render would compare blank against blank.
+    const broken = shot.payload.cells.filter((c) => c.error !== null);
+    controls.push({
+      name: "real-page-cells-rendered",
+      page: spec.name,
+      dpr,
+      verdict: broken.length ? "fail" : "pass",
+      detail: `${shot.id}: ${broken.map((c) => `${c.name}: ${c.error}`).join("; ") || "all cells rendered"}`,
+    });
     controls.push({
       name: "frozen-page-screenshots-identical",
       page: spec.name,
