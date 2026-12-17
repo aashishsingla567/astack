@@ -42,7 +42,7 @@ Specs import `test`, `expect`, and `mark` from `@aashishsingla567/ui-verify/play
 - `check` runs Playwright serially with `retries: 0`, `forbidOnly: true`, an owned fixture server on an ephemeral port, one Chromium project (or `playwrightProject` from `ui-verify.json`), and a typed reporter writing `verdicts.jsonl`.
 - Output lines use fixed prefixes (`PASS`, `FAIL`, `SKIP`, `ERROR`, `NOTE`, `RUN`, `FILE`, `PAGE`, `GRID`) and end with `RESULT`. Pass `--json` to print one JSON object.
 - `check` exits `0` when all tests pass, `1` on failed or skipped tests, and `2` on config errors, missing tests, timeout caps, or truncated/errored captures.
-- `video` defaults to `--timing skip-idle` (showing `+Ns skipped` on skipped spans) at `--fps 30` (range `24..60`) and writes `review.mp4`, `review.json`, and `render.json` (`assetMisses`, `unsettled`; exits `2` on unsettled frames). Viewer `open` on the render page, `frames`, and `steps` land in Job B.
+- `video` defaults to `--timing skip-idle` (showing `+Ns skipped` on skipped spans) at `--fps 30` (range `24..60`) and writes `review.mp4`, `review.json`, and `render.json` (`assetMisses`, `unsettled`; exits `2` on unsettled frames).
 - `clean` deletes rendered media only; pass `--bundles` to delete captured run bundles.
 - `publish` keeps git provenance from `result.json` and refuses a dirty tree or a `HEAD` differing from the PR head.
 

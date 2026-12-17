@@ -32,7 +32,7 @@ Pass `--json` to any verb to print one JSON object instead of line-oriented text
 | `check` | 540 s | Start the owned server, run Playwright with overlay config, and emit verdicts. |
 | `record` | 1800 s | Launch headed Chromium with recording attached until closed or `SIGINT`. |
 | `video` | 300 s | Render `review.mp4`, `review.json`, and `render.json` from a recorded run directory. |
-| `open` | none | Open a rendered video locally for human review (render page support lands in Job B). |
+| `open` | none | Open a rendered video locally for human review. |
 | `publish` | 120 s | Upload `review.mp4` and update one marked PR comment via `gh`. |
 | `clean` | 30 s | Remove rendered media, or full run directories when `--bundles` is passed. |
 | `schema` | 30 s | Print JSON Schema for a named boundary schema (`meta`, `result`, `review`, `render`, `verdict`, `config`, etc.). |
@@ -99,7 +99,7 @@ Each `check` or `record` run creates `.ui-verify/runs/<YYYYMMDD-HHMM-xxxx>/` con
 - `verdicts.jsonl`: one typed line per test or runner error written by the Playwright reporter.
 - `cases/<case-id>/meta.json` and `doc-<n>.jsonl.gz`: streamed gzip JSONL rrweb events (buffered in-page every `100 ms` or `256 KB` and flushed on `pagehide`, bounded at `1 GiB` compressed per case).
 
-Running `video <run>` renders `review.mp4`, `review.json`, and `render.json` directly from captured bundles at 30 fps (configurable via `--fps 24..60`). By default (`--timing skip-idle`), stretches with no user input longer than 1.5 seconds are sampled down with a `+Ns skipped` badge; pass `--timing real` for linear replay time. `render.json` records `assetMisses` (off-route requests aborted during sealed offline rendering) and `unsettled` (frames whose settle check exceeded 2 s, which emit `NOTE` lines and exit `2`). Viewer `open` on the render page, `frames`, and `steps` land in Job B.
+Running `video <run>` renders `review.mp4`, `review.json`, and `render.json` directly from captured bundles at 30 fps (configurable via `--fps 24..60`). By default (`--timing skip-idle`), stretches with no user input longer than 1.5 seconds are sampled down with a `+Ns skipped` badge; pass `--timing real` for linear replay time. `render.json` records `assetMisses` (off-route requests aborted during sealed offline rendering) and `unsettled` (frames whose settle check exceeded 2 s, which emit `NOTE` lines and exit `2`).
 
 `clean` deletes rendered media artifacts (`media/`, `review/`, `review.mp4`, `review.json`, `render.json`) while keeping captured bundles intact. Pass `--bundles` to delete entire run directories.
 

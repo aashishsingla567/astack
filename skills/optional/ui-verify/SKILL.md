@@ -30,7 +30,7 @@ Read [the usage and config reference](references/usage.md) before changing setup
 
 Only render or publish when PR video proof is requested.
 
-- Run `doctor --for video` and `video <run>` to encode `review.mp4` and write `review.json` plus `render.json` (`assetMisses`, `unsettled`), using `--timing skip-idle|real` (showing `+Ns skipped` on skipped spans) and `--fps` (`24..60`, default `30`). Leave `open` for humans; `open` on the render page, `frames`, and `steps` land in Job B.
+- Run `doctor --for video` and `video <run>` to encode `review.mp4` and write `review.json` plus `render.json` (`assetMisses`, `unsettled`), using `--timing skip-idle|real` (showing `+Ns skipped` on skipped spans) and `--fps` (`24..60`, default `30`). Leave `open` for humans.
 - Run `doctor --for publish` and `publish --run <dir> --pr FULL_URL` to upload `review.mp4` and update the marked PR comment. `publish` refuses runs from a dirty tree or a commit that does not match the PR head.
 - Run `clean` to delete rendered media while keeping captured bundles, or `clean --bundles` to remove full run directories.
 

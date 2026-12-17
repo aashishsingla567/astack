@@ -12,7 +12,7 @@ import { command, hash, readJSON } from "../../src/proc.ts";
 import { launchChromium } from "../../src/project.ts";
 import { packageVideo, runVideo } from "../../src/render/encode.ts";
 import { RENDER_ORIGIN, RENDER_PAGE_URL, renderPageDocument } from "../../src/render/page.ts";
-import { renderRecordingToPngs } from "../../src/render/session.ts";
+import { renderRecordingToPngs, renderFrameStream } from "../../src/render/session.ts";
 import {
   checkJsonSchema,
   packagedReviewMetadataSchema,
@@ -125,15 +125,62 @@ test("double render is byte-identical, reuses clean frames, and renders the +Ns 
   assert.deepEqual(first.result.assetMisses, []);
   assert.deepEqual(first.result.unsettled, []);
 
-  // Verify the "+5s skipped" badge frames exist and visually differ from neighboring unbadged frames.
+  // Verify the "+5s skipped" badge frame differs from the exact same replayMs without the badge,
+  // and only inside the top-right badge region.
   const badgeStepIndex = first.prepared.plan.steps.findIndex(
     (s) => s.kind === "replay" && s.skippedBadge === "+5s skipped",
   );
   assert.ok(badgeStepIndex > 0, "expected a +5s skipped badge frame");
-  const firstFrameHash = hashesOne[0];
-  const badgeFrameHash = hashesOne[badgeStepIndex];
-  assert.ok(firstFrameHash && badgeFrameHash);
-  assert.notEqual(badgeFrameHash, firstFrameHash);
+  const badgeStep = first.prepared.plan.steps[badgeStepIndex];
+  assert.ok(badgeStep && badgeStep.kind === "replay");
+  const unbadgedFrames: Buffer[] = [];
+  await renderFrameStream(
+    browser,
+    {
+      ...first.prepared,
+      plan: {
+        ...first.prepared.plan,
+        steps: [
+          {
+            frame: 0,
+            kind: "replay",
+            caseId: badgeStep.caseId,
+            doc: badgeStep.doc,
+            docKey: badgeStep.docKey,
+            replayMs: badgeStep.replayMs,
+          },
+        ],
+      },
+    },
+    (png) => {
+      unbadgedFrames.push(png);
+    },
+  );
+  const badgeFrame = first.frames[badgeStepIndex];
+  const unbadgedFrame = unbadgedFrames[0];
+  assert.ok(badgeFrame && unbadgedFrame);
+  assert.notEqual(hash(badgeFrame), hash(unbadgedFrame));
+
+  const badgedPng = PNG.sync.read(badgeFrame);
+  const unbadgedPng = PNG.sync.read(unbadgedFrame);
+  assert.equal(badgedPng.width, unbadgedPng.width);
+  assert.equal(badgedPng.height, unbadgedPng.height);
+  let badgeRegionDiffs = 0;
+  let outsideBadgeDiffs = 0;
+  for (let y = 0; y < badgedPng.height; y++) {
+    for (let x = 0; x < badgedPng.width; x++) {
+      const idx = (y * badgedPng.width + x) * 4;
+      const differs =
+        badgedPng.data[idx] !== unbadgedPng.data[idx] ||
+        badgedPng.data[idx + 1] !== unbadgedPng.data[idx + 1] ||
+        badgedPng.data[idx + 2] !== unbadgedPng.data[idx + 2];
+      if (!differs) continue;
+      if (y < 60 && x >= badgedPng.width - 220) badgeRegionDiffs++;
+      else outsideBadgeDiffs++;
+    }
+  }
+  assert.ok(badgeRegionDiffs > 0, "expected pixel differences inside the skip-badge rect");
+  assert.equal(outsideBadgeDiffs, 0, "expected identical pixels outside the skip-badge rect");
 
   const distinct = new Set(hashesOne);
   assert.ok(distinct.size >= 4, `expected at least 4 distinct frames, got ${distinct.size}`);
@@ -322,16 +369,42 @@ test("CSP, stripHandlers, and sealed network block injection canaries and record
     const doc = iframe instanceof HTMLIFrameElement ? iframe.contentDocument : null;
     const img = doc?.getElementById("canary-img");
     const link = doc?.getElementById("canary-link");
-    if (link instanceof HTMLElement) {
+    if (link && "click" in link && typeof link.click === "function") {
       link.click();
     }
+    const strippedImgOnerror = img?.getAttribute("onerror") ?? null;
+    const strippedLinkHref = link?.getAttribute("href") ?? null;
+
+    // Bypass stripHandlers after load by injecting onerror directly and dispatching error so CSP is tested alone.
+    const win = doc?.defaultView;
+    const cspBlocked =
+      doc && img && win
+        ? await new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => resolve(false), 500);
+            doc.addEventListener(
+              "securitypolicyviolation",
+              () => {
+                clearTimeout(timer);
+                resolve(true);
+              },
+              { once: true },
+            );
+            img.setAttribute("onerror", "window.__canary('csp-img')");
+            img.dispatchEvent(new win.Event("error"));
+          })
+        : false;
+
     return {
-      imgOnerror: img?.getAttribute("onerror") ?? null,
-      linkHref: link?.getAttribute("href") ?? null,
+      imgOnerror: strippedImgOnerror,
+      linkHref: strippedLinkHref,
+      directOnerrorAttr: img?.getAttribute("onerror") ?? null,
+      cspBlocked,
     };
   });
   assert.equal(attrs.imgOnerror, null);
   assert.equal(attrs.linkHref, null);
+  assert.equal(attrs.directOnerrorAttr, "window.__canary('csp-img')");
+  assert.equal(attrs.cspBlocked, true, "expected CSP violation when executing inline onerror");
   assert.deepEqual(canaryCalls, []);
   assert.ok(abortedUrls.includes("https://off-route.invalid/pixel.png"));
 
