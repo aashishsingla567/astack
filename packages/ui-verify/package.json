@@ -9,7 +9,7 @@
     "ui-verify": "./src/cli.ts"
   },
   "exports": {
-    "./playwright": "./src/capture.ts"
+    "./playwright": "./src/capture/fixture.ts"
   },
   "scripts": {
     "typecheck": "bunx tsc --noEmit",

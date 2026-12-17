@@ -17,12 +17,13 @@ export interface UiVerifyRecorderHandle {
     documentId: string;
     eventCount: number;
     truncated: boolean;
-    storageError: string | null;
+    storageError?: string | null;
     deliveryError: string | null;
   }>;
-  export: () => Promise<Recording>;
-  download: () => Promise<void>;
-  clear: () => Promise<void>;
+  mark?: (payload: unknown) => void;
+  export?: () => Promise<Recording>;
+  download?: () => Promise<void>;
+  clear?: () => Promise<void>;
 }
 
 export interface FilePlayerInstance {

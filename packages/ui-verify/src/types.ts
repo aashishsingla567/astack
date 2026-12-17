@@ -213,6 +213,38 @@ export const recorderOptionsSchema = object({
 });
 export type RecorderOptions = Infer<typeof recorderOptionsSchema>;
 
+export const verdictStatusSchema = literal(
+  "passed",
+  "failed",
+  "timedOut",
+  "skipped",
+  "interrupted",
+);
+export type VerdictStatus = Infer<typeof verdictStatusSchema>;
+
+export const verdictTestRecordSchema = object({
+  kind: literal("test"),
+  caseId: string,
+  testId: string,
+  titlePath: array(string),
+  title: string,
+  status: verdictStatusSchema,
+  expectedStatus: verdictStatusSchema,
+  durationMs: number,
+  error: optional(string),
+  bundlePath: optional(string),
+});
+export type VerdictTestRecord = Infer<typeof verdictTestRecordSchema>;
+
+export const verdictErrorRecordSchema = object({
+  kind: literal("error"),
+  message: string,
+});
+export type VerdictErrorRecord = Infer<typeof verdictErrorRecordSchema>;
+
+export const verdictRecordSchema = union(verdictTestRecordSchema, verdictErrorRecordSchema);
+export type VerdictRecord = Infer<typeof verdictRecordSchema>;
+
 export type ReplayFiles = {
   bundle?: string;
   player?: string;
