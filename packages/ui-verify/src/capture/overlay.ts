@@ -1,31 +1,16 @@
 import type { PlaywrightTestConfig, PlaywrightTestProject } from "@playwright/test";
 
-export type OverlayProjectErrorCode =
-  | "no-chromium-project"
-  | "project-not-found"
-  | "project-has-dependencies";
+type Use = PlaywrightTestConfig["use"];
+
+export type OverlayProjectErrorCode = "no-chromium-project" | "project-not-found" | "project-has-dependencies";
 
 export class OverlayProjectError extends Error {
   readonly code: OverlayProjectErrorCode;
-  readonly projectName?: string;
-  readonly dependencies?: readonly string[];
-  readonly teardown?: string;
 
-  constructor(
-    code: OverlayProjectErrorCode,
-    message: string,
-    details: {
-      projectName?: string;
-      dependencies?: readonly string[];
-      teardown?: string;
-    } = {},
-  ) {
-    super(message);
+  constructor(code: OverlayProjectErrorCode, message: string) {
+    super(`${message} Set playwrightProject in ui-verify.json to a Chromium project with no dependencies.`);
     this.name = "OverlayProjectError";
     this.code = code;
-    this.projectName = details.projectName;
-    this.dependencies = details.dependencies;
-    this.teardown = details.teardown;
   }
 }
 
@@ -33,131 +18,53 @@ export type OverlayProjectSelection =
   | { ok: true; project: PlaywrightTestProject }
   | { ok: false; error: OverlayProjectError };
 
-function resolvedBrowser(
-  project: PlaywrightTestProject,
-  baseUse?: PlaywrightTestConfig["use"],
-): string | undefined {
-  return (
-    project.use?.browserName ??
-    project.use?.defaultBrowserType ??
-    baseUse?.browserName ??
-    baseUse?.defaultBrowserType
-  );
+/** Playwright runs Chromium unless `browserName` or a device's `defaultBrowserType` says otherwise. */
+function browserOf(project: PlaywrightTestProject, baseUse: Use): string {
+  return project.use?.browserName ?? project.use?.defaultBrowserType ?? baseUse?.browserName ?? baseUse?.defaultBrowserType ?? "chromium";
 }
 
-function isChromiumProject(
-  project: PlaywrightTestProject,
-  baseUse?: PlaywrightTestConfig["use"],
-): boolean {
-  const browser = resolvedBrowser(project, baseUse);
-  if (browser !== undefined) return browser === "chromium";
-  return !/firefox|webkit|safari/i.test(project.name ?? "");
+function nameOf(project: PlaywrightTestProject): string {
+  return project.name || "(unnamed)";
 }
 
-function checkProjectIsolation(
-  project: PlaywrightTestProject,
-  fallbackName?: string,
-): OverlayProjectError | null {
-  const deps = (project.dependencies ?? []).filter(Boolean);
-  const teardown = project.teardown;
-  if (deps.length === 0 && !teardown) return null;
-  const projectName = project.name ?? fallbackName ?? "(unnamed)";
-  const reasons: string[] = [];
-  if (deps.length > 0) reasons.push(`dependencies [${deps.join(", ")}]`);
-  if (teardown) reasons.push(`teardown "${teardown}"`);
+function isolationError(project: PlaywrightTestProject): OverlayProjectError | null {
+  const links = [
+    ...(project.dependencies ?? []).map((d) => `dependency "${d}"`),
+    ...(project.teardown ? [`teardown "${project.teardown}"`] : []),
+  ];
+  if (links.length === 0) return null;
   return new OverlayProjectError(
     "project-has-dependencies",
-    `Playwright project "${projectName}" has ${reasons.join(" and ")}; dependencies and teardown must be isolated and represented explicitly. Set playwrightProject in ui-verify.json to a fixture-only Chromium project.`,
-    {
-      projectName,
-      ...(deps.length > 0 ? { dependencies: deps } : {}),
-      ...(teardown ? { teardown } : {}),
-    },
+    `Playwright project "${nameOf(project)}" has ${links.join(", ")}; ui-verify runs one project on its own.`,
   );
 }
 
 /**
- * Selects one Chromium Playwright project from `projects`.
- * Uses `projectName` (`playwrightProject`) when provided, or the first Chromium project otherwise.
+ * Picks the one Playwright project `check` runs: `projectName` (`playwrightProject`) when set,
+ * otherwise the first Chromium project that no other project runs as a dependency or teardown.
  */
 export function selectOverlayProject(
   projects: readonly PlaywrightTestProject[],
-  options: {
-    projectName?: string;
-    baseUse?: PlaywrightTestConfig["use"];
-  } = {},
+  options: { projectName?: string; baseUse?: Use } = {},
 ): OverlayProjectSelection {
+  const fail = (code: OverlayProjectErrorCode, message: string): OverlayProjectSelection => ({
+    ok: false,
+    error: new OverlayProjectError(code, message),
+  });
+  const names = projects.map(nameOf).join(", ") || "none";
+  let chosen: PlaywrightTestProject | undefined;
   if (options.projectName !== undefined) {
-    const chosen = projects.find((p) => p.name === options.projectName);
-    if (!chosen) {
-      const available = projects
-        .map((p) => p.name)
-        .filter((name): name is string => typeof name === "string" && name.length > 0);
-      const availableNote =
-        available.length > 0
-          ? ` Available projects: ${available.join(", ")}.`
-          : " No projects are configured.";
-      return {
-        ok: false,
-        error: new OverlayProjectError(
-          "project-not-found",
-          `Playwright project "${options.projectName}" was not found.${availableNote} Set playwrightProject in ui-verify.json to an existing Chromium project.`,
-          { projectName: options.projectName },
-        ),
-      };
-    }
-    const browser = resolvedBrowser(chosen, options.baseUse);
-    if (browser !== undefined && browser !== "chromium") {
-      return {
-        ok: false,
-        error: new OverlayProjectError(
-          "no-chromium-project",
-          `Playwright project "${options.projectName}" uses "${browser}", not Chromium. Set playwrightProject in ui-verify.json to a Chromium project.`,
-          { projectName: options.projectName },
-        ),
-      };
-    }
-    const depError = checkProjectIsolation(chosen, options.projectName);
-    if (depError) return { ok: false, error: depError };
-    return { ok: true, project: chosen };
+    chosen = projects.find((p) => p.name === options.projectName);
+    if (!chosen) return fail("project-not-found", `Playwright project "${options.projectName}" was not found (projects: ${names}).`);
+    const browser = browserOf(chosen, options.baseUse);
+    if (browser !== "chromium") return fail("no-chromium-project", `Playwright project "${options.projectName}" runs ${browser}, not Chromium.`);
+  } else {
+    const linked = new Set(projects.flatMap((p) => [...(p.dependencies ?? []), ...(p.teardown ? [p.teardown] : [])]));
+    chosen = projects.find((p) => browserOf(p, options.baseUse) === "chromium" && !(p.name && linked.has(p.name)));
+    if (!chosen) return fail("no-chromium-project", `No Chromium project found in the Playwright config (projects: ${names}).`);
   }
-
-  const candidates = projects.filter((p) => isChromiumProject(p, options.baseUse));
-  if (candidates.length === 0) {
-    const names = projects.map((p) => p.name || "(unnamed)").join(", ");
-    return {
-      ok: false,
-      error: new OverlayProjectError(
-        "no-chromium-project",
-        `No Chromium project found in Playwright config (found: ${names || "none"}). Add a Chromium project or set playwrightProject in ui-verify.json.`,
-      ),
-    };
-  }
-
-  const depTargets = new Set(
-    projects.flatMap((p) => [
-      ...(p.dependencies ?? []),
-      ...(typeof p.teardown === "string" ? [p.teardown] : []),
-    ]),
-  );
-  const nonDep = candidates.filter((p) => !p.name || !depTargets.has(p.name));
-  const pool = nonDep.length > 0 ? nonDep : candidates;
-  const chosen =
-    pool.find((p) => (p.use?.browserName ?? p.use?.defaultBrowserType) === "chromium") ??
-    pool.find((p) => /chrom/i.test(p.name ?? "")) ??
-    pool[0];
-  if (!chosen) {
-    return {
-      ok: false,
-      error: new OverlayProjectError(
-        "no-chromium-project",
-        "No Chromium project found in Playwright config. Set playwrightProject in ui-verify.json.",
-      ),
-    };
-  }
-  const depError = checkProjectIsolation(chosen);
-  if (depError) return { ok: false, error: depError };
-  return { ok: true, project: chosen };
+  const error = isolationError(chosen);
+  return error ? { ok: false, error } : { ok: true, project: chosen };
 }
 
 export interface OverlayConfigOptions {
@@ -172,45 +79,21 @@ export interface OverlayConfigOptions {
 }
 
 /** Builds a serial, zero-retry Playwright config overlaying `base` for `ui-verify check`. */
-export function buildOverlayConfig(
-  base: PlaywrightTestConfig | undefined,
-  options: OverlayConfigOptions,
-): PlaywrightTestConfig {
-  const forcedUse: NonNullable<PlaywrightTestConfig["use"]> = {
-    baseURL: options.baseURL,
-    trace: "off",
-    video: "off",
-    screenshot: "off",
-  };
-  const rawProjects = Array.isArray(base?.projects) ? base.projects : [];
-  let selectedProjects: PlaywrightTestProject[] | undefined;
-  if (rawProjects.length > 0 || options.playwrightProject !== undefined) {
-    const selection = selectOverlayProject(rawProjects, {
-      ...(options.playwrightProject !== undefined
-        ? { projectName: options.playwrightProject }
-        : {}),
-      ...(base?.use !== undefined ? { baseUse: base.use } : {}),
+export function buildOverlayConfig(base: PlaywrightTestConfig | undefined, options: OverlayConfigOptions): PlaywrightTestConfig {
+  const forcedUse: NonNullable<Use> = { baseURL: options.baseURL, trace: "off", video: "off", screenshot: "off" };
+  const projects = base?.projects ?? [];
+  let selected: PlaywrightTestProject[] | undefined;
+  if (projects.length > 0 || options.playwrightProject !== undefined) {
+    const selection = selectOverlayProject(projects, {
+      ...(options.playwrightProject !== undefined ? { projectName: options.playwrightProject } : {}),
+      baseUse: base?.use,
     });
-    if (!selection.ok) {
-      throw selection.error;
-    }
+    if (!selection.ok) throw selection.error;
     const chosen = selection.project;
-    selectedProjects = [
-      {
-        ...chosen,
-        retries: 0,
-        repeatEach: 1,
-        use: {
-          ...(base?.use ?? {}),
-          ...(chosen.use ?? {}),
-          ...forcedUse,
-        },
-      },
-    ];
+    selected = [{ ...chosen, retries: 0, repeatEach: 1, use: { ...base?.use, ...chosen.use, ...forcedUse } }];
   }
-
   return {
-    ...(base ?? {}),
+    ...base,
     testDir: base?.testDir ?? options.testsDirAbs,
     globalSetup: undefined,
     globalTeardown: undefined,
@@ -223,15 +106,10 @@ export function buildOverlayConfig(
     preserveOutput: "always",
     maxFailures: 0,
     timeout: base?.timeout ?? options.timeoutMs,
-    ...(options.globalTimeoutMs !== undefined
-      ? { globalTimeout: options.globalTimeoutMs }
-      : {}),
+    ...(options.globalTimeoutMs !== undefined ? { globalTimeout: options.globalTimeoutMs } : {}),
     outputDir: options.outputDir,
     reporter: [[options.reporterPath, { outputFile: options.verdictsPath }]],
-    use: {
-      ...(base?.use ?? {}),
-      ...forcedUse,
-    },
-    ...(selectedProjects !== undefined ? { projects: selectedProjects } : {}),
+    use: { ...base?.use, ...forcedUse },
+    ...(selected !== undefined ? { projects: selected } : {}),
   };
 }

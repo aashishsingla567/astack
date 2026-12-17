@@ -30,6 +30,19 @@ test("selectOverlayProject skips firefox listed first and picks the first Chromi
   assert.equal(selected.project.name, "desktop-chrome");
 });
 
+test("selectOverlayProject skips a setup project that other projects depend on", () => {
+  const projects: PlaywrightTestProject[] = [
+    { name: "setup", testMatch: /global\.setup\.ts/ },
+    { name: "fixture-chrome" },
+    { name: "app", dependencies: ["setup"] },
+  ];
+
+  const selected = selectOverlayProject(projects);
+  assert.equal(selected.ok, true);
+  if (!selected.ok) return;
+  assert.equal(selected.project.name, "fixture-chrome");
+});
+
 test("selectOverlayProject errors when no Chromium project exists", () => {
   const projects: PlaywrightTestProject[] = [
     { name: "firefox", use: { browserName: "firefox" } },
