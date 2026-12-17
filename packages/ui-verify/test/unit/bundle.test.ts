@@ -259,3 +259,107 @@ test("bundle writer truncates on compressed byte budget, writes truncated meta, 
   assert.equal(reconciled.cases[0]?.evidenceStatus, "incomplete");
   assert.match(reconciled.cases[0]?.reasons.join(" ") ?? "", /Compressed capture budget exceeded/);
 });
+
+test("bundle writer catches stream errors without uncaught exceptions and reconcile rejects error bundles", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-err-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const caseBundle = path.join(root, "source-bundle");
+  const writer = await openBundleWriter(caseBundle, {
+    caseId: "CASE-ERR",
+    runId: "run-err",
+    source: "automated",
+    testedCommit: "abc1234",
+    recorderVersion: "2.2.0",
+  });
+
+  await writer.appendBatch({
+    documentId: "40000000-0000-4000-8000-000000000001",
+    url: "https://fixture.test/1",
+    ndjson: JSON.stringify({ type: 2, timestamp: 1000, data: {} }),
+    count: 1,
+    firstTs: 1000,
+    lastTs: 1000,
+    hasSnapshot: true,
+    hasEnd: false,
+  });
+
+  // Delete the bundle directory mid-case so opening doc-2 emits an async ENOENT error on `out`.
+  await fs.rm(caseBundle, { recursive: true, force: true });
+  let secondBatchOutcome: unknown;
+  try {
+    secondBatchOutcome = await writer.appendBatch({
+      documentId: "40000000-0000-4000-8000-000000000002",
+      url: "https://fixture.test/2",
+      ndjson: JSON.stringify({ type: 2, timestamp: 2000, data: {} }),
+      count: 1,
+      firstTs: 2000,
+      lastTs: 2000,
+      hasSnapshot: true,
+      hasEnd: false,
+    });
+  } catch (err) {
+    secondBatchOutcome = err;
+  }
+  assert.ok(secondBatchOutcome !== undefined);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  const finalized = await writer.finalize();
+  assert.equal(finalized.status, "error");
+  assert.ok(finalized.captureErrors && finalized.captureErrors.length >= 1);
+
+  const runRoot = path.join(root, "run");
+  await fs.mkdir(runRoot, { recursive: true });
+  const stagedSource = path.join(runRoot, "pw-output", "replay-bundle");
+  await fs.mkdir(stagedSource, { recursive: true });
+  const errMetaDir = path.join(root, "err-meta-only");
+  const errWriter = await openBundleWriter(errMetaDir, {
+    caseId: "CASE-ERR",
+    runId: "run-err",
+    source: "automated",
+  });
+  await errWriter.appendBatch({
+    documentId: "40000000-0000-4000-8000-000000000003",
+    url: "https://fixture.test/",
+    ndjson: JSON.stringify({ type: 2, timestamp: 1000, data: {} }),
+    count: 1,
+    firstTs: 1000,
+    lastTs: 1000,
+    hasSnapshot: true,
+    hasEnd: true,
+    final: true,
+  });
+  await errWriter.fail("Simulated sink write failure", 1234);
+  const errMeta = await errWriter.finalize();
+  assert.equal(errMeta.status, "error");
+  assert.deepEqual(errMeta.captureErrors, ["Simulated sink write failure"]);
+  await fs.cp(errMetaDir, stagedSource, { recursive: true });
+
+  const contract: ReconcileContract = {
+    root: runRoot,
+    profile: { replay: { provider: "rrweb" } },
+    manifest: {
+      cases: [{ id: "CASE-ERR", file: "spec.mjs", evidence: "page-video", minimumVideos: 1 }],
+    },
+  };
+  const attempt: TestAttempt = {
+    id: "CASE-ERR",
+    file: path.join(runRoot, "spec.mjs"),
+    status: "passed",
+    expectedStatus: "passed",
+    assertions: 1,
+    attachments: [
+      {
+        name: "rrweb-replay",
+        path: path.join(stagedSource, "meta.json"),
+        contentType: "application/json",
+      },
+    ],
+  };
+  const reconciled = await reconcile(contract, { status: "passed", tests: [attempt] }, runRoot, {
+    runId: "run-err",
+  });
+  assert.equal(reconciled.captureError, true);
+  assert.equal(reconciled.cases[0]?.replay?.status, "error");
+  assert.equal(reconciled.cases[0]?.evidenceStatus, "incomplete");
+  assert.match(reconciled.cases[0]?.reasons.join(" ") ?? "", /Capture error: Simulated sink write failure/);
+});

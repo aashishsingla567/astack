@@ -18,7 +18,7 @@ import type { ReplayBatchPayload } from "./globals.d.ts";
 import assets from "./replay-assets.ts";
 import { installRecorder } from "./replay-browser.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
-import { boolean, integer, number, object, optional, string } from "./schema.ts";
+import { boolean, errorMessage, integer, number, object, optional, string } from "./schema.ts";
 import type { TestInfo } from "@playwright/test";
 import {
   isRecord,
@@ -178,36 +178,49 @@ export async function observeReplay(
     void pageId(page);
   });
 
+  const recordFailure = async (message: string, atMs?: number) => {
+    truncated = true;
+    await writer.fail(message, atMs);
+    return { truncated: true, ...(atMs !== undefined ? { atMs } : {}) };
+  };
+
   await context.exposeBinding(
     "__uiVerifyReplayBatch",
     async ({ page, frame }, value: unknown) => {
-      if (
-        frame !== page.mainFrame() ||
-        !replayBatchMessageSchema.is(value) ||
-        !/^[\da-f-]{36}$/.test(value.documentId)
-      ) {
+      if (frame !== page.mainFrame()) {
         return { truncated };
       }
-      const assignedPage = pageId(page);
-      recordedDocPages.add(assignedPage);
-      const batch: ReplayBatchPayload = value;
-      const task = writer
-        .appendBatch({
-          documentId: batch.documentId,
-          pageId: assignedPage,
-          url: batch.url,
-          ndjson: batch.ndjson,
-          count: batch.count,
-          ...(batch.firstTs !== undefined ? { firstTs: batch.firstTs } : {}),
-          ...(batch.lastTs !== undefined ? { lastTs: batch.lastTs } : {}),
-          ...(batch.hasSnapshot ? { hasSnapshot: true } : {}),
-          ...(batch.hasEnd ? { hasEnd: true } : {}),
-          ...(batch.final ? { final: true } : {}),
-        })
-        .then((res) => {
+      const task = (async () => {
+        const batchIssue = replayBatchMessageSchema.issue(value, "batch");
+        if (batchIssue !== null || !replayBatchMessageSchema.is(value)) {
+          return recordFailure(`Invalid replay batch: ${batchIssue ?? "schema mismatch"}`);
+        }
+        if (!/^[\da-f-]{36}$/.test(value.documentId)) {
+          return recordFailure(`Invalid replay documentId: ${value.documentId}`);
+        }
+        const assignedPage = pageId(page);
+        recordedDocPages.add(assignedPage);
+        const batch: ReplayBatchPayload = value;
+        try {
+          const res = await writer.appendBatch({
+            documentId: batch.documentId,
+            pageId: assignedPage,
+            url: batch.url,
+            ndjson: batch.ndjson,
+            count: batch.count,
+            ...(batch.firstTs !== undefined ? { firstTs: batch.firstTs } : {}),
+            ...(batch.lastTs !== undefined ? { lastTs: batch.lastTs } : {}),
+            ...(batch.hasSnapshot !== undefined ? { hasSnapshot: batch.hasSnapshot } : {}),
+            ...(batch.hasEnd !== undefined ? { hasEnd: batch.hasEnd } : {}),
+            ...(batch.final ? { final: true } : {}),
+          });
           if (res.truncated) truncated = true;
           return res;
-        });
+        } catch (error) {
+          const atMs = batch.lastTs ?? batch.firstTs ?? Date.now();
+          return recordFailure(`Replay batch failed: ${errorMessage(error)}`, atMs);
+        }
+      })();
       inFlight.add(task);
       try {
         return await task;
@@ -236,10 +249,17 @@ export async function observeReplay(
         .map((page) => page.evaluate(() => window.uiVerifyReplay?.stop()).catch(() => null)),
     );
     await Promise.all([...inFlight]);
+    for (const doc of final) {
+      if (doc?.deliveryError) {
+        await writer.fail(`Browser batch delivery error: ${doc.deliveryError}`);
+        truncated = true;
+      }
+    }
     truncated ||= final.some((doc) => Boolean(doc?.truncated));
     const missingPages = [...pages.values()].filter((id) => !recordedDocPages.has(id));
     if (identity.bundle) {
-      const documents: ReplayDocument[] = writer.meta().documents.map((d) => ({
+      const meta = writer.meta();
+      const documents: ReplayDocument[] = meta.documents.map((d) => ({
         documentId: d.documentId,
         ...(d.pageId !== undefined ? { pageId: d.pageId } : {}),
         url: d.url,
@@ -256,12 +276,13 @@ export async function observeReplay(
         source: "automated",
         testedCommit: identity.head || "unknown",
         documents,
-        truncated: truncated || writer.meta().status === "truncated",
+        truncated: truncated || meta.status === "truncated",
         missingPages,
+        ...(meta.captureErrors?.length ? { captureErrors: meta.captureErrors } : {}),
       };
     }
     try {
-      await writer.finalize({ missingPages });
+      await writer.finalize({ missingPages, ...(truncated ? { truncated: true } : {}) });
       return await readBundleAsRecording(writer.dir);
     } finally {
       if (ownedTempDir) {
@@ -378,6 +399,9 @@ export function readableTimeline(
     lines.push(
       `[Partial recording: ${recording.truncated ? "capture limit reached; " : ""}missing pages: ${(recording.missingPages || []).join(", ")}]`,
     );
+  }
+  if (recording.captureErrors?.length) {
+    lines.push(`[Capture errors: ${recording.captureErrors.join("; ")}]`);
   }
   return lines.join("\n") + "\n";
 }
@@ -508,7 +532,13 @@ export async function readReplayReceipt(
       ...(stagedMeta.atMs !== undefined ? { atMs: stagedMeta.atMs } : {}),
       ...(stagedMeta.status === "truncated"
         ? { reason: `Compressed capture budget exceeded at ${stagedMeta.atMs ?? 0}ms` }
-        : {}),
+        : stagedMeta.status === "error"
+          ? {
+              reason: stagedMeta.captureErrors?.length
+                ? `Capture error: ${stagedMeta.captureErrors.join("; ")}`
+                : "Capture error",
+            }
+          : {}),
       documents: stagedMeta.documents.length,
       events: totalEvents,
       bytes: totalBytes,

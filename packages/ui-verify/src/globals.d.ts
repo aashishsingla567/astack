@@ -18,6 +18,7 @@ export interface UiVerifyRecorderHandle {
     eventCount: number;
     truncated: boolean;
     storageError: string | null;
+    deliveryError: string | null;
   }>;
   export: () => Promise<Recording>;
   download: () => Promise<void>;
@@ -46,7 +47,9 @@ export interface InlinePlayerInstance {
 declare global {
   interface Window {
     uiVerifyReplay?: UiVerifyRecorderHandle;
-    __uiVerifyReplayBatch?: (payload: ReplayBatchPayload) => Promise<{ truncated: boolean }>;
+    __uiVerifyReplayBatch?: (
+      payload: ReplayBatchPayload,
+    ) => Promise<{ truncated: boolean; atMs?: number }>;
     uiVerifyFilePlayer?: {
       readonly recording?: Recording | null;
       readonly player?: FilePlayerInstance | null;

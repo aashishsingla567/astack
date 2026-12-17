@@ -58,6 +58,7 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
     dir: writer.dir,
     metaPath: writer.metaPath,
     meta: () => writer.meta(),
+    fail: (message: string, atMs?: number) => writer.fail(message, atMs),
     finalize: (opts?: Parameters<typeof writer.finalize>[0]) => writer.finalize(opts),
     async appendBatch(batch: Parameters<typeof writer.appendBatch>[0]) {
       delivered.push({

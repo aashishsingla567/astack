@@ -228,7 +228,10 @@ async function main() {
     });
     const truncated =
       result.truncated || result.cases.some((c) => c.replay?.status === "truncated");
-    process.exitCode = truncated ? 2 : result.executionStatus === "passed" ? 0 : 1;
+    const captureError =
+      result.captureError || result.cases.some((c) => c.replay?.status === "error");
+    process.exitCode =
+      truncated || captureError ? 2 : result.executionStatus === "passed" ? 0 : 1;
     return;
   }
   if (operation === "package") {

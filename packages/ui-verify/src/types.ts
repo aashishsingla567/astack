@@ -198,6 +198,7 @@ export const recordingSchema = object({
   documents: array(replayDocumentSchema),
   truncated: optional(boolean),
   missingPages: optional(array(string)),
+  captureErrors: optional(array(string)),
 });
 export type Recording = Infer<typeof recordingSchema>;
 

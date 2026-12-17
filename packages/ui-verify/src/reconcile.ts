@@ -40,6 +40,7 @@ export interface ReconcileResult {
   counts: Record<CaseOutcome, number>;
   planned: number;
   truncated: boolean;
+  captureError: boolean;
   executionStatus: "passed" | "incomplete-or-failed" | "unverified";
   evidenceStatus: "complete-per-page" | "incomplete";
   recordingScope: string;
@@ -149,6 +150,7 @@ export async function reconcile(
   }
   const count = (status: CaseOutcome) => cases.filter((c) => c.outcome === status).length;
   const truncated = cases.some((c) => c.replay?.status === "truncated");
+  const captureError = cases.some((c) => c.replay?.status === "error");
   return {
     cases,
     issues,
@@ -162,6 +164,7 @@ export async function reconcile(
     },
     planned: cases.length,
     truncated,
+    captureError,
     executionStatus:
       cases.every((c) => c.outcome === "passed") && !issues.length && raw.status === "passed"
         ? "passed"

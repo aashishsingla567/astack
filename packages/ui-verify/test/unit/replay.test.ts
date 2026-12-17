@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { DEFAULT_BUNDLE_MAX_BYTES } from "../../src/bundle.ts";
+import { DEFAULT_BUNDLE_MAX_BYTES, openBundleWriter, readBundleMeta } from "../../src/bundle.ts";
 import {
   replayConfig,
   readReplayReceipt,
@@ -266,4 +266,135 @@ test("with rrweb the replay is the recording: complete only when recorded, no na
   assert.match(result.cases[0]?.reasons.join() ?? "", /Recording is partial/);
   result = await run([{ ...attempt, attachments: [] }]);
   assert.equal(result.cases[0]?.evidenceStatus, "incomplete");
+});
+
+test("observeReplay records binding errors, invalid batches, and page deliveryError as capture errors", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-err-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+
+  const setup = async (
+    bundleDir: string,
+    pageStopResult?: {
+      documentId: string;
+      eventCount: number;
+      truncated: boolean;
+      storageError: string | null;
+      deliveryError: string | null;
+    },
+  ) => {
+    let binding:
+      | ((source: { page: ReplayPageLike; frame: unknown }, arg: unknown) => Promise<unknown>)
+      | undefined;
+    const frame = {};
+    const page: ReplayPageLike = {
+      mainFrame: () => frame,
+      evaluate<R>(fn: () => R): Promise<R> {
+        if (pageStopResult === undefined) {
+          return Promise.reject(new Error("stub page evaluate"));
+        }
+        const hadWindow = Object.hasOwn(globalThis, "window");
+        const prevWindow: unknown = Reflect.get(globalThis, "window");
+        Reflect.set(globalThis, "window", {
+          uiVerifyReplay: { stop: async () => pageStopResult },
+        });
+        return new Promise<R>((resolve, reject) => {
+          try {
+            resolve(fn());
+          } catch (err) {
+            reject(err);
+          } finally {
+            if (hadWindow) Reflect.set(globalThis, "window", prevWindow);
+            else Reflect.deleteProperty(globalThis, "window");
+          }
+        });
+      },
+    };
+    const writer = await openBundleWriter(bundleDir, {
+      caseId: "CASE-ERR",
+      runId: "run-err",
+      source: "automated",
+      recorderVersion: "2.2.0",
+    });
+    const context: ReplayBrowserContext = {
+      on() {},
+      async exposeBinding(_name, fn) {
+        binding = async (source, arg) => fn(source, arg);
+      },
+      async addInitScript() {},
+      pages: () => (pageStopResult !== undefined ? [page] : []),
+    };
+    const stop = await observeReplay(
+      context,
+      { title: "[CASE-ERR] err" },
+      { provider: "rrweb" },
+      { bundle: writer, runId: "run-err" },
+    );
+    assert.ok(binding);
+    return { binding, frame, page, writer, stop };
+  };
+
+  // 1. appendBatch SchemaError is caught in the binding handler and marks the writer failed.
+  const schemaCase = await setup(path.join(root, "schema-err"));
+  const schemaRes = await schemaCase.binding(
+    { page: schemaCase.page, frame: schemaCase.frame },
+    {
+      documentId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      url: "https://fixture.test/",
+      ndjson: JSON.stringify({ notAnEvent: true }),
+      count: 1,
+      firstTs: 1000,
+      lastTs: 1000,
+    },
+  );
+  assert.deepEqual(schemaRes, { truncated: true, atMs: 1000 });
+  await schemaCase.stop();
+  await schemaCase.writer.finalize();
+  const schemaMeta = await readBundleMeta(schemaCase.writer.dir);
+  assert.equal(schemaMeta.status, "error");
+  assert.ok(schemaMeta.captureErrors?.some((e) => e.includes("Replay batch failed")));
+
+  // 2. Invalid batch schema and bad documentId are recorded as capture errors.
+  const invalidBatchCase = await setup(path.join(root, "invalid-schema"));
+  const badSchemaRes = await invalidBatchCase.binding(
+    { page: invalidBatchCase.page, frame: invalidBatchCase.frame },
+    { bogus: true },
+  );
+  assert.deepEqual(badSchemaRes, { truncated: true });
+  await invalidBatchCase.stop();
+  await invalidBatchCase.writer.finalize();
+  const badSchemaMeta = await readBundleMeta(invalidBatchCase.writer.dir);
+  assert.equal(badSchemaMeta.status, "error");
+  assert.ok(badSchemaMeta.captureErrors?.some((e) => e.includes("Invalid replay batch")));
+
+  const badDocIdCase = await setup(path.join(root, "bad-doc-id"));
+  const badDocRes = await badDocIdCase.binding(
+    { page: badDocIdCase.page, frame: badDocIdCase.frame },
+    {
+      documentId: "not-a-uuid",
+      url: "https://fixture.test/",
+      ndjson: "",
+      count: 0,
+    },
+  );
+  assert.deepEqual(badDocRes, { truncated: true });
+  await badDocIdCase.stop();
+  await badDocIdCase.writer.finalize();
+  const badDocMeta = await readBundleMeta(badDocIdCase.writer.dir);
+  assert.equal(badDocMeta.status, "error");
+  assert.ok(badDocMeta.captureErrors?.some((e) => e.includes("Invalid replay documentId")));
+
+  // 3. Page deliveryError returned by stop() is propagated to writer.fail().
+  const pageErrCase = await setup(path.join(root, "page-delivery-err"), {
+    documentId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    eventCount: 1,
+    truncated: true,
+    storageError: null,
+    deliveryError: "Error: sink rejected",
+  });
+  const stopped = await pageErrCase.stop();
+  await pageErrCase.writer.finalize();
+  assert.equal(stopped.truncated, true);
+  assert.ok(stopped.captureErrors?.some((e) => e.includes("sink rejected")));
+  const pageErrMeta = await readBundleMeta(pageErrCase.writer.dir);
+  assert.equal(pageErrMeta.status, "error");
 });

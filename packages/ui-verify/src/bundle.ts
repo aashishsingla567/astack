@@ -9,6 +9,7 @@ import { isMarker, markerKind } from "./rrweb-events.ts";
 import {
   array,
   boolean,
+  errorMessage,
   integer,
   isRecord,
   literal,
@@ -39,6 +40,7 @@ export const bundleStatusSchema = literal(
   "partial",
   "unavailable",
   "truncated",
+  "error",
 );
 export type BundleStatus = Infer<typeof bundleStatusSchema>;
 
@@ -71,6 +73,7 @@ export const bundleMetaSchema = object({
   bypassCSP: optional(boolean),
   documents: array(bundleDocumentMetaSchema),
   missingPages: optional(array(string)),
+  captureErrors: optional(array(string)),
   requirement: optional(string),
   expected: optional(string),
   outcome: optional(string),
@@ -105,6 +108,7 @@ export interface BundleWriterOptions {
 export interface BundleFinalizeOptions {
   missingPages?: string[];
   storageErrors?: Record<string, string>;
+  truncated?: boolean;
   requirement?: string;
   expected?: string;
   outcome?: string;
@@ -114,6 +118,7 @@ export interface BundleWriter {
   readonly dir: string;
   readonly metaPath: string;
   appendBatch(batch: BundleBatch): Promise<{ truncated: boolean; atMs?: number }>;
+  fail(message: string, atMs?: number): Promise<void>;
   finalize(options?: BundleFinalizeOptions): Promise<BundleMeta>;
   meta(): BundleMeta;
 }
@@ -123,6 +128,7 @@ interface OpenDocState {
   filePath: string;
   gz: zlib.Gzip | null;
   out: fs.WriteStream | null;
+  streamError?: Error;
 }
 
 const digest = (data: string | Uint8Array): string =>
@@ -162,36 +168,47 @@ function summarizeBatchLines(ndjson: string): {
 }
 
 function flushGzip(gz: zlib.Gzip): Promise<void> {
+  if (gz.destroyed) {
+    return Promise.reject(new Error("Gzip stream destroyed"));
+  }
   return new Promise((resolve, reject) => {
-    const onError = (err: Error) => {
+    let settled = false;
+    const done = (err?: Error) => {
+      if (settled) return;
+      settled = true;
       gz.off("error", onError);
-      reject(err);
+      if (err) reject(err);
+      else resolve();
     };
+    const onError = (err: Error) => done(err);
     gz.once("error", onError);
-    gz.flush(zlib.constants.Z_SYNC_FLUSH, () => {
-      gz.off("error", onError);
-      resolve();
-    });
+    gz.flush(zlib.constants.Z_SYNC_FLUSH, () => done());
   });
 }
 
 function writeGzipChunk(gz: zlib.Gzip, chunk: string): Promise<void> {
+  if (gz.destroyed) {
+    return Promise.reject(new Error("Gzip stream destroyed"));
+  }
   return new Promise((resolve, reject) => {
-    const onError = (err: Error) => {
+    let settled = false;
+    const done = (err?: Error) => {
+      if (settled) return;
+      settled = true;
       gz.off("error", onError);
-      reject(err);
+      gz.off("drain", onDrain);
+      if (err) reject(err);
+      else resolve();
     };
+    const onError = (err: Error) => done(err);
+    const onDrain = () => done();
     gz.once("error", onError);
     const ok = gz.write(chunk, "utf8");
     if (ok) {
-      gz.off("error", onError);
-      resolve();
+      done();
       return;
     }
-    gz.once("drain", () => {
-      gz.off("error", onError);
-      resolve();
-    });
+    gz.once("drain", onDrain);
   });
 }
 
@@ -231,6 +248,7 @@ export async function openBundleWriter(
 
   const docsById = new Map<string, OpenDocState>();
   const docsOrdered: OpenDocState[] = [];
+  const captureErrors: string[] = [];
   let compressedBytes = 0;
   let status: BundleStatus = "recording";
   let atMs: number | undefined;
@@ -250,6 +268,7 @@ export async function openBundleWriter(
     ...(atMs !== undefined ? { atMs } : {}),
     ...(options.bypassCSP !== undefined ? { bypassCSP: options.bypassCSP } : {}),
     documents: docsOrdered.map((d) => ({ ...d.meta })),
+    ...(captureErrors.length > 0 ? { captureErrors: [...captureErrors] } : {}),
     ...extra,
   });
 
@@ -262,15 +281,44 @@ export async function openBundleWriter(
     return next;
   };
 
+  const recordFailure = (message: string, errorAtMs?: number) => {
+    status = "error";
+    if (atMs === undefined) {
+      atMs = errorAtMs ?? Date.now();
+    }
+    if (!captureErrors.includes(message)) {
+      captureErrors.push(message);
+    }
+  };
+
+  const persistFailureMeta = async () => {
+    if (closed) return;
+    await closeAllStreams();
+    try {
+      await writeJSON(metaPath, currentMeta());
+    } catch (writeError) {
+      recordFailure(`Failed to write bundle meta.json: ${errorMessage(writeError)}`);
+    }
+  };
+
   const closeDocStream = async (doc: OpenDocState): Promise<void> => {
     if (!doc.gz || !doc.out) return;
     const gz = doc.gz;
     const out = doc.out;
     doc.gz = null;
     doc.out = null;
-    await closeGzipStream(gz, out);
-    const st = await fsp.stat(doc.filePath);
-    doc.meta.bytes = st.size;
+    if (doc.streamError || gz.destroyed || out.destroyed) {
+      if (!gz.destroyed) gz.destroy();
+      if (!out.destroyed) out.destroy();
+      return;
+    }
+    try {
+      await closeGzipStream(gz, out);
+      const st = await fsp.stat(doc.filePath);
+      doc.meta.bytes = st.size;
+    } catch (error) {
+      recordFailure(`Bundle stream close failed (${docFileName(doc.meta.n)}): ${errorMessage(error)}`);
+    }
   };
 
   const closeAllStreams = async (): Promise<void> => {
@@ -281,11 +329,29 @@ export async function openBundleWriter(
   };
 
   const openDocStream = (doc: OpenDocState, append: boolean) => {
+    delete doc.streamError;
     const out = fs.createWriteStream(doc.filePath, {
       flags: append ? "a" : "w",
       mode: 0o600,
     });
     const gz = zlib.createGzip();
+    let streamErrored = false;
+    const onStreamError = (err: Error) => {
+      if (doc.streamError === undefined) {
+        doc.streamError = err;
+      }
+      if (!streamErrored) {
+        streamErrored = true;
+        recordFailure(`Bundle stream error (${docFileName(doc.meta.n)}): ${errorMessage(err)}`);
+        if (!closed) {
+          void enqueue(persistFailureMeta);
+        }
+      }
+      if (!gz.destroyed) gz.destroy(err);
+      if (!out.destroyed) out.destroy(err);
+    };
+    out.on("error", onStreamError);
+    gz.on("error", onStreamError);
     gz.on("data", (chunk: Buffer) => {
       doc.meta.bytes += chunk.length;
       compressedBytes += chunk.length;
@@ -302,8 +368,11 @@ export async function openBundleWriter(
     metaPath,
     appendBatch(batch) {
       return enqueue(async () => {
-        if (closed || status === "truncated") {
-          return { truncated: status === "truncated", ...(atMs !== undefined ? { atMs } : {}) };
+        if (closed || status === "truncated" || status === "error") {
+          return {
+            truncated: status === "truncated" || status === "error",
+            ...(atMs !== undefined ? { atMs } : {}),
+          };
         }
         const normalized =
           batch.ndjson.length > 0 && !batch.ndjson.endsWith("\n")
@@ -314,19 +383,27 @@ export async function openBundleWriter(
           return { truncated: false };
         }
         const info =
-          batch.count !== undefined &&
-          batch.hasSnapshot !== undefined &&
-          batch.hasEnd !== undefined &&
-          batch.firstTs !== undefined &&
-          batch.lastTs !== undefined
+          normalized.length === 0
             ? {
-                count: batch.count,
+                count: 0,
                 firstTs: batch.firstTs,
                 lastTs: batch.lastTs,
-                hasSnapshot: batch.hasSnapshot,
-                hasEnd: batch.hasEnd,
+                hasSnapshot: Boolean(batch.hasSnapshot),
+                hasEnd: Boolean(batch.hasEnd),
               }
-            : summarizeBatchLines(normalized);
+            : batch.count !== undefined &&
+                batch.hasSnapshot !== undefined &&
+                batch.hasEnd !== undefined &&
+                batch.firstTs !== undefined &&
+                batch.lastTs !== undefined
+              ? {
+                  count: batch.count,
+                  firstTs: batch.firstTs,
+                  lastTs: batch.lastTs,
+                  hasSnapshot: batch.hasSnapshot,
+                  hasEnd: batch.hasEnd,
+                }
+              : summarizeBatchLines(normalized);
 
         if (!doc) {
           const n = docsOrdered.length + 1;
@@ -368,6 +445,9 @@ export async function openBundleWriter(
         }
 
         if (normalized.length > 0 && doc.gz) {
+          if (doc.streamError) {
+            throw doc.streamError;
+          }
           await writeGzipChunk(doc.gz, normalized);
           await flushGzip(doc.gz);
           doc.meta.events += info.count;
@@ -391,6 +471,10 @@ export async function openBundleWriter(
         return { truncated: false };
       });
     },
+    fail(message, errorAtMs) {
+      recordFailure(message, errorAtMs);
+      return enqueue(persistFailureMeta);
+    },
     finalize(finalizeOptions = {}) {
       return enqueue(async () => {
         await closeAllStreams();
@@ -403,7 +487,11 @@ export async function openBundleWriter(
         const missingPages = finalizeOptions.missingPages?.length
           ? finalizeOptions.missingPages
           : undefined;
-        if (status !== "truncated") {
+        if (finalizeOptions.truncated && status !== "error") {
+          status = "truncated";
+          atMs ??= docsOrdered.at(-1)?.meta.startedAt ?? Date.now();
+        }
+        if (status !== "truncated" && status !== "error") {
           const hasSnapshots =
             docsOrdered.length > 0 && docsOrdered.every((d) => Boolean(d.meta.hasSnapshot));
           const partial =
@@ -617,6 +705,7 @@ export async function readBundleAsRecording(
         ? { truncated: true }
         : {}),
       ...(meta.missingPages ? { missingPages: meta.missingPages } : {}),
+      ...(meta.captureErrors?.length ? { captureErrors: meta.captureErrors } : {}),
     };
   }
   if (sha256) {
@@ -780,6 +869,9 @@ export async function readableTimelineFromBundle(
     lines.push(
       `[Partial recording: ${meta.status === "truncated" ? "capture limit reached; " : ""}missing pages: ${(meta.missingPages || []).join(", ")}]`,
     );
+  }
+  if (meta.captureErrors?.length) {
+    lines.push(`[Capture errors: ${meta.captureErrors.join("; ")}]`);
   }
   return lines.join("\n") + "\n";
 }

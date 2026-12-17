@@ -52,6 +52,7 @@ export function withEvidence(
 
       let writer: BundleWriter | undefined;
       const missingPages: string[] = [];
+      let truncated = false;
 
       async function ensureWriter(): Promise<BundleWriter> {
         if (writer) return writer;
@@ -75,6 +76,9 @@ export function withEvidence(
         const result = await entry.collectReplay();
         if (result.missingPages?.length) {
           missingPages.push(...result.missingPages);
+        }
+        if (result.truncated) {
+          truncated = true;
         }
         await entry.context.close();
       }
@@ -110,7 +114,10 @@ export function withEvidence(
       } finally {
         for (const page of owned.keys()) await stop(page);
         if (writer) {
-          await writer.finalize({ ...(missingPages.length ? { missingPages } : {}) });
+          await writer.finalize({
+            ...(missingPages.length ? { missingPages } : {}),
+            ...(truncated ? { truncated: true } : {}),
+          });
           const receiptPath = testInfo.outputPath("replay-receipt.json");
           await fs.writeFile(
             receiptPath,

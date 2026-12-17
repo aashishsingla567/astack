@@ -26,7 +26,6 @@ export function installRecorder(options: RecorderOptions) {
 
   const FLUSH_INTERVAL_MS = 100;
   const FLUSH_BATCH_BYTES = 256 * 1024;
-  const encoder = new TextEncoder();
 
   const events: RrwebEvent[] = [];
   const pending = new Set<Promise<void>>();
@@ -45,6 +44,7 @@ export function installRecorder(options: RecorderOptions) {
   let stopped = false;
   let cleared = false;
   let storageError: string | null = null;
+  let deliveryError: string | null = null;
   let stopRecord: (() => void) | undefined;
   let observer: MutationObserver | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -170,6 +170,7 @@ export function installRecorder(options: RecorderOptions) {
     if (batchLines.length === 0 && !isFinal) return;
     const sendBatch = window.__uiVerifyReplayBatch;
     if (!sendBatch) {
+      deliveryError ??= "Missing __uiVerifyReplayBatch sink";
       truncated = true;
       return;
     }
@@ -194,8 +195,8 @@ export function installRecorder(options: RecorderOptions) {
       count,
       ...(firstTs !== undefined ? { firstTs } : {}),
       ...(lastTs !== undefined ? { lastTs } : {}),
-      ...(hasSnapshot ? { hasSnapshot: true } : {}),
-      ...(hasEnd ? { hasEnd: true } : {}),
+      hasSnapshot,
+      hasEnd,
       ...(isFinal ? { final: true } : {}),
     })
       .then((res) => {
@@ -203,8 +204,9 @@ export function installRecorder(options: RecorderOptions) {
           truncated = true;
         }
       })
-      .catch(() => {
-        // Ignore promise rejection when page unloads mid-ack; CDP already emitted the binding call.
+      .catch((e: unknown) => {
+        deliveryError ??= String(e);
+        truncated = true;
       });
     pending.add(task);
     void task.finally(() => pending.delete(task));
@@ -222,7 +224,7 @@ export function installRecorder(options: RecorderOptions) {
       return;
     }
     const line = JSON.stringify(raw);
-    const size = encoder.encode(line).length + 1;
+    const size = line.length + 1;
     batchLines.push(line);
     batchBytes += size;
     if (raw.type === 2) batchHasSnapshot = true;
@@ -453,7 +455,7 @@ export function installRecorder(options: RecorderOptions) {
     }
     persist();
     await Promise.all(pending);
-    return { documentId, eventCount, truncated, storageError };
+    return { documentId, eventCount, truncated, storageError, deliveryError };
   }
 
   async function exportReplay(): Promise<Recording> {
