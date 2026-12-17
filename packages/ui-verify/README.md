@@ -22,7 +22,7 @@ Run commands from your application root, using an installed `ui-verify` binary o
 
 ```sh
 ui-verify init
-# Configure serve (with {PORT}), readyUrl, identityHeader, and testsDir in ui-verify.json.
+# Configure serve (with {PORT}), readyUrl, identityHeader, testsDir, and optional playwrightProject in ui-verify.json.
 ui-verify doctor --for check
 ui-verify look /
 ui-verify check
@@ -37,7 +37,7 @@ Specs import `test`, `expect`, and `mark` from `@aashishsingla567/ui-verify/play
 
 ## Verdict contract and retention
 
-- `check` runs Playwright serially with `retries: 0`, `forbidOnly: true`, an owned fixture server on an ephemeral port, and a typed reporter writing `verdicts.jsonl`.
+- `check` runs Playwright serially with `retries: 0`, `forbidOnly: true`, an owned fixture server on an ephemeral port, one Chromium project (or `playwrightProject` from `ui-verify.json`), and a typed reporter writing `verdicts.jsonl`.
 - Output lines use fixed prefixes (`PASS`, `FAIL`, `SKIP`, `ERROR`, `NOTE`, `RUN`, `FILE`, `PAGE`, `GRID`) and end with `RESULT`. Pass `--json` to print one JSON object.
 - `check` exits `0` when all tests pass, `1` on failed or skipped tests, and `2` on config errors, missing tests, timeout caps, or truncated/errored captures.
 - `clean` deletes rendered media only; pass `--bundles` to delete captured run bundles.

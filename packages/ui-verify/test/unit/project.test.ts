@@ -77,6 +77,7 @@ test("loadProjectConfig validates fields, rejects unknown keys, and resolves pat
     readyUrl: "/health",
     identityHeader: "x-ui-verify-run",
     testsDir: "tests",
+    playwrightProject: "chromium-fixture",
   });
   const loaded = await loadProjectConfig(root);
   assert.equal(loaded.root, root);
@@ -84,6 +85,12 @@ test("loadProjectConfig validates fields, rejects unknown keys, and resolves pat
   assert.equal(loaded.config.readyUrl, "/health");
   assert.equal(loaded.config.identityHeader, "x-ui-verify-run");
   assert.equal(loaded.config.testsDir, "tests");
+  assert.equal(loaded.config.playwrightProject, "chromium-fixture");
+
+  await writeJSON(path.join(root, "ui-verify.json"), {
+    playwrightProject: "   ",
+  });
+  await assert.rejects(loadProjectConfig(root), /playwrightProject/i);
 });
 
 test("resolveReadyUrl handles relative paths and URL templates", () => {

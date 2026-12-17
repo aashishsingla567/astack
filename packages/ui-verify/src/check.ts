@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { readBundleMeta, type BundleMeta } from "./bundle.ts";
 import { attachCapture } from "./capture/attach.ts";
+import type { OverlayConfigOptions } from "./capture/overlay.ts";
 import { trimErrorDetail } from "./capture/reporter.ts";
 import {
   CapError,
@@ -373,74 +374,15 @@ async function readVerdictsFile(verdictsPath: string): Promise<{
 
 function buildOverlaySource(options: {
   baseConfigPath?: string;
-  testsDirAbs: string;
-  outputDir: string;
-  verdictsPath: string;
-  reporterPath: string;
-  baseURL: string;
-  timeoutMs: number;
-  globalTimeoutMs?: number;
+  overlayModulePath: string;
+  configOptions: OverlayConfigOptions;
 }): string {
-  const baseDecl = options.baseConfigPath
+  const baseImport = options.baseConfigPath
     ? `import base from ${JSON.stringify(options.baseConfigPath)};`
-    : "const base = {};";
-  const reporterEntry = `[${JSON.stringify(options.reporterPath)}, { outputFile: ${JSON.stringify(options.verdictsPath)} }]`;
-  const forcedUse = `{ baseURL: ${JSON.stringify(options.baseURL)}, trace: "off", video: "off", screenshot: "off" }`;
-  return `${baseDecl}
-const forcedUse = ${forcedUse};
-const rawProjects = Array.isArray(base?.projects) ? base.projects : [];
-const depTargets = new Set(
-  rawProjects.flatMap((p) => [
-    ...(Array.isArray(p?.dependencies) ? p.dependencies : []),
-    ...(typeof p?.teardown === "string" ? [p.teardown] : []),
-  ]),
-);
-const isChromium = (p) => {
-  const b = p?.use?.browserName ?? p?.use?.defaultBrowserType ?? base?.use?.browserName ?? base?.use?.defaultBrowserType;
-  return b === "chromium" || (b === undefined && !/firefox|webkit|safari/i.test(String(p?.name ?? "")));
-};
-let selectedProjects;
-if (rawProjects.length > 0) {
-  const candidates = rawProjects.filter(isChromium);
-  const nonDep = candidates.filter((p) => !depTargets.has(p?.name));
-  const pool = nonDep.length > 0 ? nonDep : candidates;
-  const chosen =
-    pool.find((p) => (p?.use?.browserName ?? p?.use?.defaultBrowserType) === "chromium") ??
-    pool.find((p) => /chrom/i.test(String(p?.name ?? ""))) ??
-    pool[0];
-  if (!chosen) {
-    throw new Error("No Chromium project found in Playwright config");
-  }
-  if ((Array.isArray(chosen.dependencies) && chosen.dependencies.length > 0) || chosen.teardown) {
-    throw new Error("Dependencies/teardown must be isolated and represented explicitly; choose a fixture-only project");
-  }
-  selectedProjects = [{
-    ...chosen,
-    retries: 0,
-    repeatEach: 1,
-    use: { ...(base?.use ?? {}), ...(chosen?.use ?? {}), ...forcedUse },
-  }];
-}
-export default {
-  ...(base ?? {}),
-  testDir: base?.testDir ?? ${JSON.stringify(options.testsDirAbs)},
-  globalSetup: undefined,
-  globalTeardown: undefined,
-  webServer: undefined,
-  workers: 1,
-  fullyParallel: false,
-  retries: 0,
-  repeatEach: 1,
-  forbidOnly: true,
-  preserveOutput: "always",
-  maxFailures: 0,
-  timeout: base?.timeout ?? ${options.timeoutMs},
-  ${options.globalTimeoutMs !== undefined ? `globalTimeout: ${options.globalTimeoutMs},` : ""}
-  outputDir: ${JSON.stringify(options.outputDir)},
-  reporter: [${reporterEntry}],
-  use: { ...(base?.use ?? {}), ...forcedUse },
-  ...(selectedProjects !== undefined ? { projects: selectedProjects } : {}),
-};
+    : "const base = undefined;";
+  return `${baseImport}
+import { buildOverlayConfig } from ${JSON.stringify(options.overlayModulePath)};
+export default buildOverlayConfig(base, ${JSON.stringify(options.configOptions)});
 `;
 }
 
@@ -596,6 +538,7 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
   const overlayPath = path.join(overlayDir, `.ui-verify-${runId}.config.ts`);
   const verdictsPath = path.join(runDir, "verdicts.jsonl");
   const reporterPath = path.join(here, "capture", `reporter${ext}`);
+  const overlayModulePath = path.join(here, "capture", `overlay${ext}`);
 
   const errors: string[] = [];
   let runnerOutput = "";
@@ -619,13 +562,19 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
           overlayPath,
           buildOverlaySource({
             baseConfigPath: baseConfigAbs,
-            testsDirAbs: inside(root, config.testsDir),
-            outputDir: path.join(runDir, "playwright-output"),
-            verdictsPath,
-            reporterPath,
-            baseURL,
-            timeoutMs: config.caseTimeoutMs,
-            ...(capMs !== null ? { globalTimeoutMs: capMs } : {}),
+            overlayModulePath,
+            configOptions: {
+              testsDirAbs: inside(root, config.testsDir),
+              outputDir: path.join(runDir, "playwright-output"),
+              verdictsPath,
+              reporterPath,
+              baseURL,
+              timeoutMs: config.caseTimeoutMs,
+              ...(capMs !== null ? { globalTimeoutMs: capMs } : {}),
+              ...(config.playwrightProject !== undefined
+                ? { playwrightProject: config.playwrightProject }
+                : {}),
+            },
           }),
           { mode: 0o600 },
         );

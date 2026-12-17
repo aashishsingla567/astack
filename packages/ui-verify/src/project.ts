@@ -16,6 +16,7 @@ export interface ProjectConfig {
   identityHeader?: string;
   testsDir: string;
   playwrightConfig?: string;
+  playwrightProject?: string;
   serverTimeoutMs: number;
   caseTimeoutMs: number;
   artifactsDir: string;
@@ -27,6 +28,7 @@ const ALLOWED_CONFIG_KEYS = new Set([
   "identityHeader",
   "testsDir",
   "playwrightConfig",
+  "playwrightProject",
   "serverTimeoutMs",
   "caseTimeoutMs",
   "artifactsDir",
@@ -225,6 +227,14 @@ export function parseProjectConfig(raw: unknown, root: string): ProjectConfig {
     playwrightConfig = raw.playwrightConfig;
   }
 
+  let playwrightProject: string | undefined;
+  if (raw.playwrightProject !== undefined) {
+    if (typeof raw.playwrightProject !== "string" || !raw.playwrightProject.trim()) {
+      throw new Error("ui-verify.json playwrightProject must be a non-empty string");
+    }
+    playwrightProject = raw.playwrightProject;
+  }
+
   const serverTimeoutMs = raw.serverTimeoutMs === undefined ? 60_000 : raw.serverTimeoutMs;
   if (typeof serverTimeoutMs !== "number" || !Number.isInteger(serverTimeoutMs) || serverTimeoutMs < 100) {
     throw new Error("ui-verify.json serverTimeoutMs must be an integer >= 100");
@@ -247,6 +257,7 @@ export function parseProjectConfig(raw: unknown, root: string): ProjectConfig {
     ...(identityHeader !== undefined ? { identityHeader } : {}),
     testsDir,
     ...(playwrightConfig !== undefined ? { playwrightConfig } : {}),
+    ...(playwrightProject !== undefined ? { playwrightProject } : {}),
     serverTimeoutMs,
     caseTimeoutMs,
     artifactsDir,

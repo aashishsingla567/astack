@@ -389,6 +389,64 @@ test("single pass in chromium", async ({ page }) => {
   assert.equal(checkOut.stdout.trimEnd().split("\n").at(-1), "RESULT 1 passed");
 }, 60_000);
 
+test("check honors playwrightProject in ui-verify.json and reports missing project cleanly", async () => {
+  const root = await setupFixtureRoot("ui-verify-fixture-pw-project-");
+  await fs.writeFile(
+    path.join(root, "playwright.config.ts"),
+    `import { defineConfig } from "@playwright/test";
+export default defineConfig({
+  testDir: "./tests",
+  projects: [
+    { name: "chromium-primary", use: { browserName: "chromium", viewport: { width: 1280, height: 800 } } },
+    { name: "chromium-alt", retries: 2, repeatEach: 2, use: { browserName: "chromium", viewport: { width: 800, height: 600 } } },
+  ],
+});
+`,
+  );
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { expect, test } from "@aashishsingla567/ui-verify/playwright";
+test("uses chosen playwrightProject", async ({ page }, testInfo) => {
+  expect(testInfo.project.name).toBe("chromium-alt");
+  await page.goto("/");
+  await expect(page.getByRole("heading")).toHaveText("Synthetic account form");
+});
+`,
+  );
+  await writeJSON(path.join(root, "ui-verify.json"), {
+    serve: ["node", "server.ts", "{PORT}"],
+    readyUrl: "/",
+    identityHeader: "x-ui-verify-run",
+    testsDir: "tests",
+    playwrightConfig: "playwright.config.ts",
+    playwrightProject: "chromium-alt",
+    serverTimeoutMs: 10000,
+    caseTimeoutMs: 10000,
+  });
+
+  const checkOut = await command([process.execPath, "run", cliPath, "check"], { cwd: root });
+  assert.equal(checkOut.code, 0);
+  assert.equal(checkOut.stdout.trimEnd().split("\n").at(-1), "RESULT 1 passed");
+
+  await writeJSON(path.join(root, "ui-verify.json"), {
+    serve: ["node", "server.ts", "{PORT}"],
+    readyUrl: "/",
+    identityHeader: "x-ui-verify-run",
+    testsDir: "tests",
+    playwrightConfig: "playwright.config.ts",
+    playwrightProject: "nonexistent-project",
+    serverTimeoutMs: 10000,
+    caseTimeoutMs: 10000,
+  });
+  const missingOut = await command([process.execPath, "run", cliPath, "check"], {
+    cwd: root,
+    allowFailure: true,
+  });
+  assert.equal(missingOut.code, 2);
+  assert.match(missingOut.stdout, /nonexistent-project/);
+  assert.match(missingOut.stdout, /playwrightProject/);
+}, 60_000);
+
 test("record handles SIGINT cleanly, prints RESULT recorded, and finalizes bundle meta", async () => {
   const root = await setupFixtureRoot("ui-verify-record-sigint-");
   await writeJSON(path.join(root, "ui-verify.json"), {

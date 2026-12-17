@@ -15,7 +15,7 @@ Use [packages/ui-verify](../../../packages/ui-verify) for web UI verification af
 
 Run `ui-verify --help` if installed on `PATH`, or `bun run packages/ui-verify/src/cli.ts --help` from `astack` (keeping that prefix for subsequent commands).
 
-Read [the usage and config reference](references/usage.md) before changing setup. If `ui-verify.json` is missing, run `init` (with `--serve` or fill `serve`, `readyUrl`, `identityHeader`, and `testsDir` afterwards). Run `doctor --for check` to confirm Node, bundled `rrweb`, project `@playwright/test`, and Chromium are ready.
+Read [the usage and config reference](references/usage.md) before changing setup. If `ui-verify.json` is missing, run `init` (with `--serve` or fill `serve`, `readyUrl`, `identityHeader`, `testsDir`, and optional `playwrightProject` afterwards). Run `doctor --for check` to confirm Node, bundled `rrweb`, project `@playwright/test`, and Chromium are ready.
 
 ## Inspect and verify flows
 

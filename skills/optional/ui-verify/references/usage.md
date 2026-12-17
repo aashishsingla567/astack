@@ -56,11 +56,12 @@ Exit codes:
 - `identityHeader`: optional HTTP response header name that must echo `UI_VERIFY_RUN_ID`.
 - `testsDir`: relative path to spec files (default `"tests"`).
 - `playwrightConfig`: relative path to the project's Playwright config (auto-detected if omitted).
+- `playwrightProject`: optional Playwright project name to select during `check` (default: the first Chromium project).
 - `serverTimeoutMs`: server readiness timeout in ms (default `60000`).
 - `caseTimeoutMs`: per-test timeout fallback in ms (default `45000`).
 - `artifactsDir`: relative run output directory (default `".ui-verify/runs"`). Gitignore this directory.
 
-During `check`, `ui-verify` writes a temporary overlay config that imports the project Playwright config, clears `globalSetup`, `globalTeardown`, and `webServer`, selects one Chromium project (rejecting unisolated `dependencies` or `teardown`), forces `workers: 1`, `fullyParallel: false`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, sets `trace: "off"`, `video: "off"`, `screenshot: "off"`, injects `baseURL`, and attaches the typed `ui-verify` reporter writing `verdicts.jsonl`.
+During `check`, `ui-verify` writes a temporary overlay config that imports the project Playwright config, clears `globalSetup`, `globalTeardown`, and `webServer`, selects `playwrightProject` or the first Chromium project (rejecting unisolated `dependencies` or `teardown`), forces `workers: 1`, `fullyParallel: false`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, sets `trace: "off"`, `video: "off"`, `screenshot: "off"`, injects `baseURL`, and attaches the typed `ui-verify` reporter writing `verdicts.jsonl`.
 
 ## Writing specs
 
