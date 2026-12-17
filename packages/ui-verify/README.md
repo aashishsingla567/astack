@@ -1,17 +1,15 @@
 # ui-verify
 
-An agent-neutral skill and CLI for testing UI flows with a project's own Playwright and posting one compact video per GitHub PR.
-
-Agents define and review executable checks. The CLI freezes inputs, runs isolated fixtures, accounts for every case, packages scoped footage, and updates one PR comment. No model call runs during execution.
+Agent-neutral UI verification CLI, Playwright capture fixture, and GitHub PR video publisher using a project's own Playwright installation.
 
 ## Requirements
 
-- Bun 1.3+ (and Node 22.18+ when the target project's Playwright runner executes under Node)
+- Node 22.18+ (runs the project's Playwright runner and compiled `dist/`) and Bun 1.3+
 - Project-local `@playwright/test` and Chromium
-- `ffmpeg` and `ffprobe` for video assembly
-- `gh` with `pr comment --attach` and repository push access for PR publication
+- `ffmpeg` and `ffprobe` for `video`
+- `gh` with `pr comment --attach` and repository push access for `publish`
 
-Verify the local toolkit setup from `packages/ui-verify`:
+Verify the toolkit from `packages/ui-verify`:
 
 ```sh
 bun install
@@ -20,33 +18,30 @@ bun run doctor
 
 ## Project workflow
 
-Run commands from the target application root, using either an installed `ui-verify` binary or `bun run /path/to/astack/packages/ui-verify/src/cli.ts`:
+Run commands from your application root, using an installed `ui-verify` binary or `bun run /path/to/astack/packages/ui-verify/src/cli.ts`:
 
 ```sh
-ui-verify init --root /path/to/app
-# Review repo rules, configure the fixture runner and server, and write checks.
-ui-verify doctor --profile /path/to/app/ui-verify.project.json
-ui-verify freeze --profile /path/to/app/ui-verify.project.json \
-  --manifest /path/to/app/manifest.json --out /path/to/app/.ui-verify/contract.json
-ui-verify run --contract /path/to/app/.ui-verify/contract.json
-ui-verify package --run /path/printed/by/run
-ui-verify open --run /path/printed/by/run
-# When PR publication is authorized:
-ui-verify publish --run /path/printed/by/run \
-  --pr https://github.com/OWNER/REPO/pull/NUMBER
+ui-verify init
+# Configure serve (with {PORT}), readyUrl, identityHeader, and testsDir in ui-verify.json.
+ui-verify doctor --for check
+ui-verify look /
+ui-verify check
+ui-verify video .ui-verify/runs/<run-id>
+# For manual reproduction in headed Chromium:
+ui-verify record --url http://127.0.0.1:3000/
+# When PR publication is requested:
+ui-verify publish --run .ui-verify/runs/<run-id> --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Specs use the `withEvidence(test)` fixture exported at `@aashishsingla567/ui-verify/playwright`. Set up synthetic fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record.
+Specs import `test`, `expect`, and `mark` from `@aashishsingla567/ui-verify/playwright`. The fixture overrides `contextOptions` and `context` in terms of themselves so project `use` settings stay intact while streaming unmasked rrweb events into `cases/<case-id>/meta.json` and `doc-<n>.jsonl.gz`. See [the capture policy](../../skills/optional/ui-verify/references/usage.md#capture-policy), [the fixture example](examples/fixture/tests/form.spec.ts), and [design decisions](docs/decisions.md).
 
-With `replay.provider: "rrweb"`, capture streams compressed document bundles (`cases/<CASE-ID>/meta.json` and `doc-<n>.jsonl.gz`), and `package` renders `review.mp4` from those bundles while skipping stretches without user input for over 1.5 seconds. `ui-verify render-video --replay META_JSON|BUNDLE_DIR|FILE.json.gz|RUN_DIR --out FILE.mp4 [--case ID]` renders a replay directly. See the [capture policy](../../skills/optional/ui-verify/references/usage.md#capture-policy), [the fixture example](examples/fixture/tests/form.spec.ts), and [self-contained replays](docs/self-contained-replays.md).
+## Verdict contract and retention
 
-## Recording, retention, and boundaries
-
-- Capture streams rrweb events in `100 ms` or `256 KB` batches into per-case compressed JSONL bundles up to a default `1 GiB` compressed ceiling, renders `review.mp4` in one H.264 pass with case cards (silent, 8 MB target budget), and cleans up temporary debug artifacts after validation.
-- Pass `--keep-debug` to `package` to retain raw reports, and set `"debugArtifacts": true` in the profile to retain Playwright failure traces and HTML reports.
-- Runs require serial Chromium, zero retries, empty initial storage unless `authState` is set, an owned fixture server on an allocated port, and a run-identity response header. Shared live tenants are rejected.
-- `run` exits `0` for passing execution, `1` for test or accounting failures, and `2` for configuration errors, CLI errors, capture errors, or truncated compressed capture budgets. Failed runs can still be packaged.
-- See [design decisions](docs/decisions.md) for trade-offs and boundaries.
+- `check` runs Playwright serially with `retries: 0`, `forbidOnly: true`, an owned fixture server on an ephemeral port, and a typed reporter writing `verdicts.jsonl`.
+- Output lines use fixed prefixes (`PASS`, `FAIL`, `SKIP`, `ERROR`, `NOTE`, `RUN`, `FILE`, `PAGE`, `GRID`) and end with `RESULT`. Pass `--json` to print one JSON object.
+- `check` exits `0` when all tests pass, `1` on failed or skipped tests, and `2` on config errors, missing tests, timeout caps, or truncated/errored captures.
+- `clean` deletes rendered media only; pass `--bundles` to delete captured run bundles.
+- `publish` keeps git provenance from `result.json` and refuses a dirty tree or a `HEAD` differing from the PR head unless `--allow-candidate` is passed.
 
 ## Package checks
 

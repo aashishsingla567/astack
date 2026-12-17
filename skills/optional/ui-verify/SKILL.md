@@ -9,34 +9,32 @@ description: >-
 
 # UI verification with recorded evidence
 
-Prefer [packages/ui-verify](../../../packages/ui-verify) for web UI verification after a UI change instead of improvising recording or evidence transport. Use the project's own Playwright tests and domain helpers. Do not apply this tool to unrelated work or replace an explicitly requested tool. If the project cannot meet its requirements, report the blocker and run the project's existing checks without claiming `ui-verify` ran.
+Use [packages/ui-verify](../../../packages/ui-verify) for web UI verification after a UI change instead of improvising recording or evidence transport. Run the project's own Playwright tests against an isolated fixture server. If the project cannot meet these requirements, report the blocker and run its existing checks without claiming `ui-verify` ran.
 
-## Locate the package and project adapter
+## Locate the CLI and project config
 
-Read the project rules, existing Playwright tests, `ui-verify.project.json`, and the case manifest before changing setup. Resolve an existing project-local or `PATH` `ui-verify` executable and run `help`. From a local `astack` checkout, use `bun run packages/ui-verify/src/cli.ts help` (or pass the path to `packages/ui-verify/src/cli.ts` from another repository) and keep that prefix for subsequent commands. If neither exists, report the missing installation. Do not download unversioned scripts or install packages without permission.
+Run `ui-verify --help` if installed on `PATH`, or `bun run packages/ui-verify/src/cli.ts --help` from `astack` (keeping that prefix for subsequent commands).
 
-Read [the project and command reference](references/usage.md) for configuration, commands, manual sessions, and publication. Reuse a reviewed adapter. When one is absent, run `init --root PATH` to create a draft and fill it from the project's actual commands. Set `"approved": true` only after verifying that its commands and fixture data are safe within existing authorization. Version 0.1 requires Bun 1.3+ (plus Node 22.18+ when the project's Playwright runner runs under Node), project-local `@playwright/test` and Chromium, `ffmpeg` and `ffprobe`, one serial Chromium project, and an owned isolated fixture server with a run-identity header. Shared live tenants are rejected. Do not bypass these checks to make a run pass.
+Read [the usage and config reference](references/usage.md) before changing setup. If `ui-verify.json` is missing, run `init` to draft it and fill `serve` (with `{PORT}`), `readyUrl`, `identityHeader`, and `testsDir`. Run `doctor --for check` to confirm Node, bundled `rrweb`, project `@playwright/test`, and Chromium are ready.
 
-## Run the smallest sufficient proof
+## Inspect and verify flows
 
-Derive cases from the request, diff, and requirements. Give each case an ID, requirement source, independent expected result, and explicit exclusions. Reuse the project's existing test helpers and stable locators. Start test titles with `[CASE-ID]`. Freeze specs, configuration, and helpers in the manifest, and list TypeScript path aliases or computed imports in `helpers`. Assertion counts do not prove assertion quality. Virtualized, canvas, and unvisited states remain unverified unless exercised and asserted. Add a negative control when needed to prove a regression check catches the bug.
+1. Run `look <path>` to start the owned server and inspect the page ARIA tree and any `GRID` summaries before writing selectors.
+2. Write Playwright specs importing `test`, `expect`, and `mark` from `@aashishsingla567/ui-verify/playwright`. The `contextOptions` and `context` fixtures inherit the project's `use` block and keep rrweb recording on automatically. Use synthetic fixture data only, as required by [the capture policy](references/usage.md#capture-policy).
+3. Run `check [files] [--grep PATTERN]` to run tests serially with `retries: 0` and `forbidOnly: true`. Read the verdict lines (`PASS`, `FAIL`, `SKIP`, `ERROR`, `RUN`, `RESULT`). Locator failures append `Named things here:` from the call log or captured ARIA snapshot.
+4. For manual bug reproduction, run `record --url URL` to launch headed Chromium with the same recorder and write a bundle when the browser closes or on `SIGINT`.
 
-Follow the [capture policy](references/usage.md#capture-policy) and use synthetic fixture data only. Keep `server.env` and `runEnv` limited to explicit non-secret strings such as `NODE_ENV=test`, keep login and setup outside capture unless login itself is under test, and pass `evidence.page({ storageState })` for separate roles.
+`check` exits `0` when all tests pass, `1` when any test fails or skips, and `2` when the run is undecidable (config error, missing tests, timeout cap, or truncated/errored capture). Never weaken assertions, silence failures, or delete failing runs to force a pass.
 
-Run `doctor --profile`, `freeze`, and `run` with the documented flags. Import `withEvidence` from `@aashishsingla567/ui-verify/playwright`, call `evidence.page()` when the meaningful flow starts, and call `evidence.stop(page)` when finished. That creates a separate recording context instead of attaching to an existing browser session. Preserve waits that prove behavior. Never weaken assertions, erase a failed run, or retry silently to get green evidence. After a fix, freeze the changed inputs again and rerun.
+## Package and publish PR proof
 
-Package failed runs too. `run` exits `0` when all planned cases pass, `1` when execution or accounting fails, and `2` on CLI or configuration errors, capture errors, or when a case exceeds its 1 GiB compressed capture ceiling. A nonzero exit can still produce evidence. Run `package --run DIR` on the printed directory and inspect `result.json`, provenance, and `review.mp4`. Execution outcome, recording completeness, and publication stay separate facts. Packaging deletes temporary debug inputs by default unless you pass `--keep-debug`.
+Only render or publish when PR video proof is requested.
 
-## Read evidence efficiently
+- Run `doctor --for video` and `video <run>` to encode `review.mp4` (`--timing skip-idle|real`, `--fps`, `--dpr`). Leave `open` for humans.
+- Run `doctor --for publish` and `publish --run <dir> --pr FULL_URL` to upload `review.mp4` and update the marked PR comment. `publish` refuses runs from a dirty tree or a commit that does not match the PR head unless candidate flags are requested.
+- Run `clean` to delete rendered media while keeping captured bundles, or `clean --bundles` to remove full run directories.
 
-Configure `replay: { "provider": "rrweb" }` for streamed DOM capture (`cases/<CASE-ID>/meta.json` and `doc-<n>.jsonl.gz`). Start with `result.json` and `replays --run DIR`, then request the case you need with `--case CASE-ID`. When a step report exists, read `agent-guide.md`, the case's `steps.md`, and the referenced before and after PNGs. Otherwise run `explain-replay` as documented. Inspect raw events last. Step descriptions record mechanical observations rather than causes. PNGs from rrweb are reconstructed views, not native browser screenshots, so missing frames, capture limits, and opaque components stay explicit.
+## When not to use
 
-For an intentional manual session, generate the script with `recorder`, export the recording before closing the tab, and run `import-replay` followed by `explain-replay`. Manual observations are not automated assertion proof.
-
-## Deliver reviewable proof
-
-When PR publication is authorized, run `publish --run DIR --pr FULL_URL`. It uploads the compact MP4 and updates one marked evidence comment. It does not upload the full replay archive, which belongs in a reviewed CI workflow artifact. When no artifact upload exists, report local paths and the missing PR artifact link honestly. Store recordings and screenshots in PR artifacts rather than committing binaries or embedding replay payloads in URLs. GitHub supports uploaded MP4 video inline, not arbitrary iframe replay players.
-
-Match the tested commit to the PR head. Use `--allow-candidate` or `--allow-incomplete` only when explicitly requested and keep those labels intact. Remove only obsolete tool-owned evidence comments and preserve human discussion. Never run PR-built modules in a job with write credentials. Honor existing project permissions for installs, manual instrumentation, CI edits, commits, pushes, and publication.
-
-Report the tested revision, case counts, execution status, evidence gaps, and working evidence link or local path. Name exclusions and remaining blockers. Do not claim untested fields, roles, or pages were verified.
+- For live performance, LCP, memory leak, or accessibility audits, use the `chrome-devtools` skills (`chrome-devtools`, `a11y-debugging`, `debug-optimize-lcp`, `memory-leak-debugging`). Live tool output is diagnosis, not recorded verification evidence.
+- When following `e2e-testing-patterns` for locators and waits, ignore its native Playwright video, trace, and `toHaveScreenshot` advice because `check` overrides Playwright recording settings.
