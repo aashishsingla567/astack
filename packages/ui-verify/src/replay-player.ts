@@ -123,7 +123,7 @@ function rawLabel(){return recording.source==='manual'?'Manual session':recordin
 function failed(error){status.textContent='Cannot load replay: '+error.message;document.querySelector('#openFile').open=true;}
 document.querySelector('#restart').onclick=()=>player?.goto(0,true);
 for(const [id,step]of [['previous',-1],['next',1]])document.querySelector('#'+id).onclick=()=>{const index=Number(select.value)+step;if(recording&&index>=0&&index<recording.documents.length){select.value=index;showDocument();}};
-file.onchange=async()=>{if(!file.files?.length)return;history.replaceState(null,'',location.pathname+location.search);status.textContent='Loading…';try{await loadBundleFiles(file.files);}catch(error){failed(error);}};select.onchange=()=>showDocument();
+file.onchange=async()=>{if(!file.files?.length)return;history.replaceState(null,'',location.pathname+location.search);player?.$destroy();player=null;recording=null;status.textContent='Loading…';try{await loadBundleFiles(file.files);}catch(error){failed(error);}};select.onchange=()=>showDocument();
 skipToggle.onchange=()=>{skip=skipToggle.checked;try{localStorage.setItem(SKIP_KEY,skip?'1':'0');}catch{}player?.$set({skipInactive:skip});};
 function loadFromLink(){skip=skipPreference();skipToggle.checked=skip;player?.$set({skipInactive:skip});const encoded=new URLSearchParams(location.hash.slice(1)).get('replay');
 if(encoded){

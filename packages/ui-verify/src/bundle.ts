@@ -161,6 +161,11 @@ function docFileName(n: number): string {
   return `doc-${n}.jsonl.gz`;
 }
 
+/** Returns the verified `doc-<n>.jsonl.gz` path inside `bundleDir`. */
+export function bundleDocumentPath(bundleDir: string, n: number): string {
+  return path.join(bundleDir, docFileName(n));
+}
+
 function summarizeBatchLines(ndjson: string): {
   count: number;
   firstTs: number | undefined;
@@ -630,6 +635,17 @@ async function* streamVerifiedDoc(
   }
 }
 
+/** Streams events from `doc-<n>.jsonl.gz` verified against an already-parsed `meta`. */
+export async function* streamBundleDocumentFromMeta(
+  bundleDir: string,
+  meta: BundleMeta,
+  docNumber: number,
+): AsyncGenerator<RrwebEvent> {
+  const docMeta = meta.documents.find((d) => d.n === docNumber);
+  const expectedSha256 = expectedDocSha256(meta, docMeta, docNumber);
+  yield* streamVerifiedDoc(bundleDir, docNumber, expectedSha256);
+}
+
 /** Streams events line-by-line from `doc-<n>.jsonl.gz` without size or event caps, verifying `sha256`. */
 export async function* streamBundleDocument(
   bundleDirOrMetaPath: string,
@@ -640,9 +656,7 @@ export async function* streamBundleDocument(
     throw new Error(`Expected a bundle directory or meta.json: ${bundleDirOrMetaPath}`);
   }
   const meta = await readBundleMeta(source.metaPath);
-  const docMeta = meta.documents.find((d) => d.n === docNumber);
-  const expectedSha256 = expectedDocSha256(meta, docMeta, docNumber);
-  yield* streamVerifiedDoc(source.dir, docNumber, expectedSha256);
+  yield* streamBundleDocumentFromMeta(source.dir, meta, docNumber);
 }
 
 /** Streams every document in a bundle in order, verifying each document's `sha256`. */
@@ -657,7 +671,7 @@ export async function* streamBundleDocuments(
   for (const doc of meta.documents) {
     yield {
       doc,
-      events: streamVerifiedDoc(source.dir, doc.n, expectedDocSha256(meta, doc, doc.n)),
+      events: streamBundleDocumentFromMeta(source.dir, meta, doc.n),
     };
   }
 }
@@ -719,6 +733,44 @@ function validateUncappedRecording(raw: unknown): Recording {
   };
 }
 
+/** Reads a `Recording` from an already-validated `BundleMeta`, verifying every document digest. */
+export async function readBundleRecordingFromMeta(
+  bundleDir: string,
+  meta: BundleMeta,
+): Promise<Recording> {
+  const documents: ReplayDocument[] = [];
+  for (const doc of meta.documents) {
+    const events: RrwebEvent[] = [];
+    for await (const event of streamBundleDocumentFromMeta(bundleDir, meta, doc.n)) {
+      events.push(event);
+    }
+    documents.push({
+      documentId: doc.documentId,
+      ...(doc.pageId !== undefined ? { pageId: doc.pageId } : {}),
+      url: doc.url,
+      events,
+      ...(doc.truncated !== undefined ? { truncated: doc.truncated } : {}),
+      ...(doc.storageError !== undefined ? { storageError: doc.storageError } : {}),
+    });
+  }
+  return {
+    version: 1,
+    provider: "rrweb",
+    ...(meta.recorderVersion !== undefined ? { recorderVersion: meta.recorderVersion } : {}),
+    ...(meta.testedIdentity !== undefined ? { testedIdentity: meta.testedIdentity } : {}),
+    ...(meta.runId !== undefined ? { runId: meta.runId } : {}),
+    caseId: meta.case,
+    source: meta.source,
+    ...(meta.testedCommit !== undefined ? { testedCommit: meta.testedCommit } : {}),
+    documents,
+    ...(meta.status === "truncated" || documents.some((d) => Boolean(d.truncated))
+      ? { truncated: true }
+      : {}),
+    ...(meta.missingPages ? { missingPages: meta.missingPages } : {}),
+    ...(meta.captureErrors?.length ? { captureErrors: meta.captureErrors } : {}),
+  };
+}
+
 /**
  * Reads a recording from either a streaming bundle (`meta.json` + `doc-*.jsonl.gz`) or
  * a legacy `.json` / `.json.gz` file through `node:zlib` streaming.
@@ -742,41 +794,7 @@ export async function readBundleAsRecording(
       throw new Error("Replay changed after recording");
     }
     const meta = parse(bundleMetaSchema, JSON.parse(metaBytes.toString("utf8")), "bundle meta.json");
-    const documents: ReplayDocument[] = [];
-    for (const doc of meta.documents) {
-      const events: RrwebEvent[] = [];
-      for await (const event of streamVerifiedDoc(
-        source.dir,
-        doc.n,
-        expectedDocSha256(meta, doc, doc.n),
-      )) {
-        events.push(event);
-      }
-      documents.push({
-        documentId: doc.documentId,
-        ...(doc.pageId !== undefined ? { pageId: doc.pageId } : {}),
-        url: doc.url,
-        events,
-        ...(doc.truncated !== undefined ? { truncated: doc.truncated } : {}),
-        ...(doc.storageError !== undefined ? { storageError: doc.storageError } : {}),
-      });
-    }
-    return {
-      version: 1,
-      provider: "rrweb",
-      ...(meta.recorderVersion !== undefined ? { recorderVersion: meta.recorderVersion } : {}),
-      ...(meta.testedIdentity !== undefined ? { testedIdentity: meta.testedIdentity } : {}),
-      ...(meta.runId !== undefined ? { runId: meta.runId } : {}),
-      caseId: meta.case,
-      source: meta.source,
-      ...(meta.testedCommit !== undefined ? { testedCommit: meta.testedCommit } : {}),
-      documents,
-      ...(meta.status === "truncated" || documents.some((d) => Boolean(d.truncated))
-        ? { truncated: true }
-        : {}),
-      ...(meta.missingPages ? { missingPages: meta.missingPages } : {}),
-      ...(meta.captureErrors?.length ? { captureErrors: meta.captureErrors } : {}),
-    };
+    return readBundleRecordingFromMeta(source.dir, meta);
   }
   if (sha256) {
     const bytes = await fsp.readFile(source.filePath);
@@ -824,35 +842,6 @@ export async function copyBundle(
   await writeJSON(path.join(resolvedDest, "meta.json"), updated);
   const metaBytes = await fsp.readFile(path.join(resolvedDest, "meta.json"));
   return { meta: updated, metaBytes };
-}
-
-/** Writes `recording` as JSON to `filePath` in bounded chunks so large payloads avoid single-string limits. */
-export async function writeRecordingTempFile(filePath: string, recording: Recording): Promise<void> {
-  const fh = await fsp.open(filePath, "w", 0o600);
-  try {
-    const { documents, ...header } = recording;
-    const prefix = JSON.stringify(header);
-    await fh.write(`${prefix.slice(0, -1)},"documents":[`);
-    for (let i = 0; i < documents.length; i++) {
-      const doc = documents[i];
-      if (!doc) continue;
-      if (i > 0) await fh.write(",");
-      const { events, ...docMeta } = doc;
-      const docPrefix = JSON.stringify(docMeta);
-      await fh.write(`${docPrefix.slice(0, -1)},"events":[`);
-      for (let j = 0; j < events.length; j += 500) {
-        const chunk = events
-          .slice(j, j + 500)
-          .map((e) => JSON.stringify(e))
-          .join(",");
-        await fh.write(j > 0 ? `,${chunk}` : chunk);
-      }
-      await fh.write("]}");
-    }
-    await fh.write("]}");
-  } finally {
-    await fh.close();
-  }
 }
 
 /** Writes an existing in-memory `Recording` as a streaming gzip JSONL bundle. */
@@ -942,11 +931,7 @@ export async function readableTimelineFromBundle(
 
   for (const doc of meta.documents) {
     const label = doc.pageId || `document-${doc.n}`;
-    for await (const event of streamVerifiedDoc(
-      source.dir,
-      doc.n,
-      expectedDocSha256(meta, doc, doc.n),
-    )) {
+    for await (const event of streamBundleDocumentFromMeta(source.dir, meta, doc.n)) {
       if (start === undefined || event.timestamp < start) start = event.timestamp;
       if (isMarker(event)) {
         markers.push({ label, timestamp: event.timestamp, payload: event.data.payload });

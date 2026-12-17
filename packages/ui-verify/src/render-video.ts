@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import {
+  bundleDocumentPath,
   bundleMetaSchema,
   readBundleAsRecording,
   readBundleMeta,
   resolveBundleSource,
-  streamBundleDocument,
-  writeRecordingTempFile,
+  streamBundleDocumentFromMeta,
 } from "./bundle.ts";
 import { hash, readJSON } from "./core.ts";
 import { replayPlayerHTML } from "./replay-player.ts";
@@ -70,10 +70,15 @@ export async function readRecording(
   return readBundleAsRecording(file, { sha256, within });
 }
 
+interface DocumentEntry {
+  doc: ReplayDocument;
+  bundleDocPath?: string;
+}
+
 interface DocumentSource {
   recorderVersion?: string;
   count: number;
-  at(index: number): Promise<ReplayDocument>;
+  at(index: number): Promise<DocumentEntry>;
 }
 
 async function openDocumentSource(
@@ -88,7 +93,7 @@ async function openDocumentSource(
       async at(index) {
         const doc = source.documents[index];
         if (!doc) throw new Error(`Missing document ${index}`);
-        return doc;
+        return { doc };
       },
     };
   }
@@ -117,20 +122,20 @@ async function openDocumentSource(
       async at(index) {
         const docMeta = meta.documents[index];
         if (!docMeta) throw new Error(`Missing document ${index}`);
-        if (meta.status !== "recording" && meta.status !== "error" && !docMeta.sha256) {
-          throw new Error(`Replay changed after recording: missing sha256 for doc-${docMeta.n}.jsonl.gz`);
-        }
         const events: RrwebEvent[] = [];
-        for await (const event of streamBundleDocument(resolved.dir, docMeta.n)) {
+        for await (const event of streamBundleDocumentFromMeta(resolved.dir, meta, docMeta.n)) {
           events.push(event);
         }
         return {
-          documentId: docMeta.documentId,
-          ...(docMeta.pageId !== undefined ? { pageId: docMeta.pageId } : {}),
-          url: docMeta.url,
-          events,
-          ...(docMeta.truncated !== undefined ? { truncated: docMeta.truncated } : {}),
-          ...(docMeta.storageError !== undefined ? { storageError: docMeta.storageError } : {}),
+          doc: {
+            documentId: docMeta.documentId,
+            ...(docMeta.pageId !== undefined ? { pageId: docMeta.pageId } : {}),
+            url: docMeta.url,
+            events,
+            ...(docMeta.truncated !== undefined ? { truncated: docMeta.truncated } : {}),
+            ...(docMeta.storageError !== undefined ? { storageError: docMeta.storageError } : {}),
+          },
+          bundleDocPath: bundleDocumentPath(resolved.dir, docMeta.n),
         };
       },
     };
@@ -142,7 +147,7 @@ async function openDocumentSource(
     async at(index) {
       const doc = recording.documents[index];
       if (!doc) throw new Error(`Missing document ${index}`);
-      return doc;
+      return { doc };
     },
   };
 }
@@ -163,7 +168,7 @@ export async function renderReplayFrames(
     viewport: { width: 1280, height: 800 },
     serviceWorkers: "block",
   });
-  const tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-upload-"));
+  let tempUploadDir: string | undefined;
   const clips: RenderedClip[] = [];
   let frameCount = 0;
   try {
@@ -189,29 +194,45 @@ export async function renderReplayFrames(
         "body{max-width:none;margin:0;padding:0}body>*:not(.player-frame){display:none!important}.player-frame{border:0;border-radius:0}#playbackTools,.rr-controller{display:none!important}",
     });
 
+    const uploadAndWait = async (uploadPath: string, expectedDocId: string) => {
+      await page.setInputFiles("#file", uploadPath);
+      await page.waitForFunction(
+        (docId) => {
+          const statusText = document.querySelector("#status")?.textContent ?? "";
+          if (statusText.startsWith("Cannot load replay:")) {
+            throw new Error(statusText);
+          }
+          return (
+            window.uiVerifyFilePlayer?.recording?.documents?.[0]?.documentId === docId &&
+            Boolean(window.uiVerifyFilePlayer?.player)
+          );
+        },
+        expectedDocId,
+        { timeout: 30_000 },
+      );
+    };
+
     for (let index = 0; index < docs.count; index++) {
-      const doc = await docs.at(index);
+      const { doc, bundleDocPath } = await docs.at(index);
       const snapshot = doc.events.find((e) => e.type === 2);
       if (!snapshot) continue;
-      const singleDocRecording: Recording = {
-        version: 1,
-        provider: "rrweb",
-        ...(docs.recorderVersion !== undefined ? { recorderVersion: docs.recorderVersion } : {}),
-        documents: [doc],
-      };
-      const uploadPath = path.join(tempUploadDir, `replay-${index}.json`);
-      await writeRecordingTempFile(uploadPath, singleDocRecording);
-      try {
-        await page.setInputFiles("#file", uploadPath);
-        await page.waitForFunction(
-          (expectedDocId) =>
-            window.uiVerifyFilePlayer?.recording?.documents?.[0]?.documentId === expectedDocId &&
-            Boolean(window.uiVerifyFilePlayer?.player),
-          doc.documentId,
-          { timeout: 30_000 },
-        );
-      } finally {
-        await fs.rm(uploadPath, { force: true });
+      if (bundleDocPath) {
+        await uploadAndWait(bundleDocPath, "doc-1");
+      } else {
+        tempUploadDir ??= await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-upload-"));
+        const singleDocRecording: Recording = {
+          version: 1,
+          provider: "rrweb",
+          ...(docs.recorderVersion !== undefined ? { recorderVersion: docs.recorderVersion } : {}),
+          documents: [doc],
+        };
+        const uploadPath = path.join(tempUploadDir, `replay-${index}.json`);
+        await fs.writeFile(uploadPath, JSON.stringify(singleDocRecording), { mode: 0o600 });
+        try {
+          await uploadAndWait(uploadPath, doc.documentId);
+        } finally {
+          await fs.rm(uploadPath, { force: true });
+        }
       }
 
       const stamps = doc.events.map((e) => e.timestamp);
@@ -268,7 +289,9 @@ export async function renderReplayFrames(
       });
     }
   } finally {
-    await fs.rm(tempUploadDir, { recursive: true, force: true });
+    if (tempUploadDir) {
+      await fs.rm(tempUploadDir, { recursive: true, force: true });
+    }
     await context.close();
   }
   return clips;

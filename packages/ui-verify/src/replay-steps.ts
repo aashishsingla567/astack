@@ -4,10 +4,11 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
   bundleDigest,
+  bundleDocumentPath,
   bundleMetaSchema,
   readBundleAsRecording,
+  readBundleRecordingFromMeta,
   resolveBundleSource,
-  writeRecordingTempFile,
 } from "./bundle.ts";
 import { validateRecording } from "./replay.ts";
 import { hash, writeJSON } from "./core.ts";
@@ -302,26 +303,27 @@ export async function writeReplaySteps(
 ) {
   if (!browser) throw new Error("Replay screenshots require the project's Playwright browser");
   const resolved = await resolveBundleSource(eventsFile);
-  const recording = await readBundleAsRecording(eventsFile);
-  const hashTarget = resolved.kind === "bundle" ? resolved.metaPath : resolved.filePath;
-  const recordingBytes = await fs.readFile(hashTarget);
   const html = await fs.readFile(playerFile, "utf8");
   const embedded = html.match(/atob\('([A-Za-z0-9+/=]+)'\)/)?.[1];
-  let recordingSha256 = hash(recordingBytes);
+  if (!embedded && !html.includes("uiVerifyFilePlayer")) {
+    throw new Error("Player and recording data differ");
+  }
+  let recording: Recording;
+  let recordingSha256: string;
+  let bundleUploadPaths: string[] | undefined;
   if (resolved.kind === "bundle") {
+    const recordingBytes = await fs.readFile(resolved.metaPath);
     const meta = parse(
       bundleMetaSchema,
       JSON.parse(recordingBytes.toString("utf8")),
       "bundle meta.json",
     );
-    if (
-      meta.status !== "recording" &&
-      meta.status !== "error" &&
-      meta.documents.some((doc) => !doc.sha256)
-    ) {
-      throw new Error("Replay changed after recording: missing document digest");
-    }
+    recording = await readBundleRecordingFromMeta(resolved.dir, meta);
     recordingSha256 = bundleDigest(recordingBytes, meta);
+    bundleUploadPaths = [
+      resolved.metaPath,
+      ...meta.documents.map((doc) => bundleDocumentPath(resolved.dir, doc.n)),
+    ];
     if (embedded) {
       const playerBundleSha = html.match(/<!-- ui-verify:bundle:([a-f0-9]{64}) -->/)?.[1];
       if (playerBundleSha !== recordingSha256) {
@@ -344,15 +346,13 @@ export async function writeReplaySteps(
       ) {
         throw new Error("Player and recording data differ");
       }
-    } else if (!html.includes("uiVerifyFilePlayer")) {
+    }
+  } else {
+    recording = await readBundleAsRecording(resolved.filePath);
+    recordingSha256 = hash(await fs.readFile(resolved.filePath));
+    if (embedded && hash(Buffer.from(embedded, "base64")) !== recordingSha256) {
       throw new Error("Player and recording data differ");
     }
-  } else if (embedded) {
-    if (hash(Buffer.from(embedded, "base64")) !== recordingSha256) {
-      throw new Error("Player and recording data differ");
-    }
-  } else if (!html.includes("uiVerifyFilePlayer")) {
-    throw new Error("Player and recording data differ");
   }
   const report = {
     ...planReplaySteps(recording, { maxSteps }),
@@ -379,16 +379,34 @@ export async function writeReplaySteps(
     await page.goto(playerURL);
     const hasFilePlayer = await page.evaluate(() => Boolean(window.uiVerifyFilePlayer));
     if (hasFilePlayer) {
-      const tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-steps-upload-"));
-      try {
-        const uploadPath = path.join(tempUploadDir, "replay.json");
-        await writeRecordingTempFile(uploadPath, recording);
-        await page.setInputFiles("#file", uploadPath);
-        await page.waitForFunction(() => Boolean(window.uiVerifyFilePlayer?.player), null, {
-          timeout: 10_000,
-        });
-      } finally {
-        await fs.rm(tempUploadDir, { recursive: true, force: true });
+      const uploadAndWait = async (files: string | string[]) => {
+        await page.setInputFiles("#file", files);
+        await page.waitForFunction(
+          () => {
+            const statusText = document.querySelector("#status")?.textContent ?? "";
+            if (statusText.startsWith("Cannot load replay:")) {
+              throw new Error(statusText);
+            }
+            const loaded = window.uiVerifyFilePlayer?.recording;
+            if (!loaded) return false;
+            const firstHasSnapshot = loaded.documents[0]?.events.some((e) => e.type === 2) ?? false;
+            return !firstHasSnapshot || Boolean(window.uiVerifyFilePlayer?.player);
+          },
+          null,
+          { timeout: 10_000 },
+        );
+      };
+      if (bundleUploadPaths && recording.documents.length > 0) {
+        await uploadAndWait(bundleUploadPaths);
+      } else if (!bundleUploadPaths) {
+        const tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-steps-upload-"));
+        try {
+          const uploadPath = path.join(tempUploadDir, "replay.json");
+          await fs.writeFile(uploadPath, JSON.stringify(recording), { mode: 0o600 });
+          await uploadAndWait(uploadPath);
+        } finally {
+          await fs.rm(tempUploadDir, { recursive: true, force: true });
+        }
       }
     } else {
       await page.waitForFunction(() => Boolean(window.uiVerifyReplayPlayer), null, {
