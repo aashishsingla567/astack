@@ -84,43 +84,100 @@ export interface OwnedProcess {
 }
 
 const DEFAULT_GRACE_MS = 2000;
+const CLEANUP_BOUND_MS = 1000;
 const TRAPPED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const ownedProcesses = new Set<OwnedProcess>();
+const interruptCleanups = new Set<() => Promise<void> | void>();
 let signalHandlingInstalled = false;
 let shuttingDown = false;
+
+async function runInterruptCleanups(boundMs = CLEANUP_BOUND_MS): Promise<void> {
+  const tasks = [...interruptCleanups];
+  if (tasks.length === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = Promise.allSettled(tasks.map((fn) => Promise.resolve().then(fn)));
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), boundMs);
+    timer.unref();
+  });
+  const outcomes = await Promise.race([settled, timeout]);
+  if (timer !== undefined) clearTimeout(timer);
+  if (outcomes === null) {
+    process.stderr.write(`Interrupt cleanup timed out after ${boundMs}ms\n`);
+    return;
+  }
+  for (const outcome of outcomes) {
+    if (outcome.status === "rejected") {
+      process.stderr.write(`Interrupt cleanup failed: ${errorMessage(outcome.reason)}\n`);
+    }
+  }
+}
 
 const onSignal = () => {
   if (shuttingDown) return;
   shuttingDown = true;
-  void stopAllOwned().finally(() => {
-    try {
-      fsSync.writeSync(process.stdout.fd, "RESULT interrupted\n");
-    } catch (error) {
-      if (!isErrnoCode(error, "EPIPE") && !isErrnoCode(error, "EBADF")) throw error;
-      process.stderr.write(`Interrupted (${errorMessage(error)})\n`);
-    }
-    process.exit(2);
-  });
+  void runInterruptCleanups()
+    .then(() => stopAllOwned())
+    .catch((error: unknown) => {
+      process.stderr.write(`Interrupt shutdown failed: ${errorMessage(error)}\n`);
+    })
+    .finally(() => {
+      try {
+        fsSync.writeSync(process.stdout.fd, "RESULT interrupted\n");
+      } catch (error) {
+        if (
+          !isErrnoCode(error, "EPIPE") &&
+          !isErrnoCode(error, "EBADF") &&
+          !isErrnoCode(error, "EIO")
+        ) {
+          throw error;
+        }
+        process.stderr.write(`Interrupted (${errorMessage(error)})\n`);
+      }
+      process.exit(2);
+    });
 };
 
-function trackOwned(proc: OwnedProcess): void {
-  if (!signalHandlingInstalled) {
+function syncSignalHandlers(): void {
+  const needed = ownedProcesses.size > 0 || interruptCleanups.size > 0;
+  if (needed && !signalHandlingInstalled) {
     signalHandlingInstalled = true;
     for (const sig of TRAPPED_SIGNALS) {
       process.on(sig, onSignal);
     }
-  }
-  ownedProcesses.add(proc);
-}
-
-function untrackOwned(proc: OwnedProcess): void {
-  ownedProcesses.delete(proc);
-  if (ownedProcesses.size === 0 && signalHandlingInstalled) {
+  } else if (!needed && signalHandlingInstalled) {
     signalHandlingInstalled = false;
     for (const sig of TRAPPED_SIGNALS) {
       process.off(sig, onSignal);
     }
   }
+}
+
+/** Registers an async cleanup callback to run on SIGINT/SIGTERM/SIGHUP before stopping owned groups. */
+export function registerInterruptCleanup(cleanup: () => Promise<void> | void): () => void {
+  interruptCleanups.add(cleanup);
+  syncSignalHandlers();
+  return () => unregisterInterruptCleanup(cleanup);
+}
+
+/** Removes a previously registered interrupt cleanup callback. */
+export function unregisterInterruptCleanup(cleanup: () => Promise<void> | void): void {
+  interruptCleanups.delete(cleanup);
+  syncSignalHandlers();
+}
+
+export function isShuttingDown(): boolean {
+  return shuttingDown;
+}
+
+function trackOwned(proc: OwnedProcess): void {
+  ownedProcesses.add(proc);
+  syncSignalHandlers();
+}
+
+function untrackOwned(proc: OwnedProcess): void {
+  ownedProcesses.delete(proc);
+  syncSignalHandlers();
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
@@ -295,10 +352,6 @@ export async function command(
   argv: readonly string[],
   options: CommandOptions = {},
 ): Promise<ProcessExit> {
-  const executable = argv[0];
-  if (!executable) {
-    throw new Error("Commands must be nonempty string arrays");
-  }
   const proc = spawnOwned({
     command: argv,
     cwd: options.cwd,
@@ -308,6 +361,7 @@ export async function command(
   });
   const res = await proc.wait();
   if (res.code !== 0 && !options.allowFailure) {
+    const executable = argv[0] ?? "command";
     throw new Error(
       `Command ${executable} failed (${res.code ?? res.signal}): ${res.stderr.slice(-1800)}`,
     );

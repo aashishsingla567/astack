@@ -12,6 +12,8 @@ import {
   freePort,
   hash,
   isErrnoCode,
+  isShuttingDown,
+  registerInterruptCleanup,
   spawnOwned,
   withCap,
   writeJSON,
@@ -537,6 +539,7 @@ export function buildResultPayload(options: {
   playwrightVersion: string;
   rrwebVersion: string;
   executionStatus: "passed" | "incomplete-or-failed" | "unverified";
+  evidenceStatus?: "complete-per-page" | "incomplete";
   counts: { passed: number; failed: number; skipped: number };
   cases: ResultCaseEntry[];
 }) {
@@ -557,9 +560,11 @@ export function buildResultPayload(options: {
       browser: "chromium",
     },
     executionStatus: options.executionStatus,
-    evidenceStatus: options.cases.every((c) => c.evidenceStatus !== "incomplete")
-      ? "complete-per-page"
-      : "incomplete",
+    evidenceStatus:
+      options.evidenceStatus ??
+      (options.cases.every((c) => c.evidenceStatus !== "incomplete")
+        ? "complete-per-page"
+        : "incomplete"),
     planned: options.cases.length,
     counts: options.counts,
     cases: options.cases,
@@ -665,6 +670,24 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     );
   };
 
+  const unregisterInterruptCleanup = registerInterruptCleanup(async () => {
+    await fs.rm(overlayPath, { force: true });
+    await writeResult({
+      runDir,
+      runId,
+      root,
+      startedAt,
+      identity,
+      testFiles: {},
+      playwrightVersion: pw.version,
+      rrwebVersion: assets.version,
+      executionStatus: "unverified",
+      evidenceStatus: "incomplete",
+      counts: { passed: 0, failed: 0, skipped: 0 },
+      cases: [],
+    });
+  });
+
   try {
     await withCap(capMs, (signal) => execute(signal));
   } catch (error) {
@@ -676,6 +699,20 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     }
   } finally {
     await fs.rm(overlayPath, { force: true });
+    unregisterInterruptCleanup();
+  }
+
+  if (isShuttingDown()) {
+    return {
+      exitCode: 2,
+      runId,
+      runDir,
+      lines: ["RESULT interrupted"],
+      text: "RESULT interrupted",
+      counts: { passed: 0, failed: 0, skipped: 0 },
+      identity,
+      verdicts: [],
+    };
   }
 
   const parsedVerdicts = await readVerdictsFile(verdictsPath);
@@ -930,14 +967,22 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
     });
 
     let interrupted = false;
-    const onAbort = () => {
+    let finalizing = false;
+    const notes: string[] = [];
+    const handleInterrupt = (label: string) => {
+      if (finalizing) {
+        notes.push(`NOTE Finalizing recording; ignoring ${label}.`);
+        return;
+      }
       interrupted = true;
       finish();
     };
+    const onAbort = () => handleInterrupt("abort");
+    const onRecordSignal = (sig: NodeJS.Signals) => handleInterrupt(sig);
     signal.addEventListener("abort", onAbort, { once: true });
     const recordSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
     for (const sig of recordSignals) {
-      process.once(sig, onAbort);
+      process.on(sig, onRecordSignal);
     }
 
     const page = await context.newPage();
@@ -967,46 +1012,50 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
       failed = true;
       throw error;
     } finally {
-      signal.removeEventListener("abort", onAbort);
-      for (const sig of recordSignals) {
-        process.off(sig, onAbort);
-      }
-      finalMeta = await capture.stop({
-        skipPageEvaluate: disconnected || !browser.isConnected(),
-      });
-      if (!disconnected && browser.isConnected()) {
-        await browser.close();
-      }
-      if (runDir) {
-        const metaBytes = await fs.readFile(capture.metaPath);
-        const built = buildCaseReplay({
-          bundleDir,
-          runDir,
-          meta: finalMeta,
-          metaBytes,
+      finalizing = true;
+      try {
+        finalMeta = await capture.stop({
+          skipPageEvaluate: disconnected || !browser.isConnected(),
         });
-        const ok = !failed && !signal.aborted && finalMeta.status === "recorded";
-        await writeResult({
-          runDir,
-          runId,
-          root,
-          startedAt,
-          identity,
-          testFiles: {},
-          playwrightVersion: pw.version,
-          rrwebVersion: assets.version,
-          executionStatus: ok ? "passed" : "unverified",
-          counts: ok ? { passed: 1, failed: 0, skipped: 0 } : { passed: 0, failed: 1, skipped: 0 },
-          cases: [
-            {
-              id: "manual",
-              title: "manual",
-              outcome: ok ? "passed" : "failed",
-              evidenceStatus: built.evidenceStatus,
-              replay: built.replay,
-            },
-          ],
-        });
+        if (!disconnected && browser.isConnected()) {
+          await browser.close();
+        }
+        if (runDir) {
+          const metaBytes = await fs.readFile(capture.metaPath);
+          const built = buildCaseReplay({
+            bundleDir,
+            runDir,
+            meta: finalMeta,
+            metaBytes,
+          });
+          const ok = !failed && !signal.aborted && finalMeta.status === "recorded";
+          await writeResult({
+            runDir,
+            runId,
+            root,
+            startedAt,
+            identity,
+            testFiles: {},
+            playwrightVersion: pw.version,
+            rrwebVersion: assets.version,
+            executionStatus: ok ? "passed" : "unverified",
+            counts: ok ? { passed: 1, failed: 0, skipped: 0 } : { passed: 0, failed: 1, skipped: 0 },
+            cases: [
+              {
+                id: "manual",
+                title: "manual",
+                outcome: ok ? "passed" : "failed",
+                evidenceStatus: built.evidenceStatus,
+                replay: built.replay,
+              },
+            ],
+          });
+        }
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+        for (const sig of recordSignals) {
+          process.off(sig, onRecordSignal);
+        }
       }
     }
 
@@ -1016,6 +1065,7 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
     const totalEvents = finalMeta.documents.reduce((sum, d) => sum + d.events, 0);
     const totalBytes = finalMeta.documents.reduce((sum, d) => sum + d.bytes, 0);
     const lines = [
+      ...notes,
       ...(runDir ? [`RUN ${path.relative(root, runDir) || runDir}  1 case, ${formatBytes(totalBytes)}`] : []),
       `FILE ${bundleDir}`,
       `RESULT ${finalMeta.status}: ${finalMeta.documents.length} documents, ${totalEvents} events`,

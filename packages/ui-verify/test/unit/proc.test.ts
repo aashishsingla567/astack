@@ -288,3 +288,72 @@ test("command runs argv without a shell and captures stdout/stderr", async () =>
   assert.equal(fail.code, 3);
   assert.equal(fail.stderr, "boom");
 });
+
+test("registerInterruptCleanup runs registered async cleanups with a bound before stopping groups and prints RESULT interrupted once", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-proc-cleanup-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const cleanedFile = path.join(root, "cleaned.txt");
+  const removedFile = path.join(root, "should-not-run.txt");
+
+  const parentScript = `
+    import fs from "node:fs/promises";
+    import { registerInterruptCleanup, spawnOwned } from ${JSON.stringify(procModulePath)};
+    registerInterruptCleanup(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+      await fs.writeFile(${JSON.stringify(cleanedFile)}, "ok");
+    });
+    const unregister = registerInterruptCleanup(async () => {
+      await fs.writeFile(${JSON.stringify(removedFile)}, "unexpected");
+    });
+    unregister();
+    registerInterruptCleanup(() => new Promise(() => {}));
+    const proc = spawnOwned({ command: ["node", "-e", "console.log('CHILD:' + process.pid); setInterval(() => {}, 1000)"], graceMs: 100 });
+    while (!proc.tail().includes("CHILD:")) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    console.log("READY:" + proc.tail().split("\\n").find((l) => l.startsWith("CHILD:")).slice("CHILD:".length));
+    await proc.wait();
+  `;
+
+  const parent = spawn(process.execPath, ["-e", parentScript], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let childPid: number | undefined;
+  cleanups.push(() => {
+    if (parent.pid && isPidAlive(parent.pid)) process.kill(parent.pid, "SIGKILL");
+    if (childPid && isPidAlive(childPid)) process.kill(childPid, "SIGKILL");
+  });
+
+  let stdout = "";
+  let stderr = "";
+  parent.stdout?.on("data", (chunk: Buffer | string) => {
+    stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  parent.stderr?.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const line = stdout.split("\n").find((l) => l.startsWith("READY:"));
+    if (line) {
+      childPid = Number(line.slice("READY:".length));
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(childPid !== undefined && Number.isInteger(childPid), `never saw READY: ${stdout}\n${stderr}`);
+  assert.ok(parent.pid);
+  process.kill(parent.pid, "SIGINT");
+  await new Promise((r) => setTimeout(r, 20));
+  process.kill(parent.pid, "SIGINT");
+
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    parent.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.equal(exit.code, 2, `expected exit 2, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
+  assert.equal((stdout.match(/^RESULT interrupted$/gm) ?? []).length, 1);
+  assert.equal(await fs.readFile(cleanedFile, "utf8"), "ok");
+  await assert.rejects(fs.access(removedFile));
+  assert.equal(isPidAlive(childPid), false, `child PID ${childPid} leaked`);
+});

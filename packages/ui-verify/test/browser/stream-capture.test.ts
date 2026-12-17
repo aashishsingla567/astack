@@ -552,3 +552,137 @@ test("page sink rejection sets deliveryError, stops sending, and marks bundle st
   assert.equal(meta.status, "error");
   assert.ok(meta.captureErrors?.some((e) => e.includes("transport failed")));
 }, 60_000);
+
+test("SIGINT during check removes temporary overlay config, writes result.json, and prints RESULT interrupted once", async () => {
+  const root = await setupFixtureRoot("ui-verify-check-sigint-");
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { test } from "@aashishsingla567/ui-verify/playwright";
+
+test("slow test interrupted by SIGINT", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForTimeout(30_000);
+});
+`,
+  );
+
+  const child = spawn(process.execPath, ["run", cliPath, "check"], {
+    cwd: root,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  cleanups.push(() => {
+    if (child.pid && child.exitCode === null) {
+      try {
+        process.kill(child.pid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    }
+  });
+
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer | string) => {
+    stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  child.stderr?.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+
+  const overlayPattern = /^\.ui-verify-.*\.config\.ts$/;
+  let sawOverlay = false;
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    assert.equal(child.exitCode, null, `check exited early: ${stdout}\n${stderr}`);
+    const entries = await fs.readdir(root);
+    if (entries.some((name) => overlayPattern.test(name))) {
+      sawOverlay = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(sawOverlay, true, `overlay config never appeared in ${root}\n${stdout}\n${stderr}`);
+
+  child.kill("SIGINT");
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.equal(exit.code, 2, `expected exit 2, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
+
+  const remainingOverlays = (await fs.readdir(root)).filter((name) => overlayPattern.test(name));
+  assert.deepEqual(remainingOverlays, []);
+  assert.equal(
+    (stdout.match(/^RESULT interrupted$/gm) ?? []).length,
+    1,
+    `expected RESULT interrupted exactly once in:\n${stdout}`,
+  );
+
+  const runs = await fs.readdir(path.join(root, ".ui-verify/runs"));
+  assert.equal(runs.length, 1);
+  const runId = runs[0];
+  assert.ok(runId);
+  const resultJson: unknown = await readJSON(path.join(root, ".ui-verify/runs", runId, "result.json"));
+  assert.ok(isRecord(resultJson));
+  assert.equal(resultJson.executionStatus, "unverified");
+}, 60_000);
+
+test("record ignores a duplicate SIGINT during finalization and still exits cleanly", async () => {
+  const root = await setupFixtureRoot("ui-verify-record-double-sigint-");
+  let pageReady = false;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/ready") {
+      pageReady = true;
+      res.setHeader("content-type", "text/plain");
+      res.end("ok");
+      return;
+    }
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end('<!doctype html><html><body><h1>Record Target</h1><script>fetch("/ready");</script></body></html>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+
+  const child = spawn(
+    process.execPath,
+    ["run", cliPath, "record", "--url", `http://127.0.0.1:${address.port}/`, "--root", root, "--headless"],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  cleanups.push(() => {
+    if (child.pid && child.exitCode === null) {
+      try {
+        process.kill(child.pid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    }
+  });
+
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer | string) => {
+    stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  child.stderr?.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+
+  const deadline = Date.now() + 20_000;
+  while (!pageReady && Date.now() < deadline) {
+    assert.equal(child.exitCode, null, `record exited early: ${stdout}\n${stderr}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(pageReady, true);
+  await new Promise((r) => setTimeout(r, 200));
+
+  child.kill("SIGINT");
+  await new Promise((r) => setTimeout(r, 15));
+  child.kill("SIGINT");
+
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.equal(exit.code, 0, `expected exit 0, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
+  assert.match(stdout, /^RESULT recorded:/m);
+}, 60_000);
