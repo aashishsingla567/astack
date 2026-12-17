@@ -309,6 +309,27 @@ export const reviewMappingEntrySchema = z.discriminatedUnion("kind", [
 ]);
 export type ReviewMappingEntry = z.infer<typeof reviewMappingEntrySchema>;
 
+export const reviewCardFrameSchema = z.strictObject({
+  frame: z.number().int().min(0),
+  kind: z.literal("case-card"),
+  caseId: z.string(),
+});
+
+export const reviewReplayFrameSchema = z.strictObject({
+  frame: z.number().int().min(0),
+  kind: z.literal("replay"),
+  caseId: z.string(),
+  doc: z.number().int().min(0),
+  replayMs: z.number().min(0),
+  skippedBadge: z.string().optional(),
+});
+
+export const reviewFrameSchema = z.discriminatedUnion("kind", [
+  reviewCardFrameSchema,
+  reviewReplayFrameSchema,
+]);
+export type ReviewFrame = z.infer<typeof reviewFrameSchema>;
+
 export const reviewMetadataSchema = z.strictObject({
   path: z.string().optional(),
   bytes: z.number().int().min(0).optional(),
@@ -321,7 +342,10 @@ export const reviewMetadataSchema = z.strictObject({
   editing: z.string().optional(),
   renderSeconds: z.number().optional(),
   retention: retentionModeSchema.optional(),
+  fps: z.number().int().min(1).max(60).optional(),
+  timing: z.enum(["skip-idle", "real"]).optional(),
   mapping: z.array(reviewMappingEntrySchema).optional(),
+  frames: z.array(reviewFrameSchema).optional(),
 });
 export type ReviewMetadata = z.infer<typeof reviewMetadataSchema>;
 
@@ -345,7 +369,7 @@ export const renderUnsettledSchema = z.strictObject({
 export const renderReportSchema = z.strictObject({
   version: z.literal(1),
   runId: z.string().optional(),
-  fps: z.number().int().min(1).max(60),
+  fps: z.number().int().min(24).max(60),
   frames: z.number().int().min(0),
   assetMisses: z.array(z.string()),
   unsettled: z.array(renderUnsettledSchema),
@@ -601,6 +625,20 @@ export const ffprobeFormatSchema = z.object({
   }),
 });
 
+export const ffprobeVideoSchema = z.object({
+  format: z.object({
+    duration: z.union([z.string(), z.number()]),
+  }),
+  streams: z
+    .array(
+      z.object({
+        codec_name: z.string().optional(),
+        nb_frames: z.union([z.string(), z.number()]).optional(),
+      }),
+    )
+    .min(1),
+});
+
 export const legacyContractSchema = z.object({
   root: z.string().optional(),
   profile: z
@@ -686,9 +724,10 @@ export const recordJsonSchema = z.strictObject({
 });
 
 export const videoJsonSchema = z.strictObject({
-  exitCode: z.literal(0),
+  exitCode: z.union([z.literal(0), z.literal(2)]),
   runDir: z.string(),
   ...packagedReviewMetadataSchema.shape,
+  render: renderReportSchema.optional(),
 });
 
 export const openJsonSchema = z.strictObject({

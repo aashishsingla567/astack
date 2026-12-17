@@ -4,6 +4,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Writable } from "node:stream";
 import { errorMessage, isRecord } from "./util.ts";
 
 export const VERB_CAPS_MS = {
@@ -90,6 +91,7 @@ export interface OwnedProcess {
   readonly exitCode: number | null;
   readonly signalCode: NodeJS.Signals | null;
   readonly launchError: Error | null;
+  readonly stdin: Writable | null;
   tail(): string;
   wait(): Promise<ProcessExit>;
   stop(options?: { graceMs?: number }): Promise<void>;
@@ -215,12 +217,20 @@ export interface SpawnOwnedOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   stdio?: "pipe" | "inherit";
+  stdin?: "ignore" | "pipe";
   graceMs?: number;
 }
 
 /** Spawns a process in its own detached process group so caps and signals stop the whole tree. */
 export function spawnOwned(options: SpawnOwnedOptions): OwnedProcess {
-  const { command: cmd, cwd, env = process.env, stdio = "pipe", graceMs = DEFAULT_GRACE_MS } = options;
+  const {
+    command: cmd,
+    cwd,
+    env = process.env,
+    stdio = "pipe",
+    stdin = "ignore",
+    graceMs = DEFAULT_GRACE_MS,
+  } = options;
   let target: string;
   let args: readonly string[];
   let useShell: boolean;
@@ -241,12 +251,13 @@ export function spawnOwned(options: SpawnOwnedOptions): OwnedProcess {
     useShell = false;
   }
 
+  const stdinMode = stdin === "pipe" ? "pipe" : "ignore";
   const child = spawn(target, args, {
     cwd,
     env,
     shell: useShell,
     detached: true,
-    stdio: stdio === "inherit" ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"],
+    stdio: stdio === "inherit" ? [stdinMode, "inherit", "inherit"] : [stdinMode, "pipe", "pipe"],
   });
 
   let stdout = "";
@@ -305,6 +316,9 @@ export function spawnOwned(options: SpawnOwnedOptions): OwnedProcess {
     get launchError() {
       return launchError;
     },
+    get stdin() {
+      return child.stdin;
+    },
     tail() {
       return tailText.trim();
     },
@@ -361,12 +375,14 @@ export interface CommandOptions {
   env?: NodeJS.ProcessEnv;
   allowFailure?: boolean;
   graceMs?: number;
+  signal?: AbortSignal;
 }
 
 export async function command(
   argv: readonly string[],
   options: CommandOptions = {},
 ): Promise<ProcessExit> {
+  options.signal?.throwIfAborted();
   const proc = spawnOwned({
     command: argv,
     cwd: options.cwd,
@@ -374,7 +390,17 @@ export async function command(
     stdio: "pipe",
     graceMs: options.graceMs,
   });
-  const res = await proc.wait();
+  const onAbort = () => {
+    void proc.stop();
+  };
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  let res: ProcessExit;
+  try {
+    res = await proc.wait();
+  } finally {
+    options.signal?.removeEventListener("abort", onAbort);
+  }
+  options.signal?.throwIfAborted();
   if (res.code !== 0 && !options.allowFailure) {
     const executable = argv[0] ?? "command";
     throw new Error(
