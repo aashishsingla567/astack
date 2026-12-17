@@ -104,7 +104,6 @@ export async function run(contractFile: string) {
       browserName: "chromium",
       headless: true,
       viewport,
-      video: profile.captureMode === "full-page" ? { mode: "on", size: viewport } : "off",
       trace: profile.debugArtifacts ? "retain-on-failure" : "off",
       screenshot: profile.debugArtifacts ? "only-on-failure" : "off",
       storageState: auth?.path ?? { cookies: [], origins: [] },
@@ -213,6 +212,7 @@ export default {
           await Promise.all(
             [
               "run",
+              "bundle",
               "capture",
               "replay",
               "replay-browser",

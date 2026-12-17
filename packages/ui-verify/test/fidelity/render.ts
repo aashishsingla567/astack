@@ -47,10 +47,8 @@ export interface RenderOptions {
   /** rrweb `UNSAFE_replayCanvas`; neither player passes it, so it is off (replay-player.ts:54, replay.ts:339). */
   replayCanvas: boolean;
   /**
-   * No asset store exists, so recorded http(s) assets cannot load. At capture, `sanitize()`
-   * (replay-browser.ts:168-178) rewrites only the href, src, action, formaction, poster and
-   * data keys to origin + path, which empties data: and blob: URLs there. data: URLs in
-   * srcset, inline style and inlined stylesheet text are kept.
+   * No asset store exists, so recorded http(s) assets cannot load; only data: URLs
+   * and inlined stylesheet text resolve self-contained in the replay DOM.
    */
   assets: "none";
   /** "fixed-1": contexts are created without deviceScaleFactor (render-video.ts:84-87, replay-steps.ts:311-314). "recorded" renders at the probe's DPR. */

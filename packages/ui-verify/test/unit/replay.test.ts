@@ -1,9 +1,11 @@
 import { test, afterEach } from "bun:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { DEFAULT_BUNDLE_MAX_BYTES } from "../../src/bundle.ts";
 import {
   replayConfig,
   readReplayReceipt,
@@ -14,7 +16,7 @@ import {
   type ReplayPageLike,
 } from "../../src/replay.ts";
 import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
-import type { Recording, ReplayOptions, RrwebEvent, TestAttachment, TestAttempt } from "../../src/types.ts";
+import type { Recording, RrwebEvent, TestAttachment, TestAttempt } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -47,9 +49,9 @@ const recording = (): Recording => ({
     },
   ],
 });
-test("capture stops at the first dropped event so later frames cannot conceal a gap", async () => {
+test("capture stops cleanly at the compressed ceiling and rejects subsequent batches", async () => {
   let binding:
-    | ((source: { page: ReplayPageLike; frame: unknown }, arg: unknown) => unknown)
+    | ((source: { page: ReplayPageLike; frame: unknown }, arg: unknown) => Promise<unknown>)
     | undefined;
   const frame = {};
   const page: ReplayPageLike = {
@@ -61,7 +63,7 @@ test("capture stops at the first dropped event so later frames cannot conceal a 
   const context: ReplayBrowserContext = {
     on() {},
     async exposeBinding(_name, fn) {
-      binding = fn;
+      binding = async (source, arg) => fn(source, arg);
     },
     async addInitScript() {},
     pages: () => [],
@@ -72,31 +74,44 @@ test("capture stops at the first dropped event so later frames cannot conceal a 
   });
   assert.ok(binding);
   const emit = binding;
-  const send = (event: RrwebEvent) =>
-    emit({ page, frame }, { documentId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", event });
-  send({ type: 2, timestamp: 1000, data: {} });
-  send({ type: 3, timestamp: 1100, data: { text: "x".repeat(100_000) } });
-  send({
-    type: 5,
-    timestamp: 1200,
-    data: { tag: "ui-verify", payload: { kind: "state", text: "must not retain" } },
-  });
+  const send = async (events: RrwebEvent[]) =>
+    emit(
+      { page, frame },
+      {
+        documentId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        url: "https://fixture.test/",
+        ndjson: events.map((e) => JSON.stringify(e)).join("\n"),
+        count: events.length,
+        firstTs: events[0]?.timestamp,
+        lastTs: events.at(-1)?.timestamp,
+        hasSnapshot: events.some((e) => e.type === 2),
+      },
+    );
+  await send([{ type: 2, timestamp: 1000, data: {} }]);
+  // High-entropy incompressible payload crosses the 100 KB gzip ceiling; later batches must be rejected.
+  const noise = randomBytes(150_000).toString("base64");
+  const over = await send([{ type: 3, timestamp: 1100, data: { text: noise } }]);
+  const after = await send([
+    {
+      type: 5,
+      timestamp: 1200,
+      data: { tag: "ui-verify", payload: { kind: "state", text: "must not retain" } },
+    },
+  ]);
+  assert.deepEqual(over, { truncated: true, atMs: 1100 });
+  assert.deepEqual(after, { truncated: true, atMs: 1100 });
   const result = await stop();
   assert.equal(result.truncated, true);
   const firstDoc = result.documents[0];
   assert.ok(firstDoc);
-  assert.deepEqual(
-    firstDoc.events.map((e) => e.timestamp),
-    [1000],
-  );
+  assert.equal(firstDoc.truncated, true);
+  assert.ok(!firstDoc.events.some((e) => e.timestamp === 1200));
 });
-test("local recorder config rejects dashboard configuration and unreasonable limits", () => {
+test("local recorder config defaults to 1 GiB compressed and rejects removed/dashboard options", () => {
   assert.equal(replayConfig(undefined), null);
-  assert.deepEqual(replayConfig({ provider: "rrweb" }), { provider: "rrweb", maxBytes: 2_000_000 });
-  assert.deepEqual(replayConfig({ provider: "rrweb", showInputValues: true }), {
+  assert.deepEqual(replayConfig({ provider: "rrweb" }), {
     provider: "rrweb",
-    maxBytes: 2_000_000,
-    showInputValues: true,
+    maxBytes: DEFAULT_BUNDLE_MAX_BYTES,
   });
   for (const config of [
     null,
@@ -104,8 +119,9 @@ test("local recorder config rejects dashboard configuration and unreasonable lim
     { provider: "rrweb", projectUrl: "https://us.posthog.com/project/1" },
     { provider: "rrweb", maxBytes: 10 },
     { provider: "rrweb", maxBytes: Infinity },
-    { provider: "rrweb", showInputValues: "yes" },
-    { provider: "rrweb", showInputValues: null },
+    { provider: "rrweb", maxBytes: DEFAULT_BUNDLE_MAX_BYTES + 1 },
+    { provider: "rrweb", showInputValues: true },
+    { provider: "rrweb", showInputValues: false },
   ])
     assert.throws(() => replayConfig(config));
 });
@@ -129,6 +145,8 @@ test("receipt identity/path validation, durable local files and unsafe text stay
     await fs.readFile(path.join(root, result.files.timeline), "utf8"),
     /Saved amount 40/,
   );
+  assert.ok(result.files.bundle);
+  assert.ok(result.files.player);
   assert.ok(
     !(await fs.readFile(path.join(root, result.files.player), "utf8")).includes(
       "</script><script>alert(1)",
@@ -142,6 +160,12 @@ test("receipt identity/path validation, durable local files and unsafe text stay
     readReplayReceipt({ path: file }, path.join(root, "replays"), expected),
     /outside/,
   );
+  const pointer = path.join(root, "pointer.json");
+  await fs.writeFile(
+    pointer,
+    JSON.stringify({ version: 1, kind: "bundle-receipt", bundleDir: os.tmpdir() }),
+  );
+  await assert.rejects(readReplayReceipt({ path: pointer }, root, expected), /outside/);
   const compressed = path.join(root, "manual.json.gz");
   await fs.writeFile(compressed, gzipSync(JSON.stringify(recording())));
   assert.equal((await importReplay(compressed, path.join(root, "imported"))).status, "recorded");
@@ -220,9 +244,16 @@ test("with rrweb the replay is the recording: complete only when recorded, no na
   const run = (tests: TestAttempt[]) =>
     reconcile(contract, { status: "passed", tests }, root, { runId: "run-one" });
   let result = await run([attempt]);
-  assert.equal(result.cases[0]?.videos.length, 0);
   assert.equal(result.cases[0]?.evidenceStatus, "complete-per-page");
   assert.equal(result.evidenceStatus, "complete-per-page");
+  // Even without profile.replay specified in the contract, page-video requires rrweb replay.
+  result = await reconcile(
+    { ...contract, profile: {} },
+    { status: "passed", tests: [{ ...attempt, attachments: [] }] },
+    root,
+    { runId: "run-one" },
+  );
+  assert.equal(result.cases[0]?.evidenceStatus, "incomplete");
   // A recording that lost its final flush is partial and does not count as complete evidence.
   const partial = recording();
   const partialDoc = partial.documents[0];
@@ -235,25 +266,4 @@ test("with rrweb the replay is the recording: complete only when recorded, no na
   assert.match(result.cases[0]?.reasons.join() ?? "", /Recording is partial/);
   result = await run([{ ...attempt, attachments: [] }]);
   assert.equal(result.cases[0]?.evidenceStatus, "incomplete");
-});
-test("showInputValues reaches the page recorder only when the profile sets it", async () => {
-  const scriptFor = async (options: ReplayOptions) => {
-    let content = "";
-    const context: ReplayBrowserContext = {
-      on() {},
-      async exposeBinding() {},
-      async addInitScript(script) {
-        content = script.content;
-      },
-      pages: () => [],
-    };
-    const stop = await observeReplay(context, { title: "[CASE-1] masking" }, options);
-    await stop();
-    return content;
-  };
-  assert.match(
-    await scriptFor({ provider: "rrweb", showInputValues: true }),
-    /"showInputValues":true/,
-  );
-  assert.doesNotMatch(await scriptFor({ provider: "rrweb" }), /"showInputValues":/);
 });

@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { writeBundleFromRecording } from "../../src/bundle.ts";
 import { command, hash, readJSON, writeJSON } from "../../src/core.ts";
 import { packageVideo } from "../../src/media.ts";
 import { launchChromium, renderReplayFrames, renderVideo } from "../../src/render-video.ts";
@@ -99,8 +100,8 @@ test("package renders rrweb cases from their replays, never from native video", 
     id: path.basename(runDir),
     runDir,
     cases: [
-      { id: "CASE-1", outcome: "passed", videos: [], replay },
-      { id: "CASE-2", outcome: "blocked", videos: [] },
+      { id: "CASE-1", outcome: "passed", replay },
+      { id: "CASE-2", outcome: "blocked" },
     ],
   });
   await writeJSON(path.join(runDir, "contract.json"), {
@@ -147,7 +148,6 @@ test("package refuses a replay changed after the run", async () => {
       {
         id: "CASE-1",
         outcome: "passed",
-        videos: [],
         replay: {
           files: { events: "replays/CASE-1.json.gz" },
           sha256: { events: "0".repeat(64) },
@@ -160,4 +160,36 @@ test("package refuses a replay changed after the run", async () => {
     profile: { replay: { provider: "rrweb" } },
   });
   await assert.rejects(packageVideo(runDir), /Replay changed/);
+}, 60_000);
+
+test("package renders review video directly from a streamed doc bundle", async () => {
+  const root = await tmp("ui-verify-package-bundle-");
+  const runDir = path.join(await fs.realpath(root), "1700000000000-abcdef99");
+  const caseDir = path.join(runDir, "cases/CASE-1");
+  await writeBundleFromRecording(syntheticRecording(), caseDir, { caseId: "CASE-1" });
+  const metaBytes = await fs.readFile(path.join(caseDir, "meta.json"));
+  await writeJSON(path.join(runDir, "result.json"), {
+    id: path.basename(runDir),
+    runDir,
+    cases: [
+      {
+        id: "CASE-1",
+        outcome: "passed",
+        replay: {
+          files: { bundle: "cases/CASE-1/meta.json" },
+          sha256: { bundle: hash(metaBytes) },
+        },
+      },
+    ],
+  });
+  await writeJSON(path.join(runDir, "contract.json"), {
+    root: process.cwd(),
+    profile: { replay: { provider: "rrweb" }, viewport: { width: 1280, height: 800 } },
+  });
+  const review = await packageVideo(runDir);
+  assert.equal(review.source, "rrweb-replay");
+  const mapping = review.mapping[1];
+  assert.ok(mapping && mapping.kind === "replay-render");
+  assert.equal(mapping.sourceSha256, hash(metaBytes));
+  assert.ok((await fs.readdir(caseDir)).includes("doc-1.jsonl.gz"));
 }, 60_000);

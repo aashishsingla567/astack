@@ -5,7 +5,6 @@ import { encodeClips, type Clip } from "./encode.ts";
 import {
   frameClip,
   launchChromium,
-  readRecording,
   renderProvenance,
   renderReplayFrames,
 } from "./render-video.ts";
@@ -16,16 +15,14 @@ import {
   reviewMappingEntrySchema,
   type PackagedReviewMetadata,
   type RetentionMode,
-  type VideoSource,
 } from "./types.ts";
 
 interface PackageCaseRecord {
   id: string;
   outcome: string;
-  videos: VideoSource[];
   replay?: {
-    files?: { events?: string };
-    sha256?: { events?: string };
+    files?: { bundle?: string; events?: string };
+    sha256?: { bundle?: string; events?: string };
   };
   raw: Record<string, unknown>;
 }
@@ -41,7 +38,6 @@ interface PackageResultRecord {
 
 interface PackageContractRecord {
   root?: string;
-  hasReplay: boolean;
   viewport: { width: number; height: number };
 }
 
@@ -58,27 +54,14 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
     if (!isRecord(item) || typeof item.id !== "string" || typeof item.outcome !== "string") {
       throw new Error("Invalid case entry in result.json");
     }
-    const rawVideos = Array.isArray(item.videos) ? item.videos : [];
-    const videos: VideoSource[] = rawVideos.map((v) => {
-      if (
-        !isRecord(v) ||
-        typeof v.path !== "string" ||
-        typeof v.duration !== "number" ||
-        typeof v.sha256 !== "string"
-      ) {
-        throw new Error(`Invalid video metadata for case ${item.id}`);
-      }
-      return {
-        path: v.path,
-        duration: v.duration,
-        sha256: v.sha256,
-        ...(typeof v.retained === "boolean" ? { retained: v.retained } : {}),
-      };
-    });
     const replay = isRecord(item.replay)
       ? {
           files: isRecord(item.replay.files)
             ? {
+                bundle:
+                  typeof item.replay.files.bundle === "string"
+                    ? item.replay.files.bundle
+                    : undefined,
                 events:
                   typeof item.replay.files.events === "string"
                     ? item.replay.files.events
@@ -87,6 +70,10 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
             : undefined,
           sha256: isRecord(item.replay.sha256)
             ? {
+                bundle:
+                  typeof item.replay.sha256.bundle === "string"
+                    ? item.replay.sha256.bundle
+                    : undefined,
                 events:
                   typeof item.replay.sha256.events === "string"
                     ? item.replay.sha256.events
@@ -98,7 +85,6 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
     return {
       id: item.id,
       outcome: item.outcome,
-      videos,
       ...(replay !== undefined ? { replay } : {}),
       raw: item,
     };
@@ -122,7 +108,6 @@ function parsePackageContract(raw: unknown): PackageContractRecord {
       : { width: 1280, height: 800 };
   return {
     root: typeof raw.root === "string" ? raw.root : undefined,
-    hasReplay: Boolean(raw.profile.replay),
     viewport,
   };
 }
@@ -167,7 +152,7 @@ function parsePriorReview(raw: unknown): PackagedReviewMetadata | null {
   };
 }
 
-/** Packages recorded case evidence into one review MP4 and updates retention state. */
+/** Packages recorded replay evidence into one review MP4 and updates retention state. */
 export async function packageVideo(
   runDir: string,
   maxBytes = 8_000_000,
@@ -208,10 +193,6 @@ async function finalizeCompact(
     "review",
   ]) {
     await fs.rm(path.join(runDir, name), { recursive: true, force: true });
-  }
-  for (const c of result.cases) {
-    const updatedVideos = c.videos.map((v) => ({ ...v, retained: false }));
-    c.raw.videos = updatedVideos;
   }
   result.raw.retention = "compact";
   review.retention = "compact";
@@ -260,48 +241,28 @@ async function assemble(
   if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
   const tempDir = path.join(runDir, "review");
   await fs.mkdir(tempDir, { recursive: true });
-  const rrweb = contract.hasReplay;
   const clips: Clip[] = [];
   let browser: Browser | undefined;
   let renderMs = 0;
   try {
     for (const c of result.cases) {
-      // rrweb profiles are rendered from their replays; native video is only for profiles without rrweb.
       const sources: Clip[] = [];
-      const eventsPath = c.replay?.files?.events;
-      if (rrweb && eventsPath) {
+      const replayPath = c.replay?.files?.bundle ?? c.replay?.files?.events;
+      const replaySha = c.replay?.files?.bundle
+        ? c.replay?.sha256?.bundle
+        : c.replay?.sha256?.events;
+      if (replayPath) {
         const began = Date.now();
-        const source = { path: eventsPath, sha256: c.replay?.sha256?.events };
-        const recording = await readRecording(
-          path.resolve(runDir, source.path),
-          source.sha256,
-          runDir,
-        );
+        const source = { path: replayPath, sha256: replaySha };
         browser ??= await launchChromium(contract.root);
-        const rendered = await renderReplayFrames(browser, recording, path.join(tempDir, c.id));
+        const rendered = await renderReplayFrames(
+          browser,
+          path.resolve(runDir, source.path),
+          path.join(tempDir, c.id),
+          { sha256: source.sha256, within: runDir },
+        );
         sources.push(...rendered.map((clip) => frameClip(c.id, clip, source)));
         renderMs += Date.now() - began;
-      }
-      for (const source of c.videos) {
-        const input = path.resolve(runDir, source.path);
-        if (
-          !input.startsWith(runDir + path.sep) ||
-          hash(await fs.readFile(input)) !== source.sha256
-        ) {
-          throw new Error("Recording changed or leaves the bundle");
-        }
-        sources.push({
-          kind: "video",
-          caseId: c.id,
-          input: ["-i", input],
-          duration: source.duration,
-          details: {
-            source: source.path,
-            sourceSha256: source.sha256,
-            sourceStart: 0,
-            sourceEnd: source.duration,
-          },
-        });
       }
       clips.push(
         {
@@ -329,14 +290,9 @@ async function assemble(
     duration,
     sha256: hash(await fs.readFile(output)),
     maxBytes,
-    ...(rrweb
-      ? { source: "rrweb-replay", ...renderProvenance, renderSeconds: renderMs / 1000 }
-      : {
-          source: "native-video",
-          encoding: "H.264/yuv420p, no audio",
-          processing: "one encode; no idle scan or per-clip intermediates",
-          editing: "Scoped native capture joined with case cards; no content trimming",
-        }),
+    source: "rrweb-replay",
+    ...renderProvenance,
+    renderSeconds: renderMs / 1000,
     retention,
     mapping,
   };

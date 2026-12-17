@@ -20,7 +20,7 @@ import {
 
 export { isRecord, isStringArray, isStringRecord };
 
-export const captureModeSchema = literal("scoped", "full-page");
+export const captureModeSchema = literal("scoped");
 export type CaptureMode = Infer<typeof captureModeSchema>;
 
 export const retentionModeSchema = literal("compact", "compact-pending-cleanup", "debug");
@@ -41,7 +41,6 @@ export function parseIdentity(value: unknown): Identity {
 export const replayOptionsSchema = object({
   provider: string,
   maxBytes: optional(number),
-  showInputValues: optional(boolean),
   projectUrl: optional(unknownValue),
 });
 export type ReplayOptions = Infer<typeof replayOptionsSchema>;
@@ -49,7 +48,6 @@ export type ReplayOptions = Infer<typeof replayOptionsSchema>;
 export interface ReplayConfig {
   provider: "rrweb";
   maxBytes: number;
-  showInputValues?: boolean;
 }
 
 export const viewportSchema = object({ width: number, height: number });
@@ -133,8 +131,6 @@ export const profileSchema = object({
   caseTimeoutMs: optional(number),
   artifacts: optional(string),
   replay: optional(replayOptionsSchema),
-  // Opt-in Playwright page video for profiles without rrweb; rrweb profiles render video from the replay.
-  nativeVideo: optional(boolean),
 });
 export type Profile = Infer<typeof profileSchema>;
 
@@ -199,7 +195,7 @@ export const recordingSchema = object({
   caseId: optional(string),
   source: optional(string),
   testedCommit: optional(string),
-  documents: array(replayDocumentSchema, { max: 128 }),
+  documents: array(replayDocumentSchema),
   truncated: optional(boolean),
   missingPages: optional(array(string)),
 });
@@ -209,8 +205,6 @@ export const recorderOptionsSchema = object({
   recorderVersion: string,
   persist: optional(boolean),
   source: literal("automated", "manual"),
-  maxBytes: number,
-  showInputValues: optional(boolean),
   testedIdentity: optional(identitySchema),
   runId: optional(string),
   caseId: optional(string),
@@ -219,12 +213,14 @@ export const recorderOptionsSchema = object({
 export type RecorderOptions = Infer<typeof recorderOptionsSchema>;
 
 export type ReplayFiles = {
-  player: string;
-  events: string;
+  bundle?: string;
+  player?: string;
+  events?: string;
   timeline: string;
 };
 
 export const replayFilesSchema = object({
+  bundle: optional(string),
   player: optional(string),
   events: optional(string),
   timeline: optional(string),
@@ -234,6 +230,7 @@ export const replayFilesSchema = object({
 export const replaySummarySchema = object({
   provider: optional(string),
   status: optional(string),
+  atMs: optional(number),
   reason: optional(string),
   documents: optional(number),
   events: optional(number),
@@ -242,15 +239,6 @@ export const replaySummarySchema = object({
   sha256: optional(replayFilesSchema),
 });
 export type ReplaySummary = Infer<typeof replaySummarySchema>;
-
-export const recordedVideoSchema = object({
-  path: string,
-  duration: number,
-  sha256: string,
-  retained: optional(boolean),
-});
-export type RecordedVideo = Infer<typeof recordedVideoSchema>;
-export type VideoSource = RecordedVideo;
 
 export const testAttachmentSchema = object({
   name: string,
@@ -305,17 +293,6 @@ export const caseCardMappingSchema = object({
   reviewEnd: number,
 });
 
-export const sourceVideoMappingSchema = object({
-  kind: literal("source"),
-  caseId: string,
-  source: string,
-  sourceSha256: string,
-  sourceStart: number,
-  sourceEnd: number,
-  reviewStart: number,
-  reviewEnd: number,
-});
-
 export const replayRenderMappingSchema = object({
   kind: literal("replay-render"),
   caseId: string,
@@ -332,7 +309,6 @@ export const replayRenderMappingSchema = object({
 
 export const reviewMappingEntrySchema = union(
   caseCardMappingSchema,
-  sourceVideoMappingSchema,
   replayRenderMappingSchema,
 );
 export type ReviewMappingEntry = Infer<typeof reviewMappingEntrySchema>;

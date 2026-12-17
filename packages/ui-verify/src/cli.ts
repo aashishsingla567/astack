@@ -150,8 +150,8 @@ async function main() {
       approved: false,
       root: path.relative(path.dirname(out), root) || ".",
       stateMode: "fixture",
-      captureMode: "scoped",
       debugArtifacts: false,
+      replay: { provider: "rrweb" },
       playwrightConfig: config,
       projects: [],
       runCommand: [],
@@ -226,7 +226,9 @@ async function main() {
       counts: result.counts,
       cleanup: result.processState.cleanup,
     });
-    process.exitCode = result.executionStatus === "passed" ? 0 : 1;
+    const truncated =
+      result.truncated || result.cases.some((c) => c.replay?.status === "truncated");
+    process.exitCode = truncated ? 2 : result.executionStatus === "passed" ? 0 : 1;
     return;
   }
   if (operation === "package") {

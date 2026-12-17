@@ -3,7 +3,9 @@
   "approved": true,
   "root": ".",
   "stateMode": "fixture",
-  "nativeVideo": true,
+  "replay": {
+    "provider": "rrweb"
+  },
   "playwrightConfig": "playwright.config.ts",
   "projects": ["chromium"],
   "runCommand": [

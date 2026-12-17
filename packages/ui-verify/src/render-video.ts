@@ -1,7 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { gunzipSync } from "node:zlib";
+import {
+  readBundleAsRecording,
+  readBundleMeta,
+  resolveBundleSource,
+  streamBundleDocument,
+} from "./bundle.ts";
 import { hash, readJSON } from "./core.ts";
 import { replayPlayerHTML } from "./replay-player.ts";
 import { validateRecording } from "./replay.ts";
@@ -9,7 +14,7 @@ import { encodeClips, type Clip } from "./encode.ts";
 import { frameOffsets, inactiveSpans, inactivePeriodThreshold, skipPlayMs } from "./replay-skip.ts";
 import { recordedViewport } from "./rrweb-events.ts";
 import type { Browser } from "@playwright/test";
-import { isRecord, type Recording } from "./types.ts";
+import { isRecord, type Recording, type ReplayDocument, type RrwebEvent } from "./types.ts";
 
 export const renderFps = 10;
 // Ten minutes of output; a longer replay needs a narrower scope rather than a huge frame dump.
@@ -52,34 +57,96 @@ export async function launchChromium(root = process.cwd()): Promise<Browser> {
   return mod.chromium.launch();
 }
 
-/** Reads a replay file, verifying its hash when the run recorded one. */
+/** Reads a bundle or replay file through `bundle.ts`, verifying its hash when provided. */
 export async function readRecording(
   file: string,
   sha256?: string,
   within?: string,
 ): Promise<Recording> {
-  if (within && !file.startsWith(within + path.sep)) {
-    throw new Error("Recording changed or leaves the bundle");
+  return readBundleAsRecording(file, { sha256, within });
+}
+
+interface DocumentSource {
+  recorderVersion?: string;
+  count: number;
+  at(index: number): Promise<ReplayDocument>;
+}
+
+async function openDocumentSource(
+  source: Recording | string,
+  { sha256, within }: { sha256?: string; within?: string } = {},
+): Promise<DocumentSource> {
+  if (typeof source !== "string") {
+    validateRecording(source);
+    return {
+      recorderVersion: source.recorderVersion,
+      count: source.documents.length,
+      async at(index) {
+        const doc = source.documents[index];
+        if (!doc) throw new Error(`Missing document ${index}`);
+        return doc;
+      },
+    };
   }
-  const bytes = await fs.readFile(file);
-  if (bytes.length > 15_000_000) throw new Error("Recording exceeds 15MB");
-  if (sha256 && hash(bytes) !== sha256) throw new Error("Replay changed after recording");
-  const raw = file.endsWith(".gz") ? gunzipSync(bytes, { maxOutputLength: 15_000_000 }) : bytes;
-  const parsed: unknown = JSON.parse(raw.toString());
-  return validateRecording(parsed);
+  const resolvedPath = path.resolve(source);
+  if (within) {
+    const realWithin = await fs.realpath(within);
+    const realTarget = await fs.realpath(resolvedPath);
+    if (realTarget !== realWithin && !realTarget.startsWith(realWithin + path.sep)) {
+      throw new Error("Recording changed or leaves the bundle");
+    }
+  }
+  const resolved = await resolveBundleSource(resolvedPath);
+  if (resolved.kind === "bundle") {
+    const metaBytes = await fs.readFile(resolved.metaPath);
+    if (sha256 && hash(metaBytes) !== sha256) {
+      throw new Error("Replay changed after recording");
+    }
+    const meta = await readBundleMeta(resolved.metaPath);
+    return {
+      recorderVersion: meta.recorderVersion,
+      count: meta.documents.length,
+      async at(index) {
+        const docMeta = meta.documents[index];
+        if (!docMeta) throw new Error(`Missing document ${index}`);
+        const events: RrwebEvent[] = [];
+        for await (const event of streamBundleDocument(resolved.dir, docMeta.n)) {
+          events.push(event);
+        }
+        return {
+          documentId: docMeta.documentId,
+          ...(docMeta.pageId !== undefined ? { pageId: docMeta.pageId } : {}),
+          url: docMeta.url,
+          events,
+          ...(docMeta.truncated !== undefined ? { truncated: docMeta.truncated } : {}),
+          ...(docMeta.storageError !== undefined ? { storageError: docMeta.storageError } : {}),
+        };
+      },
+    };
+  }
+  const recording = await readBundleAsRecording(resolved.filePath, { sha256, within });
+  return {
+    recorderVersion: recording.recorderVersion,
+    count: recording.documents.length,
+    async at(index) {
+      const doc = recording.documents[index];
+      if (!doc) throw new Error(`Missing document ${index}`);
+      return doc;
+    },
+  };
 }
 
 /**
- * Renders each document of a recording to numbered JPEGs.
+ * Renders each document of a bundle or recording to numbered JPEGs.
  * Replay time is stepped explicitly so output never depends on wall-clock speed.
  */
 export async function renderReplayFrames(
   browser: Browser,
-  recording: Recording,
+  source: Recording | string,
   outDir: string,
-  { fps = renderFps }: { fps?: number } = {},
+  { fps = renderFps, sha256, within }: { fps?: number; sha256?: string; within?: string } = {},
 ): Promise<RenderedClip[]> {
-  validateRecording(recording);
+  const docs = await openDocumentSource(source, { sha256, within });
   const html = await replayPlayerHTML();
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -109,17 +176,30 @@ export async function renderReplayFrames(
       content:
         "body{max-width:none;margin:0;padding:0}body>*:not(.player-frame){display:none!important}.player-frame{border:0;border-radius:0}#playbackTools,.rr-controller{display:none!important}",
     });
-    await page.setInputFiles("#file", {
-      name: "replay.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(recording)),
-    });
-    await page.waitForFunction(() => Boolean(window.uiVerifyFilePlayer?.recording), null, {
-      timeout: 30_000,
-    });
-    for (const [index, doc] of recording.documents.entries()) {
+
+    for (let index = 0; index < docs.count; index++) {
+      const doc = await docs.at(index);
       const snapshot = doc.events.find((e) => e.type === 2);
       if (!snapshot) continue;
+      const singleDocRecording: Recording = {
+        version: 1,
+        provider: "rrweb",
+        ...(docs.recorderVersion !== undefined ? { recorderVersion: docs.recorderVersion } : {}),
+        documents: [doc],
+      };
+      await page.setInputFiles("#file", {
+        name: "replay.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(singleDocRecording)),
+      });
+      await page.waitForFunction(
+        (expectedDocId) =>
+          window.uiVerifyFilePlayer?.recording?.documents?.[0]?.documentId === expectedDocId &&
+          Boolean(window.uiVerifyFilePlayer?.player),
+        doc.documentId,
+        { timeout: 30_000 },
+      );
+
       const stamps = doc.events.map((e) => e.timestamp);
       const start = Math.min(...stamps);
       const total = Math.max(...stamps) - start;
@@ -127,7 +207,7 @@ export async function renderReplayFrames(
       const width = Math.max(320, Math.min(1920, viewport?.width || 1280));
       const height = Math.max(240, Math.min(1080, viewport?.height || 800));
       await page.setViewportSize({ width, height: height + 100 });
-      await page.selectOption("#documents", String(index), { force: true });
+      await page.selectOption("#documents", "0", { force: true });
       await page.evaluate(
         ({ width: w, height: h }) => {
           const player = window.uiVerifyFilePlayer?.player;
@@ -205,7 +285,7 @@ export const renderProvenance = {
   editing: `Reconstructed from the rrweb recording, not browser pixels; stretches with no user input for over ${inactivePeriodThreshold}ms are sampled over ${skipPlayMs}ms each`,
 };
 
-/** Renders a replay file or packaged run directory to one H.264 MP4. */
+/** Renders a replay bundle, file, or packaged run directory to one H.264 MP4. */
 export async function renderVideo(
   replay: string,
   out: string,
@@ -219,48 +299,68 @@ export async function renderVideo(
   const sources: Array<{ caseId: string; label: string; file: string; sha256?: string }> = [];
   let size = { width: 1280, height: 800 };
   if ((await fs.stat(replay)).isDirectory()) {
-    const rawResult = await readJSON(path.join(replay, "result.json"));
-    if (!isRecord(rawResult) || !Array.isArray(rawResult.cases)) {
-      throw new Error("Invalid result.json in run directory");
-    }
-    const rawContract = await readJSON(path.join(replay, "contract.json")).catch(() => null);
-    if (
-      isRecord(rawContract) &&
-      isRecord(rawContract.profile) &&
-      isRecord(rawContract.profile.viewport) &&
-      typeof rawContract.profile.viewport.width === "number" &&
-      typeof rawContract.profile.viewport.height === "number"
-    ) {
-      size = {
-        width: rawContract.profile.viewport.width,
-        height: rawContract.profile.viewport.height,
-      };
-    }
-    for (const c of rawResult.cases) {
-      if (!isRecord(c) || typeof c.id !== "string") continue;
-      if (caseId && c.id !== caseId) continue;
-      const eventsRelative =
-        isRecord(c.replay) &&
-        isRecord(c.replay.files) &&
-        typeof c.replay.files.events === "string"
-          ? c.replay.files.events
-          : undefined;
-      const file = eventsRelative ? path.resolve(replay, eventsRelative) : undefined;
-      if (!file || !file.startsWith(replay + path.sep)) continue;
-      const eventsSha =
-        isRecord(c.replay) &&
-        isRecord(c.replay.sha256) &&
-        typeof c.replay.sha256.events === "string"
-          ? c.replay.sha256.events
-          : undefined;
+    const hasMeta = await fs
+      .access(path.join(replay, "meta.json"))
+      .then(
+        () => true,
+        () => false,
+      );
+    if (hasMeta) {
+      const meta = await readBundleMeta(replay);
       sources.push({
-        caseId: c.id,
-        label: typeof c.outcome === "string" ? c.outcome : "recorded",
-        file,
-        ...(eventsSha !== undefined ? { sha256: eventsSha } : {}),
+        caseId: caseId ?? meta.case,
+        label: meta.outcome ?? meta.status,
+        file: replay,
       });
+    } else {
+      const rawResult = await readJSON(path.join(replay, "result.json"));
+      if (!isRecord(rawResult) || !Array.isArray(rawResult.cases)) {
+        throw new Error("Invalid result.json in run directory");
+      }
+      const rawContract = await readJSON(path.join(replay, "contract.json")).catch(() => null);
+      if (
+        isRecord(rawContract) &&
+        isRecord(rawContract.profile) &&
+        isRecord(rawContract.profile.viewport) &&
+        typeof rawContract.profile.viewport.width === "number" &&
+        typeof rawContract.profile.viewport.height === "number"
+      ) {
+        size = {
+          width: rawContract.profile.viewport.width,
+          height: rawContract.profile.viewport.height,
+        };
+      }
+      for (const c of rawResult.cases) {
+        if (!isRecord(c) || typeof c.id !== "string") continue;
+        if (caseId && c.id !== caseId) continue;
+        const files = isRecord(c.replay) && isRecord(c.replay.files) ? c.replay.files : undefined;
+        const shaObj =
+          isRecord(c.replay) && isRecord(c.replay.sha256) ? c.replay.sha256 : undefined;
+        const relative =
+          typeof files?.bundle === "string"
+            ? files.bundle
+            : typeof files?.events === "string"
+              ? files.events
+              : undefined;
+        const file = relative ? path.resolve(replay, relative) : undefined;
+        if (!file || !file.startsWith(replay + path.sep)) continue;
+        const sha =
+          typeof files?.bundle === "string"
+            ? typeof shaObj?.bundle === "string"
+              ? shaObj.bundle
+              : undefined
+            : typeof shaObj?.events === "string"
+              ? shaObj.events
+              : undefined;
+        sources.push({
+          caseId: c.id,
+          label: typeof c.outcome === "string" ? c.outcome : "recorded",
+          file,
+          ...(sha !== undefined ? { sha256: sha } : {}),
+        });
+      }
+      if (caseId && !sources.length) throw new Error("Case has no replay to render");
     }
-    if (caseId && !sources.length) throw new Error("Case has no replay to render");
   } else {
     sources.push({ caseId: caseId ?? "REPLAY", label: "recorded", file: replay });
   }
@@ -271,13 +371,13 @@ export async function renderVideo(
     const clips: Clip[] = [];
     let renderMs = 0;
     for (const source of sources) {
-      const recording = await readRecording(source.file, source.sha256);
       clips.push({ kind: "card", caseId: source.caseId, lines: [source.caseId, source.label] });
       const began = Date.now();
       const rendered = await renderReplayFrames(
         browser,
-        recording,
+        source.file,
         path.join(tempDir, source.caseId),
+        { sha256: source.sha256 },
       );
       renderMs += Date.now() - began;
       clips.push(

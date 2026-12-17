@@ -1,11 +1,24 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { gzipSync, gunzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
+import {
+  copyBundle,
+  DEFAULT_BUNDLE_MAX_BYTES,
+  openBundleWriter,
+  readableTimelineFromBundle,
+  readBundleAsRecording,
+  readBundleMeta,
+  resolveBundleSource,
+  writeBundleFromRecording,
+  type BundleWriter,
+} from "./bundle.ts";
+import type { ReplayBatchPayload } from "./globals.d.ts";
 import assets from "./replay-assets.ts";
 import { installRecorder } from "./replay-browser.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
-import { object, optional, string } from "./schema.ts";
+import { boolean, integer, number, object, optional, string } from "./schema.ts";
 import type { TestInfo } from "@playwright/test";
 import {
   isRecord,
@@ -34,15 +47,19 @@ export function replayConfig(value: unknown): ReplayConfig | null {
   if (!isRecord(value) || value.provider !== "rrweb" || Boolean(value.projectUrl)) {
     throw new Error("replay.provider must be rrweb; no dashboard/project URL is needed");
   }
-  const maxBytes = value.maxBytes ?? 2_000_000;
-  if (typeof maxBytes !== "number" || !Number.isInteger(maxBytes) || maxBytes < 100_000 || maxBytes > 10_000_000) {
-    throw new Error("replay.maxBytes must be 100KB-10MB per context");
+  if (value.showInputValues !== undefined) {
+    throw new Error("replay.showInputValues has been removed; recordings are always unmasked");
   }
-  const showInputValues = value.showInputValues === undefined ? false : value.showInputValues;
-  if (typeof showInputValues !== "boolean") {
-    throw new Error("replay.showInputValues must be true or false");
+  const maxBytes = value.maxBytes ?? DEFAULT_BUNDLE_MAX_BYTES;
+  if (
+    typeof maxBytes !== "number" ||
+    !Number.isInteger(maxBytes) ||
+    maxBytes < 100_000 ||
+    maxBytes > DEFAULT_BUNDLE_MAX_BYTES
+  ) {
+    throw new Error("replay.maxBytes must be 100KB-1GiB compressed per case");
   }
-  return { provider: "rrweb", maxBytes, ...(showInputValues ? { showInputValues } : {}) };
+  return { provider: "rrweb", maxBytes };
 }
 
 /** Writes a self-contained manual browser recorder script to `outDir`. */
@@ -52,7 +69,6 @@ export async function writeRecorder(outDir: string, { testedCommit = "unknown" }
     recorderVersion: assets.version,
     persist: true,
     source: "manual",
-    maxBytes: 2_000_000,
     testedCommit,
   };
   const file = path.join(outDir, "recorder.js");
@@ -69,19 +85,19 @@ export async function writeRecorder(outDir: string, { testedCommit = "unknown" }
 }
 
 function isRrwebEvent(value: unknown): value is RrwebEvent {
-  return (
-    isRecord(value) &&
-    typeof value.type === "number" &&
-    Number.isInteger(value.type) &&
-    typeof value.timestamp === "number" &&
-    Number.isFinite(value.timestamp)
-  );
+  return rrwebEventSchema.is(value);
 }
 
-const replayEventMessageSchema = object({
+const replayBatchMessageSchema = object({
   documentId: string,
-  url: optional(string),
-  event: rrwebEventSchema,
+  url: string,
+  ndjson: string,
+  count: integer,
+  firstTs: optional(number),
+  lastTs: optional(number),
+  hasSnapshot: optional(boolean),
+  hasEnd: optional(boolean),
+  final: optional(boolean),
 });
 
 export interface ReplayPageLike {
@@ -99,21 +115,58 @@ export interface ReplayBrowserContext {
   pages(): ReplayPageLike[];
 }
 
-/** Attaches automated rrweb capture and semantic checkpoints to a Playwright context. */
+export interface ObserveReplayIdentity {
+  runId?: string;
+  caseId?: string;
+  testId?: string;
+  contextId?: string;
+  testedIdentity?: Identity;
+  head?: string;
+  bypassCSP?: boolean;
+  bundle?: BundleWriter;
+  bundleDir?: string;
+}
+
+/** Attaches automated unmasked streamed rrweb capture and semantic checkpoints to a Playwright context. */
 export async function observeReplay(
   context: ReplayBrowserContext,
   testInfo: Pick<TestInfo, "title">,
   options: ReplayOptions | undefined,
-  identity: { runId?: string; contextId?: string; testedIdentity?: Identity; head?: string } = {},
+  identity: ObserveReplayIdentity = {},
 ): Promise<() => Promise<Recording>> {
   const config = replayConfig(options);
   if (!config) throw new Error("replay configuration is required");
   const runId = identity.runId ?? process.env.UI_VERIFY_RUN_ID ?? "standalone";
-  const caseId = testInfo.title.match(/^\[([A-Z][A-Z0-9_-]+)\]/)?.[1] ?? "unlabelled";
+  const caseId =
+    identity.caseId ?? testInfo.title.match(/^\[([A-Z][A-Z0-9_-]+)\]/)?.[1] ?? "unlabelled";
+
+  let ownedTempDir: string | undefined;
+  const writer =
+    identity.bundle ??
+    (await (async () => {
+      const targetDir =
+        identity.bundleDir ??
+        (ownedTempDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-")));
+      return openBundleWriter(targetDir, {
+        caseId,
+        ...(identity.testId !== undefined ? { testId: identity.testId } : {}),
+        runId,
+        source: "automated",
+        testedCommit: identity.head || "unknown",
+        ...(identity.testedIdentity !== undefined
+          ? { testedIdentity: identity.testedIdentity }
+          : {}),
+        recorderVersion: assets.version,
+        ...(identity.bypassCSP !== undefined ? { bypassCSP: identity.bypassCSP } : {}),
+        maxBytes: config.maxBytes,
+      });
+    })());
+
   const pages = new Map<ReplayPageLike, string>();
-  const documents = new Map<string, ReplayDocument>();
-  let bytes = 0;
+  const recordedDocPages = new Set<string>();
+  const inFlight = new Set<Promise<unknown>>();
   let truncated = false;
+
   const pageId = (page: ReplayPageLike) => {
     const existing = pages.get(page);
     if (existing) return existing;
@@ -124,41 +177,49 @@ export async function observeReplay(
   context.on("page", (page) => {
     void pageId(page);
   });
+
   await context.exposeBinding(
-    "__uiVerifyReplayEvent",
-    ({ page, frame }, value: unknown) => {
-      if (truncated) return; // Keep a valid prefix once an event has been dropped.
+    "__uiVerifyReplayBatch",
+    async ({ page, frame }, value: unknown) => {
       if (
         frame !== page.mainFrame() ||
-        !replayEventMessageSchema.is(value) ||
+        !replayBatchMessageSchema.is(value) ||
         !/^[\da-f-]{36}$/.test(value.documentId)
       ) {
-        return;
+        return { truncated };
       }
-      const size = Buffer.byteLength(JSON.stringify(value));
-      if (
-        bytes + size > config.maxBytes ||
-        (documents.size >= 128 && !documents.has(value.documentId))
-      ) {
-        truncated = true;
-        return;
+      const assignedPage = pageId(page);
+      recordedDocPages.add(assignedPage);
+      const batch: ReplayBatchPayload = value;
+      const task = writer
+        .appendBatch({
+          documentId: batch.documentId,
+          pageId: assignedPage,
+          url: batch.url,
+          ndjson: batch.ndjson,
+          count: batch.count,
+          ...(batch.firstTs !== undefined ? { firstTs: batch.firstTs } : {}),
+          ...(batch.lastTs !== undefined ? { lastTs: batch.lastTs } : {}),
+          ...(batch.hasSnapshot ? { hasSnapshot: true } : {}),
+          ...(batch.hasEnd ? { hasEnd: true } : {}),
+          ...(batch.final ? { final: true } : {}),
+        })
+        .then((res) => {
+          if (res.truncated) truncated = true;
+          return res;
+        });
+      inFlight.add(task);
+      try {
+        return await task;
+      } finally {
+        inFlight.delete(task);
       }
-      bytes += size;
-      const doc = documents.get(value.documentId) ?? {
-        documentId: value.documentId,
-        pageId: pageId(page),
-        url: value.url ?? "",
-        events: [],
-      };
-      doc.events.push(value.event);
-      documents.set(value.documentId, doc);
     },
   );
+
   const recorderOptions: RecorderOptions = {
     recorderVersion: assets.version,
     testedIdentity: identity.testedIdentity,
-    maxBytes: config.maxBytes,
-    ...(config.showInputValues ? { showInputValues: true } : {}),
     source: "automated",
     runId,
     caseId,
@@ -167,39 +228,56 @@ export async function observeReplay(
   await context.addInitScript({
     content: `${await script()}\n;(${installRecorder.toString()})(${JSON.stringify(recorderOptions)});`,
   });
+
   return async () => {
     const final = await Promise.all(
       context
         .pages()
         .map((page) => page.evaluate(() => window.uiVerifyReplay?.stop()).catch(() => null)),
     );
+    await Promise.all([...inFlight]);
     truncated ||= final.some((doc) => Boolean(doc?.truncated));
-    return {
-      version: 1,
-      provider: "rrweb",
-      recorderVersion: assets.version,
-      testedIdentity: identity.testedIdentity,
-      runId,
-      caseId,
-      source: "automated",
-      testedCommit: identity.head || "unknown",
-      documents: [...documents.values()],
-      truncated,
-      missingPages: [...pages.values()].filter(
-        (id) => ![...documents.values()].some((doc) => doc.pageId === id),
-      ),
-    };
+    const missingPages = [...pages.values()].filter((id) => !recordedDocPages.has(id));
+    if (identity.bundle) {
+      const documents: ReplayDocument[] = writer.meta().documents.map((d) => ({
+        documentId: d.documentId,
+        ...(d.pageId !== undefined ? { pageId: d.pageId } : {}),
+        url: d.url,
+        events: [],
+        ...(d.truncated ? { truncated: d.truncated } : {}),
+      }));
+      return {
+        version: 1,
+        provider: "rrweb",
+        recorderVersion: assets.version,
+        testedIdentity: identity.testedIdentity,
+        runId,
+        caseId,
+        source: "automated",
+        testedCommit: identity.head || "unknown",
+        documents,
+        truncated: truncated || writer.meta().status === "truncated",
+        missingPages,
+      };
+    }
+    try {
+      await writer.finalize({ missingPages });
+      return await readBundleAsRecording(writer.dir);
+    } finally {
+      if (ownedTempDir) {
+        await fs.rm(ownedTempDir, { recursive: true, force: true });
+      }
+    }
   };
 }
 
-/** Validates untrusted JSON into a typed rrweb Recording. */
+/** Validates untrusted JSON into a typed rrweb Recording (no document or event caps). */
 export function validateRecording(raw: unknown): Recording {
   if (
     !isRecord(raw) ||
     raw.version !== 1 ||
     raw.provider !== "rrweb" ||
-    !Array.isArray(raw.documents) ||
-    raw.documents.length > 128
+    !Array.isArray(raw.documents)
   ) {
     throw new Error("Invalid rrweb recording");
   }
@@ -208,7 +286,6 @@ export function validateRecording(raw: unknown): Recording {
       "Replay version mismatch; use the matching pinned rrweb version to import this recording",
     );
   }
-  let count = 0;
   const documents: ReplayDocument[] = [];
   for (const doc of raw.documents) {
     if (
@@ -219,7 +296,6 @@ export function validateRecording(raw: unknown): Recording {
     ) {
       throw new Error("Invalid rrweb document");
     }
-    count += doc.events.length;
     documents.push({
       documentId: doc.documentId,
       ...(typeof doc.pageId === "string" ? { pageId: doc.pageId } : {}),
@@ -231,7 +307,6 @@ export function validateRecording(raw: unknown): Recording {
         : {}),
     });
   }
-  if (count > 100_000) throw new Error("Recording exceeds event limit");
   return {
     version: 1,
     provider: "rrweb",
@@ -267,7 +342,7 @@ export function readableTimeline(
     ...(requirement
       ? [`Requirement: ${requirement}`, `Expected: ${expected}`, `Outcome: ${outcome}`]
       : []),
-    "Observed evidence follows. Missing/masked data is unknown; a replay does not establish the code-level cause.",
+    "Observed evidence follows. Missing data is unknown; a replay does not establish the code-level cause.",
   ];
   const events = recording.documents.flatMap((doc, index) =>
     doc.events.flatMap((event) =>
@@ -297,7 +372,7 @@ export function readableTimeline(
     if (!doc.events.some((e) => markerKind(e) === "end"))
       lines.push(`[document-${index + 1}: final flush not observed; end may be missing]`);
     if (doc.truncated || doc.storageError)
-      lines.push(`[document-${index + 1}: ${doc.storageError || "event limit reached"}]`);
+      lines.push(`[document-${index + 1}: ${doc.storageError || "capture limit reached"}]`);
   }
   if (recording.truncated || recording.missingPages?.length) {
     lines.push(
@@ -307,24 +382,13 @@ export function readableTimeline(
   return lines.join("\n") + "\n";
 }
 
-/** Writes offline `.json.gz`, `.txt`, and standalone `.html` replay artifacts. */
-export async function writeReplay(
-  rawRecording: unknown,
-  outDir: string,
-  name = "replay",
-  details: { requirement?: string; expected?: string; outcome?: string } = {},
-): Promise<ReplaySummary & { files: ReplayFiles; sha256: ReplayFiles }> {
-  const recording = validateRecording(rawRecording);
-  if (!/^[\w-]+$/.test(name)) throw new Error("Invalid replay filename");
-  await fs.mkdir(outDir, { recursive: true });
-  const compressed = gzipSync(JSON.stringify(recording));
-  const text = readableTimeline(recording, details);
+async function buildInlinePlayerHTML(compressed: Buffer, text: string): Promise<string> {
   const css = await fs.readFile(path.join(dist, "style.min.css"), "utf8");
   const data64 = compressed.toString("base64");
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src about: blob:; connect-src 'none'">
 <title>UI replay</title><style>${css}\nbody{font:16px system-ui;margin:1rem;background:#f6f7f9;color:#152034}button,select,input{font:inherit;margin:.3rem;padding:.4rem}#screen{overflow:auto;background:white;border:1px solid #b9c4d4;min-height:10rem}pre{white-space:pre-wrap;overflow-wrap:anywhere}a{color:inherit}</style>
-<h1>UI replay</h1><p>Local rrweb playback. Network access is blocked. Masked content, external assets, canvas and uninstrumented frames may be missing.</p>
+<h1>UI replay</h1><p>Local rrweb playback. Network access is blocked. External assets, canvas and uninstrumented frames may be missing.</p>
 <label>Document <select id="documents"></select></label><button id="play">Play</button><button id="pause">Pause</button><label>Seek <input id="seek" type="range" min="0" value="0" step="100"></label><output id="status">Loading…</output>
 <div id="screen"></div><details open><summary>LLM-readable evidence</summary><pre id="evidence"></pre></details>
 <script>${(await script()).replace(/<\/script/gi, "<\\/script")}</script>
@@ -341,6 +405,29 @@ select.onchange=load;document.querySelector('#play').onclick=()=>player?.play(Nu
 window.uiVerifyReplayPlayer={recording,get player(){return player;}};
 })().catch(error=>{document.querySelector('#status').textContent='Cannot load replay: '+error.message;});
 </script></html>`;
+}
+
+/** Writes offline bundle, `.json.gz`, `.txt`, and standalone `.html` replay artifacts. */
+export async function writeReplay(
+  rawRecording: unknown,
+  outDir: string,
+  name = "replay",
+  details: { requirement?: string; expected?: string; outcome?: string; bundleDir?: string } = {},
+): Promise<ReplaySummary & { files: ReplayFiles; sha256: ReplayFiles }> {
+  const recording = validateRecording(rawRecording);
+  if (!/^[\w-]+$/.test(name)) throw new Error("Invalid replay filename");
+  await fs.mkdir(outDir, { recursive: true });
+  const targetBundleDir = details.bundleDir ?? outDir;
+  await writeBundleFromRecording(recording, targetBundleDir, {
+    caseId: recording.caseId ?? name,
+    ...(details.requirement !== undefined ? { requirement: details.requirement } : {}),
+    ...(details.expected !== undefined ? { expected: details.expected } : {}),
+    ...(details.outcome !== undefined ? { outcome: details.outcome } : {}),
+  });
+  const metaBytes = await fs.readFile(path.join(targetBundleDir, "meta.json"));
+  const compressed = gzipSync(JSON.stringify(recording));
+  const text = readableTimeline(recording, details);
+  const html = await buildInlinePlayerHTML(compressed, text);
   await Promise.all([
     fs.writeFile(path.join(outDir, `${name}.json.gz`), compressed, { mode: 0o600 }),
     fs.writeFile(path.join(outDir, `${name}.txt`), text, { mode: 0o600 }),
@@ -364,12 +451,22 @@ window.uiVerifyReplayPlayer={recording,get player(){return player;}};
     documents: recording.documents.length,
     events: recording.documents.reduce((n, d) => n + d.events.length, 0),
     bytes: compressed.length,
-    sha256: { player: digest(html), events: digest(compressed), timeline: digest(text) },
-    files: { player: `${name}.html`, events: `${name}.json.gz`, timeline: `${name}.txt` },
+    sha256: {
+      bundle: digest(metaBytes),
+      player: digest(html),
+      events: digest(compressed),
+      timeline: digest(text),
+    },
+    files: {
+      bundle: "meta.json",
+      player: `${name}.html`,
+      events: `${name}.json.gz`,
+      timeline: `${name}.txt`,
+    },
   };
 }
 
-/** Reads, verifies, and merges a Playwright rrweb-replay attachment receipt into `replays/`. */
+/** Reads, verifies, and stages a Playwright rrweb-replay attachment bundle or receipt. */
 export async function readReplayReceipt(
   attachment: { path: string },
   runDir: string,
@@ -381,11 +478,70 @@ export async function readReplayReceipt(
 ): Promise<ReplaySummary & { files: ReplayFiles; sha256: ReplayFiles }> {
   const file = await fs.realpath(attachment.path);
   const root = await fs.realpath(runDir);
-  if (!file.startsWith(root + path.sep) || (await fs.stat(file)).size > 15_000_000) {
-    throw new Error("Replay receipt is outside the bundle or too large");
+  if (!file.startsWith(root + path.sep)) {
+    throw new Error("Replay receipt is outside the bundle");
   }
+  async function stageBundleDir(bundleDir: string): Promise<
+    ReplaySummary & { files: ReplayFiles; sha256: ReplayFiles }
+  > {
+    const meta = await readBundleMeta(path.join(bundleDir, "meta.json"));
+    if (meta.runId !== expected.runId || meta.case !== expected.caseId) {
+      throw new Error("Replay receipt identity mismatch");
+    }
+    const caseDir = path.join(root, "cases", expected.caseId);
+    const { meta: stagedMeta, metaBytes } = await copyBundle(
+      bundleDir,
+      caseDir,
+      expected.details,
+    );
+    const text = await readableTimelineFromBundle(caseDir, expected.details);
+    await fs.mkdir(path.join(root, "replays"), { recursive: true });
+    const timelineRel = `replays/${expected.caseId}.txt`;
+    await fs.writeFile(path.join(root, timelineRel), text, { mode: 0o600 });
+
+    const totalEvents = stagedMeta.documents.reduce((n, d) => n + d.events, 0);
+    const totalBytes = stagedMeta.documents.reduce((n, d) => n + d.bytes, 0);
+    const bundleRel = `cases/${expected.caseId}/meta.json`;
+    return {
+      provider: "rrweb",
+      status: stagedMeta.status,
+      ...(stagedMeta.atMs !== undefined ? { atMs: stagedMeta.atMs } : {}),
+      ...(stagedMeta.status === "truncated"
+        ? { reason: `Compressed capture budget exceeded at ${stagedMeta.atMs ?? 0}ms` }
+        : {}),
+      documents: stagedMeta.documents.length,
+      events: totalEvents,
+      bytes: totalBytes,
+      files: {
+        bundle: bundleRel,
+        timeline: timelineRel,
+      },
+      sha256: {
+        bundle: digest(metaBytes),
+        timeline: digest(text),
+      },
+    };
+  }
+
+  const resolved = await resolveBundleSource(file);
+  if (resolved.kind === "bundle") {
+    return stageBundleDir(resolved.dir);
+  }
+
   const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8"));
-  if (!Array.isArray(parsed) || parsed.length > 128) {
+  if (
+    isRecord(parsed) &&
+    parsed.version === 1 &&
+    parsed.kind === "bundle-receipt" &&
+    typeof parsed.bundleDir === "string"
+  ) {
+    const bundleDir = await fs.realpath(parsed.bundleDir);
+    if (!bundleDir.startsWith(root + path.sep)) {
+      throw new Error("Replay receipt is outside the bundle");
+    }
+    return stageBundleDir(bundleDir);
+  }
+  if (!Array.isArray(parsed)) {
     throw new Error("Replay receipt identity mismatch");
   }
   const receipts = parsed.map(validateRecording);
@@ -406,29 +562,25 @@ export async function readReplayReceipt(
     truncated: receipts.some((r) => Boolean(r.truncated)),
     missingPages: receipts.flatMap((r) => r.missingPages ?? []),
   };
-  const replay = await writeReplay(
-    recording,
-    path.join(runDir, "replays"),
-    expected.caseId,
-    expected.details,
-  );
+  const replay = await writeReplay(recording, path.join(root, "replays"), expected.caseId, {
+    ...expected.details,
+    bundleDir: path.join(root, "cases", expected.caseId),
+  });
   return {
     ...replay,
     files: {
-      player: `replays/${replay.files.player}`,
-      events: `replays/${replay.files.events}`,
+      bundle: `cases/${expected.caseId}/meta.json`,
+      ...(replay.files.player ? { player: `replays/${replay.files.player}` } : {}),
+      ...(replay.files.events ? { events: `replays/${replay.files.events}` } : {}),
       timeline: `replays/${replay.files.timeline}`,
     },
   };
 }
 
-/** Imports an exported `.json` or `.json.gz` manual recording into an offline replay bundle. */
+/** Imports an exported `.json`, `.json.gz`, or bundle recording into an offline replay directory. */
 export async function importReplay(file: string, outDir: string) {
-  const bytes = await fs.readFile(file);
-  if (bytes.length > 15_000_000) throw new Error("Replay import exceeds 15MB");
-  const raw = file.endsWith(".gz") ? gunzipSync(bytes, { maxOutputLength: 15_000_000 }) : bytes;
-  const parsed: unknown = JSON.parse(raw.toString());
-  return writeReplay(parsed, outDir);
+  const recording = await readBundleAsRecording(file);
+  return writeReplay(recording, outDir);
 }
 
 /** Returns a compact index of per-case replay artifacts from a run result. */

@@ -1,44 +1,47 @@
+import type { eventWithTime, record, recordOptions } from "rrweb";
 import type { RecorderOptions, Recording, ReplayDocument, RrwebEvent } from "./types.ts";
 
 // Serialized into the page alongside the pinned upstream rrweb bundle.
 // It must stay self-contained: only browser globals and the injected `rrweb`.
 declare const rrweb: {
-  record: {
-    (options: {
-      emit: (event: RrwebEvent) => void;
-      maskAllInputs: boolean;
-      maskTextSelector: string;
-      blockSelector: string;
-      inlineStylesheet: boolean;
-      recordCanvas: boolean;
-      collectFonts: boolean;
-      sampling: { mousemove: number; scroll: number };
-    }): (() => void) | undefined;
-    addCustomEvent: (tag: string, payload: unknown) => void;
-  };
+  record: typeof record;
 };
 
-/** Installs the self-contained rrweb + checkpoint recorder into a browser document. */
+/** Installs the self-contained unmasked rrweb + checkpoint recorder into a browser document. */
 export function installRecorder(options: RecorderOptions) {
   if (window !== window.top || window.uiVerifyReplay) return;
+  if (location.href === "about:blank") return;
+
   const version = 1;
   const provider = "rrweb";
-  const documentId = crypto.randomUUID();
-  const cleanURL = (value: string): string => {
-    try {
-      const u = new URL(value, location.href);
-      return ["http:", "https:"].includes(u.protocol) ? u.origin + u.pathname : "";
-    } catch {
-      return "";
-    }
+  const uuid = (): string => {
+    if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+    bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
-  const privateSelector = ".rr-block,.rr-mask,[data-replay-private],[data-replay-block]";
+  const documentId = uuid();
+
+  const FLUSH_INTERVAL_MS = 100;
+  const FLUSH_BATCH_BYTES = 256 * 1024;
+  const encoder = new TextEncoder();
+
   const events: RrwebEvent[] = [];
   const pending = new Set<Promise<void>>();
   const storageKey = "ui-verify-replay-v1";
-  let bytes = 0;
+  let batchLines: string[] = [];
+  let batchBytes = 0;
+  let batchHasSnapshot = false;
+  let batchHasEnd = false;
+  let batchFirstTs: number | undefined;
+  let batchLastTs: number | undefined;
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
   let eventCount = 0;
   let truncated = false;
+  let booted = false;
   let stopped = false;
   let cleared = false;
   let storageError: string | null = null;
@@ -53,7 +56,7 @@ export function installRecorder(options: RecorderOptions) {
   if (options.persist) {
     try {
       const stored = sessionStorage.getItem(storageKey);
-      if (stored && stored.length <= options.maxBytes * 2) {
+      if (stored) {
         const parsed: unknown = JSON.parse(stored);
         if (
           typeof parsed === "object" &&
@@ -64,8 +67,7 @@ export function installRecorder(options: RecorderOptions) {
           "provider" in parsed &&
           parsed.provider === provider &&
           "documents" in parsed &&
-          Array.isArray(parsed.documents) &&
-          parsed.documents.length <= 128
+          Array.isArray(parsed.documents)
         ) {
           const validDocs: ReplayDocument[] = [];
           let allValid = true;
@@ -130,25 +132,20 @@ export function installRecorder(options: RecorderOptions) {
     provider,
     recorderVersion: options.recorderVersion,
     testedIdentity: options.testedIdentity,
-    runId: options.runId || earlierRunId || crypto.randomUUID(),
+    runId: options.runId || earlierRunId || uuid(),
     caseId: options.caseId || "manual",
     source: options.source,
     testedCommit: options.testedCommit || "unknown",
   };
   const current: ReplayDocument = {
     documentId,
-    url: cleanURL(location.href),
+    url: location.href,
     events,
     truncated: false,
     storageError,
   };
-  if (earlierDocuments.length === 128) truncated = true;
-  const documents: ReplayDocument[] = [
-    ...earlierDocuments,
-    ...(truncated ? [] : [current]),
-  ];
+  const documents: ReplayDocument[] = [...earlierDocuments, current];
   for (const doc of documents) {
-    bytes += new TextEncoder().encode(JSON.stringify(doc)).length;
     eventCount += doc.events.length;
   }
 
@@ -164,46 +161,94 @@ export function installRecorder(options: RecorderOptions) {
     }
   }
 
-  // Remove query strings and fragments from URLs in rrweb snapshots/mutations as well as metadata.
-  function sanitize(value: unknown, key = ""): unknown {
-    if (
-      typeof value === "string" &&
-      ["href", "src", "action", "formaction", "poster", "data"].includes(key)
-    ) {
-      return cleanURL(value);
+  function flush(isFinal = false) {
+    if (flushTimer !== undefined) {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
     }
-    if (!value || typeof value !== "object") return value;
-    if (Array.isArray(value)) return value.map((item) => sanitize(item));
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, sanitize(v, k)]));
-  }
-
-  function emit(raw: RrwebEvent) {
-    if (stopped || truncated) return;
-    const event: RrwebEvent = {
-      type: raw.type,
-      timestamp: raw.timestamp,
-      ...(raw.data !== undefined ? { data: sanitize(raw.data) } : {}),
-    };
-    const size = new TextEncoder().encode(JSON.stringify(event)).length;
-    if (bytes + size > options.maxBytes || eventCount >= 20_000) {
+    if (options.persist) return;
+    if (batchLines.length === 0 && !isFinal) return;
+    const sendBatch = window.__uiVerifyReplayBatch;
+    if (!sendBatch) {
       truncated = true;
       return;
     }
-    bytes += size;
+    const lines = batchLines;
+    const count = lines.length;
+    const ndjson = count > 0 ? `${lines.join("\n")}\n` : "";
+    const firstTs = batchFirstTs;
+    const lastTs = batchLastTs;
+    const hasSnapshot = batchHasSnapshot;
+    const hasEnd = batchHasEnd;
+    batchLines = [];
+    batchBytes = 0;
+    batchHasSnapshot = false;
+    batchHasEnd = false;
+    batchFirstTs = undefined;
+    batchLastTs = undefined;
+    if (count === 0 && !isFinal) return;
+    const task = sendBatch({
+      documentId,
+      url: location.href,
+      ndjson,
+      count,
+      ...(firstTs !== undefined ? { firstTs } : {}),
+      ...(lastTs !== undefined ? { lastTs } : {}),
+      ...(hasSnapshot ? { hasSnapshot: true } : {}),
+      ...(hasEnd ? { hasEnd: true } : {}),
+      ...(isFinal ? { final: true } : {}),
+    })
+      .then((res) => {
+        if (res && typeof res === "object" && "truncated" in res && res.truncated) {
+          truncated = true;
+        }
+      })
+      .catch(() => {
+        // Ignore promise rejection when page unloads mid-ack; CDP already emitted the binding call.
+      });
+    pending.add(task);
+    void task.finally(() => pending.delete(task));
+  }
+
+  function emit(raw: eventWithTime) {
+    if (stopped || truncated) return;
     eventCount++;
     if (options.persist) {
-      events.push(event);
-    } else {
-      const sendEvent = window.__uiVerifyReplayEvent;
-      if (!sendEvent) {
-        truncated = true;
-        return;
-      }
-      const task = sendEvent({ documentId, event, url: cleanURL(location.href) }).catch(() => {
-        truncated = true;
+      events.push({
+        type: raw.type,
+        timestamp: raw.timestamp,
+        ...("data" in raw ? { data: raw.data } : {}),
       });
-      pending.add(task);
-      void task.finally(() => pending.delete(task));
+      return;
+    }
+    const line = JSON.stringify(raw);
+    const size = encoder.encode(line).length + 1;
+    batchLines.push(line);
+    batchBytes += size;
+    if (raw.type === 2) batchHasSnapshot = true;
+    if (
+      raw.type === 5 &&
+      typeof raw.data === "object" &&
+      raw.data !== null &&
+      "tag" in raw.data &&
+      raw.data.tag === "ui-verify" &&
+      "payload" in raw.data &&
+      typeof raw.data.payload === "object" &&
+      raw.data.payload !== null &&
+      "kind" in raw.data.payload &&
+      raw.data.payload.kind === "end"
+    ) {
+      batchHasEnd = true;
+    }
+    if (batchFirstTs === undefined) batchFirstTs = raw.timestamp;
+    batchLastTs = raw.timestamp;
+    if (batchBytes >= FLUSH_BATCH_BYTES) {
+      flush(false);
+    } else if (flushTimer === undefined) {
+      flushTimer = setTimeout(() => {
+        flushTimer = undefined;
+        flush(false);
+      }, FLUSH_INTERVAL_MS);
     }
   }
 
@@ -214,7 +259,7 @@ export function installRecorder(options: RecorderOptions) {
       .slice(0, max);
 
   function textOf(root: Element | null, limit = 2000): string {
-    if (!root || root.closest(privateSelector)) return "";
+    if (!root) return "";
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const parts: string[] = [];
     let node: Node | null;
@@ -224,7 +269,7 @@ export function installRecorder(options: RecorderOptions) {
       const element = node.parentElement;
       if (
         !element ||
-        element.closest("script,style,noscript,input,textarea,select," + privateSelector) ||
+        element.closest("script,style,noscript,input,textarea,select") ||
         element.closest('[hidden],[aria-hidden="true"]')
       ) {
         continue;
@@ -247,11 +292,11 @@ export function installRecorder(options: RecorderOptions) {
   }
 
   const marker = (data: unknown) => {
-    if (!stopped) rrweb.record.addCustomEvent("ui-verify", data);
+    if (!stopped && booted) rrweb.record.addCustomEvent("ui-verify", data);
   };
 
   function state() {
-    const url = cleanURL(location.href);
+    const url = location.href;
     if (url !== lastURL) {
       lastURL = url;
       marker({ kind: "navigation", url });
@@ -259,13 +304,12 @@ export function installRecorder(options: RecorderOptions) {
     const text = textOf(document.querySelector("main") || document.body);
     if (text !== lastText) {
       lastText = text;
-      marker({ kind: "state", text, bounded: text.length >= 2000, url: cleanURL(location.href) });
+      marker({ kind: "state", text, bounded: text.length >= 2000, url: location.href });
     }
   }
 
   const targetOf = (target: EventTarget | null): string => {
-    if (!(target instanceof Element)) return target ? "" : "[private element]";
-    if (target.closest(privateSelector)) return "[private element]";
+    if (!(target instanceof Element)) return "";
     const label =
       target instanceof HTMLInputElement ||
       target instanceof HTMLTextAreaElement ||
@@ -281,20 +325,16 @@ export function installRecorder(options: RecorderOptions) {
     );
   };
 
-  // Typed values stay masked unless the profile opts in for disposable fixture data; passwords always stay masked.
   const inputValue = (target: EventTarget | null): string => {
     if (
-      !options.showInputValues ||
       !(
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement
-      ) ||
-      target.closest(privateSelector)
+      )
     ) {
-      return "[masked]";
+      return "";
     }
-    if (target instanceof HTMLInputElement && target.type === "password") return "[masked]";
     return clip(target.value, 100);
   };
 
@@ -324,17 +364,24 @@ export function installRecorder(options: RecorderOptions) {
   }
 
   function boot() {
-    if (stopped) return;
-    stopRecord = rrweb.record({
+    if (stopped || booted) return;
+    const neverMatch = /(?!)/;
+    const nonceBytes = crypto.getRandomValues(new Uint32Array(2));
+    const ignoreClass = `uv-never-${(nonceBytes[0] ?? 0).toString(36)}${(nonceBytes[1] ?? 0).toString(36)}`;
+    const recordConfig = {
       emit,
-      maskAllInputs: !options.showInputValues,
-      maskTextSelector: ".rr-mask,[data-replay-private]",
-      blockSelector: "[data-replay-block]",
+      maskInputOptions: {},
+      blockClass: neverMatch,
+      maskTextClass: neverMatch,
+      ignoreClass,
       inlineStylesheet: true,
       recordCanvas: false,
       collectFonts: false,
+      recordAfter: "DOMContentLoaded",
       sampling: { mousemove: 100, scroll: 150 },
-    });
+    } satisfies recordOptions<eventWithTime>;
+    stopRecord = rrweb.record(recordConfig);
+    booted = true;
     state();
     observer = new MutationObserver(() => {
       clearTimeout(timer);
@@ -364,7 +411,7 @@ export function installRecorder(options: RecorderOptions) {
             ) {
               marker({
                 kind: "http-error",
-                url: cleanURL(entry.name),
+                url: entry.name,
                 status: entry.responseStatus,
               });
             }
@@ -385,8 +432,10 @@ export function installRecorder(options: RecorderOptions) {
 
   async function stop() {
     if (!stopped) {
-      state();
-      marker({ kind: "end" });
+      if (booted) {
+        state();
+        marker({ kind: "end" });
+      }
       stopRecord?.();
       stopped = true;
       clearTimeout(timer);
@@ -398,6 +447,9 @@ export function installRecorder(options: RecorderOptions) {
       }
       window.removeEventListener("error", error);
       window.removeEventListener("unhandledrejection", error);
+      if (!options.persist && booted) {
+        flush(true);
+      }
     }
     persist();
     await Promise.all(pending);

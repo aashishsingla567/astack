@@ -26,7 +26,7 @@ export async function replayPlayerHTML(): Promise<string> {
 ${shellCSS}</style>
 <header><h1>Session replay</h1><nav class="page-nav" aria-label="Recorded pages"><label for="documents">Page</label><select id="documents" disabled></select><button id="previous" class="page-step" aria-label="Previous page" disabled>‹</button><button id="next" class="page-step" aria-label="Next page" disabled>›</button></nav></header><output id="status" role="status">Ready to open a recording</output>
 <div class="player-frame"><div id="empty"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect x="3" y="5" width="34" height="30" rx="6" stroke="currentColor" stroke-width="1.5"/><path d="m17 14 10 6-10 6V14Z" fill="currentColor"/></svg><h2>Open a session replay</h2><p>Choose a recording from a PR artifact, or follow its play link to start watching.</p></div><div id="screen"></div><div id="playbackTools" hidden><button id="restart">Replay from start</button><label class="skip"><input type="checkbox" id="skipInactive"> Skip inactivity</label><span id="playback"></span></div></div>
-<div class="support"><details id="openFile" open><summary>Open a recording</summary><p>Select the <code>.json.gz</code> or <code>.json</code> file from the PR artifact.</p><label>Recording <input id="file" type="file" accept=".json,.gz"></label><p>Files play locally. Replay links contain their recording; anyone with the full link can view it.</p></details><details><summary>Events for coding agents</summary><pre id="evidence"></pre></details></div><footer>Local playback with rrweb 2.2.0. Some external page assets may be missing.</footer>
+<div class="support"><details id="openFile" open><summary>Open a recording</summary><p>Select a <code>meta.json</code> + <code>doc-*.jsonl.gz</code> bundle or a <code>.json.gz</code> / <code>.json</code> file.</p><label>Recording <input id="file" type="file" accept=".json,.gz,.jsonl" multiple></label><p>Files play locally. Replay links contain their recording; anyone with the full link can view it.</p></details><details><summary>Events for coding agents</summary><pre id="evidence"></pre></details></div><footer>Local playback with rrweb 2.2.0. Some external page assets may be missing.</footer>
 <!-- ${notices.replace(/--/g, "—")} -->
 <script>${runtime.replace(/<\/script/gi, "<\\/script")}</script>
 <script>
@@ -36,22 +36,62 @@ const file=document.querySelector('#file'),select=document.querySelector('#docum
 const SKIP_KEY='ui-verify.skipInactive';
 function skipPreference(){const linked=new URLSearchParams(location.hash.slice(1)).get('skipInactive');if(linked!==null)return !['0','false','off'].includes(linked);try{return localStorage.getItem(SKIP_KEY)!=='0';}catch{return true;}}
 let skip=skipPreference();skipToggle.checked=skip;
-async function loadRecording(file,autoPlay=false){
-  player?.$destroy();player=null;recording=null;screen.replaceChildren();select.replaceChildren();select.disabled=true;evidence.textContent='';playbackTools.hidden=true;document.querySelector('#empty').hidden=false;document.querySelector('#previous').disabled=true;document.querySelector('#next').disabled=true;
-  if(file.size>15000000)throw Error('Recording exceeds 15MB');
+async function decodeFileText(file){
   const bytes=new Uint8Array(await file.arrayBuffer());
-  let stream=new Blob([bytes]).stream();if(bytes[0]===31&&bytes[1]===139)stream=stream.pipeThrough(new DecompressionStream('gzip'));
-  const reader=stream.getReader(),chunks=[];let size=0;
-  for(;;){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>15000000){await reader.cancel();throw Error('Decompressed recording exceeds 15MB');}chunks.push(value);}
-  const raw=JSON.parse(await new Blob(chunks).text());
-  if(raw.version!==1||raw.provider!=='rrweb'||raw.recorderVersion!=='2.2.0'||!Array.isArray(raw.documents)||!raw.documents.length||raw.documents.length>128)throw Error('Unsupported recording; use ui-verify rrweb 2.2.0 JSON');
-  let count=0;for(const doc of raw.documents){if(!Array.isArray(doc.events)||!doc.events.every(e=>Number.isInteger(e.type)&&Number.isFinite(e.timestamp)))throw Error('Invalid events');count+=doc.events.length;}if(count>100000)throw Error('Event limit exceeded');
+  let stream=new Blob([bytes]).stream();
+  if(bytes[0]===31&&bytes[1]===139)stream=stream.pipeThrough(new DecompressionStream('gzip'));
+  return await new Response(stream).text();
+}
+function parseJsonlEvents(text){
+  const events=[];
+  for(const rawLine of text.split('\\n')){
+    const line=rawLine.trim();
+    if(!line)continue;
+    const ev=JSON.parse(line);
+    if(!Number.isInteger(ev.type)||!Number.isFinite(ev.timestamp))throw Error('Invalid events');
+    events.push(ev);
+  }
+  return events;
+}
+async function loadBundleFiles(files,autoPlay=false){
+  const list=[...files];
+  const metaFile=list.find(f=>f.name==='meta.json');
+  if(metaFile){
+    const meta=JSON.parse(await decodeFileText(metaFile));
+    if(meta.version!==1||!Array.isArray(meta.documents)||!meta.documents.length)throw Error('Invalid bundle meta.json');
+    const byName=new Map(list.map(f=>[f.name,f]));
+    const documents=[];
+    for(const doc of meta.documents){
+      const docFile=byName.get('doc-'+doc.n+'.jsonl.gz')||byName.get('doc-'+doc.n+'.jsonl');
+      if(!docFile)throw Error('Missing bundle document doc-'+doc.n+'.jsonl.gz');
+      const events=parseJsonlEvents(await decodeFileText(docFile));
+      documents.push({documentId:doc.documentId,pageId:doc.pageId,url:doc.url||'',events,truncated:doc.truncated});
+    }
+    return applyLoadedRecording({version:1,provider:'rrweb',recorderVersion:meta.recorderVersion||'2.2.0',source:meta.source,caseId:meta.case,testedCommit:meta.testedCommit,truncated:meta.status==='truncated',documents},autoPlay);
+  }
+  const single=list[0];
+  if(!single)return;
+  const text=await decodeFileText(single);
+  if(single.name.endsWith('.jsonl')||single.name.endsWith('.jsonl.gz')){
+    const events=parseJsonlEvents(text);
+    return applyLoadedRecording({version:1,provider:'rrweb',recorderVersion:'2.2.0',source:'manual',documents:[{documentId:'doc-1',url:'',events}]},autoPlay);
+  }
+  const raw=JSON.parse(text);
+  if(raw.version!==1||raw.provider!=='rrweb'||raw.recorderVersion!=='2.2.0'||!Array.isArray(raw.documents)||!raw.documents.length)throw Error('Unsupported recording; use ui-verify rrweb 2.2.0 JSON');
+  for(const doc of raw.documents){if(!Array.isArray(doc.events)||!doc.events.every(e=>Number.isInteger(e.type)&&Number.isFinite(e.timestamp)))throw Error('Invalid events');}
+  return applyLoadedRecording(raw,autoPlay);
+}
+function applyLoadedRecording(raw,autoPlay=false){
+  player?.$destroy();player=null;recording=null;screen.replaceChildren();select.replaceChildren();select.disabled=true;evidence.textContent='';playbackTools.hidden=true;document.querySelector('#empty').hidden=false;document.querySelector('#previous').disabled=true;document.querySelector('#next').disabled=true;
   recording=raw;let text='Source: '+raw.source+'; build: '+(raw.testedCommit||'unknown')+'\\n';
   for(const [i,doc]of raw.documents.entries()){
     const option=document.createElement('option');option.value=i;let pathname;try{pathname=new URL(doc.url).pathname;}catch{pathname='';}option.textContent=(i+1)+' / '+raw.documents.length+' · '+pathname;select.append(option);
     for(const event of doc.events)if(event.type===5&&event.data?.tag==='ui-verify'){const line='[document-'+(i+1)+'] '+JSON.stringify(event.data.payload)+'\\n';if(text.length+line.length<32000)text+=line;}
   }
   evidence.textContent=text;select.disabled=false;document.querySelector('#empty').hidden=true;document.querySelector('#openFile').open=false;document.querySelector('#openFile summary').textContent='Open another recording';showDocument(autoPlay);
+}
+async function loadRecording(file,autoPlay=false){
+  return loadBundleFiles([file],autoPlay);
 }
 function showDocument(autoPlay=true){player?.$destroy();player=null;screen.replaceChildren();playbackTools.hidden=true;const index=Number(select.value)||0,doc=recording.documents[index];document.querySelector('#previous').disabled=index===0;document.querySelector('#next').disabled=index===recording.documents.length-1;
   if(!doc.events.some(e=>e.type===2)){status.textContent='Full DOM snapshot missing';return;}
@@ -83,7 +123,7 @@ function rawLabel(){return recording.source==='manual'?'Manual session':recordin
 function failed(error){status.textContent='Cannot load replay: '+error.message;document.querySelector('#openFile').open=true;}
 document.querySelector('#restart').onclick=()=>player?.goto(0,true);
 for(const [id,step]of [['previous',-1],['next',1]])document.querySelector('#'+id).onclick=()=>{const index=Number(select.value)+step;if(recording&&index>=0&&index<recording.documents.length){select.value=index;showDocument();}};
-file.onchange=async()=>{if(!file.files[0])return;history.replaceState(null,'',location.pathname+location.search);status.textContent='Loading…';try{await loadRecording(file.files[0]);}catch(error){failed(error);}};select.onchange=()=>showDocument();
+file.onchange=async()=>{if(!file.files?.length)return;history.replaceState(null,'',location.pathname+location.search);status.textContent='Loading…';try{await loadBundleFiles(file.files);}catch(error){failed(error);}};select.onchange=()=>showDocument();
 skipToggle.onchange=()=>{skip=skipToggle.checked;try{localStorage.setItem(SKIP_KEY,skip?'1':'0');}catch{}player?.$set({skipInactive:skip});};
 function loadFromLink(){skip=skipPreference();skipToggle.checked=skip;player?.$set({skipInactive:skip});const encoded=new URLSearchParams(location.hash.slice(1)).get('replay');
 if(encoded){

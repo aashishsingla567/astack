@@ -1,0 +1,153 @@
+import { afterEach, test } from "bun:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { chromium } from "@playwright/test";
+import { observeReplay } from "../../src/replay.ts";
+import { EventType } from "../../src/rrweb-events.ts";
+import { isRecord } from "../../src/schema.ts";
+import type { RrwebEvent } from "../../src/types.ts";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  while (cleanups.length) {
+    const cleanup = cleanups.pop();
+    if (cleanup) await cleanup();
+  }
+});
+
+function collectSnapshotText(node: unknown, out: string[]): void {
+  if (!isRecord(node)) return;
+  if (typeof node.textContent === "string" && node.textContent.length > 0) {
+    out.push(node.textContent);
+  }
+  if (Array.isArray(node.childNodes)) {
+    for (const child of node.childNodes) collectSnapshotText(child, out);
+  }
+}
+
+function collectRrwebData(events: RrwebEvent[]) {
+  const inputs: string[] = [];
+  const texts: string[] = [];
+  const metaHrefs: string[] = [];
+
+  for (const event of events) {
+    // Ignore ui-verify custom markers: prove rrweb's own events carry the unmasked data.
+    if (event.type === EventType.Custom) continue;
+    if (!isRecord(event.data)) continue;
+    if (event.type === EventType.Meta && typeof event.data.href === "string") {
+      metaHrefs.push(event.data.href);
+    } else if (event.type === EventType.FullSnapshot) {
+      collectSnapshotText(event.data.node, texts);
+    } else if (event.type === EventType.IncrementalSnapshot) {
+      if (event.data.source === 5 && typeof event.data.text === "string") {
+        inputs.push(event.data.text);
+      } else if (event.data.source === 0) {
+        if (Array.isArray(event.data.adds)) {
+          for (const add of event.data.adds) {
+            if (isRecord(add)) collectSnapshotText(add.node, texts);
+          }
+        }
+        if (Array.isArray(event.data.texts)) {
+          for (const item of event.data.texts) {
+            if (isRecord(item) && typeof item.value === "string") {
+              texts.push(item.value);
+            }
+          }
+        }
+      }
+    }
+  }
+  return { inputs, texts, metaHrefs };
+}
+
+test("records text, password, textarea, select, contenteditable, URLs, and privacy markers verbatim in rrweb events", async () => {
+  const html = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Unmasked capture fixture</title></head>
+<body>
+  <input id="txt" type="text" aria-label="Text field">
+  <input id="pwd" type="password" aria-label="Password field">
+  <textarea id="ta" aria-label="Notes field"></textarea>
+  <select id="sel" aria-label="Fruit field">
+    <option value="Apple">Apple</option>
+    <option value="Mango">Mango</option>
+  </select>
+  <div id="ce" contenteditable="true" aria-label="Editable field" style="min-height:24px"></div>
+  <div class="rr-block">BlockMarkerValue</div>
+  <div class="rr-mask">MaskMarkerValue</div>
+  <input id="ign" class="rr-ignore" type="text" aria-label="Ignored field">
+  <div data-replay-private>PrivateAttrValue</div>
+  <div data-replay-block>BlockAttrValue</div>
+  <div class="ph-no-capture">PhNoCaptureValue</div>
+</body>
+</html>`;
+
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end(html);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const targetUrl = `http://127.0.0.1:${address.port}/app?token=secret-query#secret-hash`;
+
+  const browser = await chromium.launch();
+  cleanups.push(() => browser.close());
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  cleanups.push(() => context.close());
+
+  const finish = await observeReplay(
+    context,
+    { title: "[UNMASKED-1] records all values verbatim" },
+    { provider: "rrweb" },
+  );
+
+  const page = await context.newPage();
+  await page.goto(targetUrl);
+  await page.locator("#txt").pressSequentially("PlainInputValue");
+  await page.locator("#pwd").pressSequentially("TopSecretPass99");
+  await page.locator("#ta").pressSequentially("TextareaLineValue");
+  await page.locator("#sel").selectOption("Mango");
+  await page.locator("#ce").click();
+  await page.keyboard.type("ContentEditableValue");
+  await page.locator("#ign").pressSequentially("IgnoredInputValue");
+  await page.waitForTimeout(200);
+
+  const recording = await finish();
+  const doc = recording.documents[0];
+  assert.ok(doc, "expected recorded document");
+
+  const { inputs, texts, metaHrefs } = collectRrwebData(doc.events);
+  const allText = texts.join("\n");
+
+  for (const expected of [
+    "PlainInputValue",
+    "TopSecretPass99",
+    "TextareaLineValue",
+    "Mango",
+    "IgnoredInputValue",
+  ]) {
+    assert.ok(
+      inputs.includes(expected),
+      `expected verbatim Input event for ${JSON.stringify(expected)}, got ${JSON.stringify(inputs)}`,
+    );
+  }
+
+  for (const expected of [
+    "ContentEditableValue",
+    "BlockMarkerValue",
+    "MaskMarkerValue",
+    "PrivateAttrValue",
+    "BlockAttrValue",
+    "PhNoCaptureValue",
+  ]) {
+    assert.ok(
+      allText.includes(expected),
+      `expected verbatim snapshot/mutation text for ${JSON.stringify(expected)}, got ${JSON.stringify(allText)}`,
+    );
+  }
+
+  assert.equal(doc.url, targetUrl);
+  assert.ok(metaHrefs.includes(targetUrl), `expected verbatim Meta href, got ${JSON.stringify(metaHrefs)}`);
+}, 60_000);

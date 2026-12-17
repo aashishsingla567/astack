@@ -337,7 +337,7 @@ export async function capturePage({
       );
       Object.defineProperty(window, "fidelityPointer", { value: pointer });
     });
-    // Production defaults: `{ provider: "rrweb" }` gives the 2 MB budget and masked inputs.
+    // Production defaults: `{ provider: "rrweb" }` uses unmasked streamed capture up to 1 GiB compressed.
     const finish = await observeReplay(
       context,
       { title: `[FID-${spec.name.toUpperCase()}] fidelity corpus` },

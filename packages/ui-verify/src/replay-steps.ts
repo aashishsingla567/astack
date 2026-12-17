@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
+import { readBundleAsRecording, resolveBundleSource } from "./bundle.ts";
 import { validateRecording } from "./replay.ts";
 import { hash, writeJSON } from "./core.ts";
 import type { Browser } from "@playwright/test";
@@ -77,7 +77,9 @@ function actionText(payload: ActionPayload): string {
     case "click":
       return `Clicked ${quote(payload.target)}.`;
     case "input":
-      return `Input event on ${quote(payload.target)}; value masked.`;
+      return payload.value !== undefined
+        ? `Input ${quote(payload.value)} on ${quote(payload.target)}.`
+        : `Input event on ${quote(payload.target)}.`;
     case "submit":
       return `Submit event on ${quote(payload.target)}.`;
     case "error":
@@ -290,19 +292,23 @@ export async function writeReplaySteps(
   }: { browser?: Browser; maxSteps?: number; details?: Record<string, unknown> } = {},
 ) {
   if (!browser) throw new Error("Replay screenshots require the project's Playwright browser");
-  const bytes = await fs.readFile(eventsFile);
-  if (bytes.length > 15_000_000) throw new Error("Recording exceeds 15MB");
-  const parsed: unknown = JSON.parse(gunzipSync(bytes, { maxOutputLength: 15_000_000 }).toString());
-  const recording = validateRecording(parsed);
+  const resolved = await resolveBundleSource(eventsFile);
+  const recording = await readBundleAsRecording(eventsFile);
+  const hashTarget = resolved.kind === "bundle" ? resolved.metaPath : resolved.filePath;
+  const recordingBytes = await fs.readFile(hashTarget);
   const html = await fs.readFile(playerFile, "utf8");
   const embedded = html.match(/atob\('([A-Za-z0-9+/=]+)'\)/)?.[1];
-  if (!embedded || hash(Buffer.from(embedded, "base64")) !== hash(bytes)) {
+  if (resolved.kind === "file" && embedded) {
+    if (hash(Buffer.from(embedded, "base64")) !== hash(recordingBytes)) {
+      throw new Error("Player and recording data differ");
+    }
+  } else if (resolved.kind === "file" && !html.includes("uiVerifyFilePlayer")) {
     throw new Error("Player and recording data differ");
   }
   const report = {
     ...planReplaySteps(recording, { maxSteps }),
     context: details,
-    recordingSha256: hash(bytes),
+    recordingSha256: hash(recordingBytes),
   };
   await fs.mkdir(outDir, { recursive: true });
   if ((await fs.readdir(outDir)).length) throw new Error("Step evidence directory must be empty");
@@ -322,7 +328,15 @@ export async function writeReplaySteps(
     );
     const page = await context.newPage();
     await page.goto(playerURL);
-    await page.waitForFunction(() => Boolean(window.uiVerifyReplayPlayer), null, {
+    const hasFilePlayer = await page.evaluate(() => Boolean(window.uiVerifyFilePlayer));
+    if (hasFilePlayer) {
+      await page.setInputFiles("#file", {
+        name: "replay.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(recording)),
+      });
+    }
+    await page.waitForFunction(() => Boolean(window.uiVerifyReplayPlayer || window.uiVerifyFilePlayer?.player), null, {
       timeout: 10_000,
     });
     await page.addStyleTag({
@@ -345,7 +359,9 @@ export async function writeReplaySteps(
         if (!frame.available) continue;
         const view = await page.evaluate(
           async ({ timestamp }: { timestamp: number }) => {
-            const player = window.uiVerifyReplayPlayer?.player;
+            const player =
+              window.uiVerifyReplayPlayer?.player ??
+              window.uiVerifyFilePlayer?.player?.getReplayer();
             if (!player) {
               return { width: undefined, height: undefined, rendered: false, text: "" };
             }

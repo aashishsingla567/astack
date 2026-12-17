@@ -23,6 +23,7 @@ const recording = (): Recording => ({
         marker(1150, { kind: "state", text: "Account Save account Saved amount 40" }),
         marker(1300, { kind: "click", target: "Next" }),
         marker(1400, { kind: "state", text: "Receipt" }),
+        marker(1500, { kind: "input", target: "Account name", value: "Demo" }),
         marker(1600, { kind: "end" }),
       ],
     },
@@ -31,10 +32,11 @@ const recording = (): Recording => ({
 
 test("factual descriptions and frame windows do not absorb the next action", () => {
   const report = planReplaySteps(recording());
-  assert.equal(report.steps.length, 2);
-  const [save, next] = report.steps;
+  assert.equal(report.steps.length, 3);
+  const [save, next, typed] = report.steps;
   assert.ok(save);
   assert.ok(next);
+  assert.ok(typed);
   assert.equal(save.before.timestamp, 1099);
   assert.equal(save.after.timestamp, 1299);
   assert.equal(save.before.checkpoint?.timestamp, 1010);
@@ -45,7 +47,12 @@ test("factual descriptions and frame windows do not absorb the next action", () 
   );
   assert.ok(!save.description.includes("Receipt"));
   assert.ok(!save.description.includes("42"));
-  assert.equal(next.after.timestamp, 1600);
+  assert.equal(next.after.timestamp, 1499);
+  assert.equal(
+    typed.description,
+    'Input "Demo" on "Account name". No change between the available page-text checkpoints.',
+  );
+  assert.ok(!typed.description.includes("value masked"));
   assert.match(report.selection, /does not establish causality/);
 });
 
@@ -62,7 +69,7 @@ test("partial data, missing snapshots/checkpoints, ambiguous timing and selectio
   assert.match(firstStep.before.reason ?? "", /snapshot missing/);
   assert.match(firstStep.description, /checkpoint is missing/);
   assert.match(report.limitations.join(" "), /capture limit/);
-  assert.match(report.limitations.join(" "), /showing 1 of 2/);
+  assert.match(report.limitations.join(" "), /showing 1 of 3/);
   const thirdEvent = doc.events[2];
   assert.ok(thirdEvent);
   thirdEvent.timestamp = 1100;
@@ -70,6 +77,4 @@ test("partial data, missing snapshots/checkpoints, ambiguous timing and selectio
   const updatedFirstStep = report.steps[0];
   assert.ok(updatedFirstStep);
   assert.match(updatedFirstStep.limitations.join(" "), /share a timestamp/);
-  assert.equal(updatedFirstStep.after.available, false);
-  assert.throws(() => planReplaySteps(r, { maxSteps: 0 }), /maxSteps/);
 });

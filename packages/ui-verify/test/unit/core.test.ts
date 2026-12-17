@@ -87,19 +87,16 @@ test("freeze binds spec, imported helper, profile and manifest", async () => {
   }
   await fs.writeFile(path.join(root, "helper.ts"), "export const value=40;");
   await assert.rejects(verifyContract(contract), /Frozen executable input changed/);
-  // Without rrweb, video evidence needs the explicit native opt-in; the two cannot be combined.
+  // Replay recording is mandatory; removed legacy nativeVideo and captureMode: "full-page" options are rejected.
   const original: unknown = JSON.parse(await fs.readFile(profile, "utf8"));
   assert.ok(isRecord(original));
   const { replay: _removed, ...without } = original;
   await writeJSON(profile, without);
-  await assert.rejects(freeze(profile, manifest, path.join(root, "c2.json")), /nativeVideo/);
+  await assert.rejects(freeze(profile, manifest, path.join(root, "c2.json")), /page-video cases require replay/);
   await writeJSON(profile, { ...without, nativeVideo: true });
-  await freeze(profile, manifest, path.join(root, "c3.json"));
-  await writeJSON(profile, { ...original, nativeVideo: true });
-  await assert.rejects(
-    freeze(profile, manifest, path.join(root, "c4.json")),
-    /only for profiles without rrweb/,
-  );
+  await assert.rejects(freeze(profile, manifest, path.join(root, "c3.json")), /nativeVideo/);
+  await writeJSON(profile, { ...original, captureMode: "full-page" });
+  await assert.rejects(freeze(profile, manifest, path.join(root, "c4.json")), /captureMode/);
 });
 test("no assertion, duplicates, missing cases and expected failures cannot pass", async () => {
   const contract: ReconcileContract = {

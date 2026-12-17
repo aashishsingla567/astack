@@ -4,13 +4,6 @@ import { command } from "./core.ts";
 import { cardPNG } from "./cards.ts";
 import { isRecord, type ReviewMappingEntry } from "./types.ts";
 
-export interface SourceClipDetails {
-  source: string;
-  sourceSha256: string;
-  sourceStart: number;
-  sourceEnd: number;
-}
-
 export interface ReplayClipDetails {
   source: string;
   sourceSha256?: string;
@@ -23,12 +16,11 @@ export interface ReplayClipDetails {
 
 export type Clip =
   | { kind: "card"; caseId: string; lines: string[] }
-  | { kind: "video"; caseId: string; input: string[]; duration: number; details: SourceClipDetails }
   | { kind: "frames"; caseId: string; input: string[]; duration: number; details: ReplayClipDetails };
 
 const cardSeconds = 0.6;
 
-/** Joins cards and clips into one H.264 file in a single encode. */
+/** Joins cards and rendered replay clips into one H.264 file in a single encode. */
 export async function encodeClips(
   clips: Clip[],
   {
@@ -54,16 +46,6 @@ export async function encodeClips(
       mapping.push({
         kind: "case-card",
         caseId: clip.caseId,
-        reviewStart: timeline,
-        reviewEnd: timeline + seconds,
-      });
-    } else if (clip.kind === "video") {
-      inputs.push(...clip.input);
-      seconds = clip.duration;
-      mapping.push({
-        kind: "source",
-        caseId: clip.caseId,
-        ...clip.details,
         reviewStart: timeline,
         reviewEnd: timeline + seconds,
       });

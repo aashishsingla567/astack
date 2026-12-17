@@ -386,22 +386,14 @@ export function parseProfile(raw: unknown, root: string): Profile {
   }
   let captureMode: CaptureMode | undefined;
   if (raw.captureMode !== undefined) {
-    if (raw.captureMode !== "scoped" && raw.captureMode !== "full-page") {
-      throw new Error("captureMode must be scoped or full-page");
+    if (raw.captureMode !== "scoped") {
+      throw new Error("captureMode full-page has been removed; capture is always scoped rrweb replay");
     }
     captureMode = raw.captureMode;
   }
   const replay = replayConfig(raw.replay) ?? undefined;
-  if (replay && captureMode === "full-page") {
-    throw new Error("rrweb capture requires scoped capture");
-  }
-  if (raw.nativeVideo !== undefined && typeof raw.nativeVideo !== "boolean") {
-    throw new Error("nativeVideo must be true or false");
-  }
-  if (replay && raw.nativeVideo) {
-    throw new Error(
-      "nativeVideo is only for profiles without rrweb; the replay is rendered to video",
-    );
+  if (raw.nativeVideo !== undefined) {
+    throw new Error("nativeVideo has been removed; use replay: { provider: \"rrweb\" }");
   }
   if (raw.stateMode !== "fixture") {
     throw new Error(
@@ -518,7 +510,6 @@ export function parseProfile(raw: unknown, root: string): Profile {
     ...(typeof raw.caseTimeoutMs === "number" ? { caseTimeoutMs: raw.caseTimeoutMs } : {}),
     ...(typeof raw.artifacts === "string" ? { artifacts: raw.artifacts } : {}),
     ...(replay !== undefined ? { replay } : {}),
-    ...(typeof raw.nativeVideo === "boolean" ? { nativeVideo: raw.nativeVideo } : {}),
   };
 }
 
@@ -684,15 +675,8 @@ export async function freeze(
   const loaded = await loadProfile(profileFile);
   const manifest = await validateManifest(loaded.root, path.resolve(manifestFile));
   const { profile } = loaded;
-  if (
-    !profile.replay &&
-    !profile.nativeVideo &&
-    profile.captureMode !== "full-page" &&
-    manifest.cases.some((c) => c.evidence === "page-video")
-  ) {
-    throw new Error(
-      "page-video cases need replay.provider rrweb (rendered to video) or an explicit nativeVideo: true",
-    );
+  if (!profile.replay && manifest.cases.some((c) => c.evidence === "page-video")) {
+    throw new Error('page-video cases require replay: { provider: "rrweb" }');
   }
   const files = new Set([
     ...manifest.cases.map((c) => c.file),

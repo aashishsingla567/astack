@@ -1,4 +1,16 @@
-import type { Recording, RrwebEvent } from "./types.ts";
+import type { Recording } from "./types.ts";
+
+export interface ReplayBatchPayload {
+  documentId: string;
+  url: string;
+  ndjson: string;
+  count: number;
+  firstTs?: number;
+  lastTs?: number;
+  hasSnapshot?: boolean;
+  hasEnd?: boolean;
+  final?: boolean;
+}
 
 export interface UiVerifyRecorderHandle {
   stop: () => Promise<{
@@ -17,6 +29,7 @@ export interface FilePlayerInstance {
   triggerResize: () => void;
   play: () => void;
   getReplayer: () => {
+    getMetaData: () => { startTime: number; totalTime: number };
     pause: (timeOffset?: number) => void;
     config: {
       skipInactive?: boolean;
@@ -33,11 +46,7 @@ export interface InlinePlayerInstance {
 declare global {
   interface Window {
     uiVerifyReplay?: UiVerifyRecorderHandle;
-    __uiVerifyReplayEvent?: (payload: {
-      documentId: string;
-      event: RrwebEvent;
-      url: string;
-    }) => Promise<void>;
+    __uiVerifyReplayBatch?: (payload: ReplayBatchPayload) => Promise<{ truncated: boolean }>;
     uiVerifyFilePlayer?: {
       readonly recording?: Recording | null;
       readonly player?: FilePlayerInstance | null;
