@@ -624,8 +624,3 @@ ${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><d
 
   return { html, csp };
 }
-
-/** Returns the render page HTML with default dimensions. */
-export async function replayPlayerHTML(): Promise<string> {
-  return (await renderPageDocument()).html;
-}

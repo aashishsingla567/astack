@@ -1,6 +1,6 @@
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
-import { renderFps } from "../../src/render/encode.ts";
+import { DEFAULT_FPS } from "../../src/render/frames.ts";
 import type { CellRect } from "./capture.ts";
 
 export interface Image {
@@ -99,9 +99,9 @@ export const passRatio = { static: 0.005, data: 0.005, temporal: 0.005 } as cons
 export const pointerTolerancePx = 3;
 /**
  * Temporal cells may match a replay frame up to one frame of the MP4 path before the probe
- * (`renderFps` frames per second, src/render-video.ts), because a video frame shows that late.
+ * (`DEFAULT_FPS` frames per second, `src/render/frames.ts`), because a video frame shows that late.
  */
-export const lagWindowMs = Math.round(1000 / renderFps);
+export const lagWindowMs = Math.round(1000 / DEFAULT_FPS);
 /** At most this many candidate offsets are rendered per temporal probe. */
 export const maxCandidates = 6;
 /**

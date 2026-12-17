@@ -5,7 +5,7 @@ import path from "node:path";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, readJSON } from "../../src/proc.ts";
 import { launchChromium } from "../../src/project.ts";
-import { replayPlayerHTML } from "../../src/render/page.ts";
+import { renderPageDocument } from "../../src/render/page.ts";
 import { EventType } from "../../src/rrweb-events.ts";
 import { parse, z, type ReplayDocument, type RrwebEvent } from "../../src/schemas.ts";
 import { isRecord } from "../../src/util.ts";
@@ -31,7 +31,7 @@ import {
   type Image,
   type MatchMode,
 } from "./compare.ts";
-import { openRenderer, playerCSP, productionRenderOptions, renderDpr, type Renderer } from "./render.ts";
+import { openRenderer, productionRenderOptions, renderDpr, type Renderer } from "./render.ts";
 
 const packageRoot = path.resolve(import.meta.dir, "../..");
 const corpusDir = path.join(packageRoot, "examples/deviations");
@@ -309,7 +309,19 @@ const describeCheck = (check: StreamCheck) =>
 async function judge(
   browser: Awaited<ReturnType<typeof launchChromium>>,
   capture: Capture,
-  { rows, controls, dir, reference }: { rows: Row[]; controls: Control[]; dir: string; reference: Reference | null },
+  {
+    rows,
+    controls,
+    dir,
+    reference,
+    seenCsps,
+  }: {
+    rows: Row[];
+    controls: Control[];
+    dir: string;
+    reference: Reference | null;
+    seenCsps: Array<string | null>;
+  },
 ): Promise<void> {
   const { spec, dpr, recording } = capture;
   await fs.mkdir(dir, { recursive: true });
@@ -401,8 +413,14 @@ async function judge(
   }
 
   const renderers = new Map<number, Renderer>();
+  const trackRenderer = (renderer: Renderer): Renderer => {
+    seenCsps.push(renderer.csp);
+    return renderer;
+  };
   const scratchAt = async (event: ProbeEvent, doc: ReplayDocument): Promise<Renderer> => {
-    const scratch = await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr });
+    const scratch = trackRenderer(
+      await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr }),
+    );
     await scratch.shotAt(event.timestamp);
     return scratch;
   };
@@ -455,7 +473,7 @@ async function judge(
       }
       const renderer =
         renderers.get(event.documentIndex) ??
-        (await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr }));
+        trackRenderer(await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr }));
       renderers.set(event.documentIndex, renderer);
       const scale = dpr / renderer.dpr;
       const renderedPng = await renderer.shotAt(event.timestamp);
@@ -671,6 +689,7 @@ async function runCorpus(label: string): Promise<Run> {
   const mediaDir = path.join(outDir, "media");
   const browser = await launchChromium(packageRoot);
   const run: Run = { rows: [], controls: [], truncated: new Set(), recordings: new Map() };
+  const seenCsps: Array<string | null> = [];
   try {
     for (const spec of corpus) {
       let reference: Reference | null = null;
@@ -692,6 +711,7 @@ async function runCorpus(label: string): Promise<Run> {
           controls: run.controls,
           dir: path.join(runDir, `${spec.name}-dpr${dpr}`),
           reference: dpr === 1 ? null : reference,
+          seenCsps,
         });
         if (dpr === 1) {
           reference = new Map(capture.shots.map((shot) => [shot.id, { image: decodePng(shot.png), cells: shot.payload.cells }]));
@@ -701,13 +721,27 @@ async function runCorpus(label: string): Promise<Run> {
   } finally {
     await browser.close();
   }
-  const html = await replayPlayerHTML();
+  const prodDoc = await renderPageDocument();
+  const normalizeCsp = (csp: string) => csp.replace(/'nonce-[A-Za-z0-9_-]+'/g, "'nonce-<NONCE>'");
+  const expectedCspPattern = normalizeCsp(prodDoc.csp);
+  const hasMetaCsp = /http-equiv\s*=\s*["']?content-security-policy/i.test(prodDoc.html);
+  const cspMatches =
+    !hasMetaCsp &&
+    seenCsps.length > 0 &&
+    seenCsps.every(
+      (csp) =>
+        csp !== null &&
+        /'nonce-[A-Za-z0-9_-]{16,}'/.test(csp) &&
+        normalizeCsp(csp) === expectedCspPattern,
+    );
   run.controls.push({
-    name: "render-page-csp-matches-player",
+    name: "gate-uses-production-render-page",
     page: "-",
     dpr: 0,
-    verdict: html.includes(`content="${playerCSP}"`) ? "pass" : "fail",
-    detail: "the render page sends the production player's Content-Security-Policy",
+    verdict: cspMatches ? "pass" : "fail",
+    detail: cspMatches
+      ? `gate route served the production render-page CSP header across ${seenCsps.length} renderer session(s)`
+      : `gate CSP header mismatch or meta CSP present (sessions: ${seenCsps.length}, first: ${seenCsps[0] ?? "none"})`,
   });
   // A cell no probe measured cannot have a verdict. Only a pixel row (a cursor row for the
   // pointer cell) counts: a stream row exists even when the cell is missing from the page.

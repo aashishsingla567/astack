@@ -31,8 +31,6 @@ import {
   type RenderSessionOptions,
 } from "./session.ts";
 
-export { DEFAULT_FPS, DEFAULT_FPS as renderFps };
-
 export interface VideoProbeSummary {
   duration: number;
   nbFrames: number;
