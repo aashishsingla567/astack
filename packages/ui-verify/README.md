@@ -36,9 +36,9 @@ ui-verify publish --run /path/printed/by/run \
   --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Specs use the `withEvidence(test)` fixture exported at `@aashishsingla567/ui-verify/playwright`. Set up synthetic fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record, via unmasked streamed rrweb capture.
+Specs use the `withEvidence(test)` fixture exported at `@aashishsingla567/ui-verify/playwright`. Set up synthetic fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record.
 
-With `replay.provider: "rrweb"` (mandatory for `page-video` cases), capture streams compressed document bundles (`cases/<CASE-ID>/meta.json` and `doc-<n>.jsonl.gz`), and `package` renders `review.mp4` from those bundles while skipping stretches without user input for over 1.5 seconds. `ui-verify render-video --replay META_JSON|BUNDLE_DIR|FILE.json.gz|RUN_DIR --out FILE.mp4 [--case ID]` renders a replay directly. Because recordings are unmasked (text, inputs, passwords, and URLs stay verbatim), fixtures must contain synthetic data only. See [the fixture example](examples/fixture/tests/form.spec.ts) and [self-contained replays](docs/self-contained-replays.md).
+With `replay.provider: "rrweb"`, capture streams compressed document bundles (`cases/<CASE-ID>/meta.json` and `doc-<n>.jsonl.gz`), and `package` renders `review.mp4` from those bundles while skipping stretches without user input for over 1.5 seconds. `ui-verify render-video --replay META_JSON|BUNDLE_DIR|FILE.json.gz|RUN_DIR --out FILE.mp4 [--case ID]` renders a replay directly. See the [capture policy](../../skills/optional/ui-verify/references/usage.md#capture-policy), [the fixture example](examples/fixture/tests/form.spec.ts), and [self-contained replays](docs/self-contained-replays.md).
 
 ## Recording, retention, and boundaries
 

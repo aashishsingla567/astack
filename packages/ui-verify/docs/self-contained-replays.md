@@ -2,11 +2,11 @@
 
 Use **rrweb 2.2.0 (MIT)** directly. The toolkit records and exports local files; no dashboard, MCP server, replay backend, or hosted model service is required. Open a replay locally or host the static files yourself.
 
-All captures are unmasked: visible DOM text, typed values (including password fields), and URLs are recorded verbatim. Run only against synthetic fixture data.
+See the [capture policy](../../../skills/optional/ui-verify/references/usage.md#capture-policy) before recording against any fixture app.
 
 ## What is retained
 
-With mandatory `replay: { "provider": "rrweb" }` in an approved fixture profile, each case writes:
+With `replay: { "provider": "rrweb" }` in an approved fixture profile, each case writes:
 
 - `cases/CASE-ID/meta.json` and `cases/CASE-ID/doc-<n>.jsonl.gz`: streamed, gzip-compressed NDJSON document logs written incrementally during the run.
 - `replays/CASE-ID.txt`: bounded evidence for an LLM with requirement, expected value, outcome, page and document URLs, actions and labelled targets, typed input values, sampled visible text, uncaught errors, and HTTP error statuses.
@@ -71,7 +71,7 @@ ui-verify recorder --out ./public/debug --commit YOUR_BUILD_SHA
 <button onclick="uiVerifyReplay.download()">Download debug replay</button>
 ```
 
-`recorder.js` uses the same unmasked rrweb configuration and makes no network requests. It flushes same-origin navigation batches into `sessionStorage` synchronously on `pagehide` so same-origin reloads remain in one export. Export with `uiVerifyReplay.download()` or `await uiVerifyReplay.export()`, and clear with `await uiVerifyReplay.clear()`.
+`recorder.js` uses the same recorder configuration and makes no network requests. It flushes same-origin navigation batches into `sessionStorage` synchronously on `pagehide` so same-origin reloads remain in one export. Export with `uiVerifyReplay.download()` or `await uiVerifyReplay.export()`, and clear with `await uiVerifyReplay.clear()`.
 
 Convert a manual export (`.json`, `.json.gz`, or bundle directory) into an offline bundle, `.json.gz`, `.html` player, and `.txt` timeline:
 

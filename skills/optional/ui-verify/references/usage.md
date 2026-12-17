@@ -31,6 +31,14 @@ ui-verify publish --run /absolute/returned/runDir \
 
 Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks the local Bun or Node runtime, bundled `rrweb` and `rrweb-player` assets, `ffmpeg`, `ffprobe`, and `gh`. `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
 
+## Capture policy
+
+Captures are replay-only and unmasked. Native Playwright video capture is removed, so `package` and `render-video` render MP4 video from rrweb replay bundles, and `page-video` cases require `replay: { "provider": "rrweb" }`.
+
+Both automated capture and `recorder.js` record visible DOM text, attributes, typed inputs (including password fields), and URLs verbatim. Privacy markers such as `rr-block`, `rr-mask`, `rr-ignore`, `data-replay-*`, and `ph-no-capture` are ignored, and no masking option exists (`showInputValues`, `sanitize`, and `privateSelector` are removed).
+
+Run only against synthetic fixture data. Keep secrets and customer data out of profiles, manifests, contracts, fixtures, and manual exports.
+
 ## Profile
 
 See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a working profile. Supported fields:
@@ -40,7 +48,7 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `root`: project root relative to the profile file (defaults to `.`).
 - `stateMode`: must be `"fixture"`. Shared live tenants are rejected in 0.1.
 - `debugArtifacts`: optional boolean. Set `true` to keep Playwright failure traces, failure screenshots, and an HTML report.
-- `replay`: `{ "provider": "rrweb", "maxBytes": 1073741824 }`. Required when any case sets `evidence: "page-video"`. Captures unmasked DOM snapshots, mutations, inputs (including password fields), and verbatim URLs as streamed `cases/<CASE-ID>/doc-<n>.jsonl.gz` bundles (`maxBytes` accepts 100 KB to 1 GiB compressed per case, defaulting to 1 GiB). Because recordings are unmasked, fixtures must use synthetic data only. Do not set a project or dashboard URL. See `docs/self-contained-replays.md` in `packages/ui-verify` for bundle structure and static player details.
+- `replay`: `{ "provider": "rrweb", "maxBytes": 1073741824 }`. Required when any case sets `evidence: "page-video"`. Streams compressed `cases/<CASE-ID>/doc-<n>.jsonl.gz` bundles (`maxBytes` accepts 100 KB to 1 GiB compressed per case, defaulting to 1 GiB). Do not set a project or dashboard URL. See [Capture policy](#capture-policy) and `docs/self-contained-replays.md` in `packages/ui-verify`.
 - `playwrightConfig`: relative path to the Playwright config file.
 - `projects`: single-element array naming one safe Chromium project. Projects with dependencies, teardown, or `maintenance`, `stress`, `auth-capture`, or `leak-profile` in their name are rejected.
 - `runCommand`: string array invoking the repository-approved runner and containing `{OVERLAY}`. If the runner is Nx, verify that it forwards arguments before you use it.
@@ -129,7 +137,7 @@ ui-verify explain-replay --events ./manual-report/replay.json.gz \
   --player ./manual-report/replay.html --out ./manual-steps
 ```
 
-The steps output directory must be empty. `recorder.js` makes no network requests and captures all DOM text, inputs, and URLs verbatim; record only synthetic fixture data and review any export before sharing.
+The steps output directory must be empty. `recorder.js` makes no network requests. Follow the [capture policy](#capture-policy) and review any export before sharing.
 
 `render-video --replay META_JSON|BUNDLE_DIR|FILE.json.gz|RUN_DIR --out FILE.mp4 [--case CASE-ID] [--max-bytes 8000000]` renders a bundle, `.json.gz` replay, or run directory directly to an H.264 MP4.
 
