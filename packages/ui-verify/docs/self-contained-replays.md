@@ -44,7 +44,7 @@ Recording runs until the browser window closes or `SIGINT` is sent, and writes a
 
 ## PR video encoding and publishing
 
-Run `ui-verify video <run>` to render `review.mp4` and `review.json` from the captured bundles at 10 fps (sampling idle stretches over 1.5 s down to about 500 ms unless `--timing real` is passed), add case title cards, and validate duration and size.
+Run `ui-verify video <run>` to render `review.mp4`, `review.json`, and `render.json` from captured bundles at 30 fps (`--fps` `24..60`). By default (`--timing skip-idle`), idle stretches over 1.5 s are sampled down to about 500 ms with a `+Ns skipped` badge; pass `--timing real` for linear replay time. `video` adds case title cards, seals network access and scripts inside the render page, records aborted requests in `assetMisses` and settle timeouts in `unsettled` (exiting `2`), and checks encoded output with `ffprobe`. Interactive viewer `open` on the render page, `frames`, and `steps` land in Job B.
 
 Run `ui-verify publish --run <run> --pr FULL_URL` to upload `review.mp4` via `gh` and update one marked PR comment. `publish` refuses runs from a dirty git tree or a commit that does not match the PR head.
 
