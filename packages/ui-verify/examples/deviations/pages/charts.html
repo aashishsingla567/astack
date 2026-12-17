@@ -11,12 +11,12 @@
 <h1>Charts and Lottie</h1>
 <div class="grid">
   <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
-  <section class="cell" data-fid-cell="echarts-canvas-static"><span class="label">echarts-canvas-static</span><div id="cs" style="width:200px;height:115px"></div></section>
-  <section class="cell" data-fid-cell="echarts-canvas-animated"><span class="label">echarts-canvas-animated</span><div id="ca" style="width:200px;height:115px"></div></section>
-  <section class="cell" data-fid-cell="echarts-svg-static"><span class="label">echarts-svg-static</span><div id="ss" style="width:200px;height:115px"></div></section>
-  <section class="cell" data-fid-cell="echarts-svg-animated"><span class="label">echarts-svg-animated</span><div id="sa" style="width:200px;height:115px"></div></section>
-  <section class="cell" data-fid-cell="lottie-svg"><span class="label">lottie-svg</span><div id="lottieSvg" style="width:200px;height:120px"></div></section>
-  <section class="cell" data-fid-cell="lottie-canvas"><span class="label">lottie-canvas</span><div id="lottieCanvas" style="width:200px;height:120px"></div></section>
+  <section class="cell" data-fid-cell="echarts-canvas-static" data-fid-ready="canvas"><span class="label">echarts-canvas-static</span><div id="cs" data-fid-target style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="echarts-canvas-animated" data-fid-ready="canvas"><span class="label">echarts-canvas-animated</span><div id="ca" data-fid-target style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="echarts-svg-static"><span class="label">echarts-svg-static</span><div id="ss" data-fid-target style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="echarts-svg-animated"><span class="label">echarts-svg-animated</span><div id="sa" data-fid-target style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="lottie-svg" data-fid-ready="signal"><span class="label">lottie-svg</span><div id="lottieSvg" data-fid-target style="width:200px;height:120px"></div></section>
+  <section class="cell" data-fid-cell="lottie-canvas" data-fid-ready="canvas signal"><span class="label">lottie-canvas</span><div id="lottieCanvas" data-fid-target style="width:200px;height:120px"></div></section>
 </div>
 <script>
   const data = [12, 30, 21, 44, 17];
@@ -49,14 +49,21 @@
     for (const { chart, animated } of charts) if (animated) chart.setOption(option(true, values));
   }, 1500);
 
+  // Page-scope readiness signal for the gate. It is not written into the DOM, so the
+  // recording does not change because of it.
+  window.fidelityReady = new Set();
   for (const [id, renderer] of [["lottieSvg", "svg"], ["lottieCanvas", "canvas"]]) {
-    lottie.loadAnimation({
-      container: document.getElementById(id),
+    const container = document.getElementById(id);
+    const animation = lottie.loadAnimation({
+      container,
       renderer,
       loop: true,
       autoplay: true,
       path: "/assets/shape.lottie.json",
     });
+    animation.addEventListener("DOMLoaded", () =>
+      window.fidelityReady.add(container.closest("[data-fid-cell]").dataset.fidCell),
+    );
   }
 </script>
 </body>

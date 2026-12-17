@@ -7,3 +7,4 @@ h1 { margin: 0 0 10px; font-size: 18px; }
 .cell > .label { display: block; font: 12px/1.2 monospace; color: #3d4556; margin-bottom: 4px; }
 .box { width: 40px; height: 40px; background: #d7263d; }
 .static-control { background: linear-gradient(90deg, #0b5cad 50%, #ffd23f 50%); }
+.track { height: 112px; }

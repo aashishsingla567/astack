@@ -1,782 +1,5211 @@
 {
-  "version": 1,
+  "version": 2,
   "cells": {
     "canvas/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "canvas/raf-2d": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 65.36% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 97.80% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.97797
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.97856
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.97568
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.97973
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.98086
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 65.42% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 96.27% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.97694
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.96293
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.97839
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.96577
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.97839
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.96505
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.97748
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.96293
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.97592
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.96018
+          }
+        }
       }
     },
     "canvas/webgl-preserve": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 60.20% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 90.09% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 60.33% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 89.26% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          }
+        }
       }
     },
     "canvas/webgl-default": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 60.20% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 90.09% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.9009
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 60.35% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 89.26% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.8968
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.89261
+          }
+        }
       }
     },
     "canvas/canvas-shadow": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 57.47% > 0.50%"
+        "reason": "5/5 rows fail; p1/pixels: diff 79.90% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.79896
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.79896
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.79896
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.79896
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.79896
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 57.18% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 76.72% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.7832
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.76716
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.7832
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.76716
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.7832
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.76716
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.7832
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.76716
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.7832
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.76716
+          }
+        }
       }
     },
     "canvas/canvas-iframe": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 44.83% > 0.50%"
+        "reason": "5/5 rows fail; p1/pixels: diff 67.08% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.67081
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.67081
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.67081
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.67081
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.67081
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 44.98% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 65.58% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.6678
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.65577
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.6678
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.65577
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.6678
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.65577
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.6678
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.65577
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.6678
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.65577
+          }
+        }
       }
     },
     "charts/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "charts/echarts-canvas-static": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 12.51% > 0.50%"
+        "reason": "5/5 rows fail; p1/pixels: diff 17.92% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 13.94% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 17.92% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.19249
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.19249
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.19249
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.19249
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.19249
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.17918
+          }
+        }
       }
     },
     "charts/echarts-canvas-animated": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 7.19% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 7.82% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.07918
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.17065
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.21935
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.2244
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.21142
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 6.92% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 9.25% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.10177
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.0925
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.19594
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.18306
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.24425
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.22983
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.22934
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.21599
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.21723
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.20496
+          }
+        }
       }
     },
     "charts/echarts-svg-static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 1.77% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: verdict differs between runs",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.01889
+          },
+          "p1/pixels": {
+            "kind": "unstable",
+            "value": 0.00453
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.01889
+          },
+          "p2/pixels": {
+            "kind": "unstable",
+            "value": 0.00453
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.01889
+          },
+          "p3/pixels": {
+            "kind": "unstable",
+            "value": 0.00453
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.01889
+          },
+          "p4/pixels": {
+            "kind": "unstable",
+            "value": 0.00453
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.01889
+          },
+          "p5/pixels": {
+            "kind": "unstable",
+            "value": 0.00453
+          }
+        }
       }
     },
     "charts/echarts-svg-animated": {
       "class": "temporal",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00284
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00095
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/5 probes fail; p1: diff 2.14% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: verdict differs between runs",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.02325
+          },
+          "p1/pixels": {
+            "kind": "unstable",
+            "value": 0.01116
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.01864
+          },
+          "p2/pixels": {
+            "kind": "unstable",
+            "value": 0.00453
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.02157
+          },
+          "p3/pixels": {
+            "kind": "unstable",
+            "value": 0.00642
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.02012
+          },
+          "p4/pixels": {
+            "kind": "unstable",
+            "value": 0.00642
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.01968
+          },
+          "p5/pixels": {
+            "kind": "unstable",
+            "value": 0.00547
+          }
+        }
       }
     },
     "charts/lottie-svg": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 3.56% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 4.89% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 4.04% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 4.89% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.05253
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.05299
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.05269
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.0524
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.05231
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.04893
+          }
+        }
       }
     },
     "charts/lottie-canvas": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 13.94% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 19.11% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.19149
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.1912
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.19215
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.19355
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.19169
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 14.50% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 19.05% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.19495
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.19099
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.19513
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.1919
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.19503
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.19182
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.19485
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.19062
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.19482
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.19058
+          }
+        }
       }
     },
     "motion/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "motion/css-finite": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "1/5 probes fail; p1: diff 9.51% > 2.00%"
+        "reason": "1/5 rows fail; p1/pixels: diff 13.58% > 0.50%",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "1/5 probes fail; p1: diff 9.83% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "1/5 rows fail; p1/pixels: diff 13.58% > 0.50%",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.13661
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "motion/css-infinite": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "4/5 probes fail; p2: diff 7.63% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: verdict differs between runs",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/pixels": {
+            "kind": "unstable",
+            "value": 0.03969
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.08437
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.07024
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.07917
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.08282
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 3.97% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 1.50% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.04154
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.03944
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.08568
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.0842
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.0695
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.0674
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.07856
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.0766
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.08446
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.08274
+          }
+        }
       }
     },
     "motion/css-transition": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "4/5 probes fail; p1: diff 16.98% > 2.00%"
+        "reason": "4/5 rows fail; p1/pixels: diff 24.23% > 0.50%",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.24229
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.18043
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.11857
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.05671
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/5 probes fail; p1: diff 17.33% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/5 rows fail; p1/pixels: diff 24.23% > 0.50%",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.24401
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.24401
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.18043
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.18043
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.11857
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.11857
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.05671
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.05671
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "motion/waapi": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 9.39% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 13.58% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.13747
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.13408
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.13408
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 9.74% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 13.41% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.13661
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.13576
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.13408
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.13661
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.13661
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.13575
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.13576
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.13408
+          }
+        }
       }
     },
     "motion/raf-style": {
       "class": "temporal",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "stream/static": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "4/5 probes fail; p2: probe marker missing from the recording (recording truncated: true)"
+        "reason": "4/5 rows fail; p2/pixels: probe marker missing from the recording (recording truncated: true)",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p3/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p4/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p5/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/5 probes fail; p2: probe marker missing from the recording (recording truncated: true)"
+        "reason": "4/5 rows fail; p2/pixels: probe marker missing from the recording (recording truncated: true)",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p3/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p4/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p5/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          }
+        }
       }
     },
     "stream/svg-stream": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "4/5 probes fail; p2: probe marker missing from the recording (recording truncated: true)"
+        "reason": "4/5 rows fail; p2/pixels: probe marker missing from the recording (recording truncated: true)",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p3/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p4/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p5/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 11.10% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/5 rows fail; p2/pixels: probe marker missing from the recording (recording truncated: true)",
+        "maxLagMs": 0,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.16216
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p3/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p4/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          },
+          "p5/pixels": {
+            "kind": "marker-missing",
+            "value": null
+          }
+        }
       }
     },
     "media/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p5/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p5/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "media/video-vp9": {
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 59.56% > 2.00%"
+        "reason": "5/5 rows fail; p1/pixels: diff 88.04% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.8804
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.87296
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.89487
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.88292
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.87774
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1: diff 62.62% > 2.00%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1/pixels: diff 87.79% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.91989
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.87788
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.90998
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.87748
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.90907
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.89478
+          },
+          "p4/blur": {
+            "kind": "blur",
+            "value": 0.92009
+          },
+          "p4/pixels": {
+            "kind": "diff",
+            "value": 0.88615
+          },
+          "p5/blur": {
+            "kind": "blur",
+            "value": 0.91878
+          },
+          "p5/pixels": {
+            "kind": "diff",
+            "value": 0.87686
+          }
+        }
       }
     },
     "assets/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "assets/font-local": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 3.01% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 19.64% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 5.32% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 20.22% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          }
+        }
       }
     },
     "assets/font-remote": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 3.01% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 19.64% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 5.34% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 20.22% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          }
+        }
       }
     },
     "assets/font-api": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 3.01% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 19.64% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.19635
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 5.30% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 20.22% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.18742
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.20221
+          }
+        }
       }
     },
     "assets/img-local": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 17.95% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 92.25% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.92253
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.92253
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.92253
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 19.14% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 92.10% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.92099
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.92099
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.92099
+          }
+        }
       }
     },
     "assets/img-remote": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 17.90% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 91.65% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.91651
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.91651
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.91651
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 19.25% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 91.50% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.91497
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.91497
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.91497
+          }
+        }
       }
     },
     "assets/img-query": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 17.86% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 91.81% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.91806
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.91806
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.91806
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 19.15% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 91.65% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.91651
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.91651
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.91651
+          }
+        }
       }
     },
     "assets/img-data": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 13.85% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 71.23% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.71235
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.71235
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.71235
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 14.82% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 71.14% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.74873
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.71142
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.74873
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.71142
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.74873
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.71142
+          }
+        }
       }
     },
     "assets/img-blob": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 18.56% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 95.39% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.95386
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.95386
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.95386
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 19.50% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 95.39% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.98765
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.95386
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.98765
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.95386
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.98765
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.95386
+          }
+        }
       }
     },
     "assets/img-srcset": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 17.90% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 92.01% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.92006
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.92006
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.92006
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 19.50% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 95.45% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.98765
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.95448
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.98765
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.95448
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.98765
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.95448
+          }
+        }
       }
     },
     "assets/css-background": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 18.54% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 95.06% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.95062
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.95062
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.95062
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 19.22% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 94.91% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.94907
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.94907
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.96829
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.94907
+          }
+        }
+      }
+    },
+    "assets/css-data-url": {
+      "class": "static",
+      "dpr1": {
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
+      },
+      "dpr2": {
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.00926
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.00926
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.00926
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "structure/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "structure/iframe-same-origin": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 3.25% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 2.05% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.03255
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.0205
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.03255
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.0205
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.03255
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.0205
+          }
+        }
       }
     },
     "structure/iframe-cross-origin": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 3.19% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 3.19% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.03188
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.03188
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.03188
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 3.27% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 3.29% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.0327
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.0329
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.0327
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.0329
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.0327
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.0329
+          }
+        }
       }
     },
     "structure/shadow-open": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 1.08% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.01084
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00244
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.01084
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00244
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.01084
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00244
+          }
+        }
       }
     },
     "structure/shadow-closed": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 29.89% > 0.50%"
+        "reason": "3/3 rows fail; p1/pixels: diff 29.89% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.29886
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.29886
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.29886
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 30.56% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 29.95% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.30555
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.29952
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.30555
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.29952
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.30555
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.29952
+          }
+        }
       }
     },
     "structure/adopted-stylesheet": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 1.21% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: verdict differs between runs",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.01209
+          },
+          "p1/pixels": {
+            "kind": "unstable",
+            "value": 0.00376
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.01209
+          },
+          "p2/pixels": {
+            "kind": "unstable",
+            "value": 0.00376
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.01209
+          },
+          "p3/pixels": {
+            "kind": "unstable",
+            "value": 0.00376
+          }
+        }
       }
     },
     "structure/insert-rule": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 0.92% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.0092
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00268
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.0092
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00268
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.0092
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00268
+          }
+        }
       }
     },
     "structure/custom-element": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 1.34% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.01343
+          },
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0.00361
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.01343
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0.00361
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.01343
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0.00361
+          }
+        }
       }
     },
     "structure/details-open": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 probes fail; p1: diff 1.81% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/3 rows fail; p1/pixels: diff 1.01% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1/blur": {
+            "kind": "blur",
+            "value": 0.01813
+          },
+          "p1/pixels": {
+            "kind": "diff",
+            "value": 0.01008
+          },
+          "p2/blur": {
+            "kind": "blur",
+            "value": 0.01813
+          },
+          "p2/pixels": {
+            "kind": "diff",
+            "value": 0.01008
+          },
+          "p3/blur": {
+            "kind": "blur",
+            "value": 0.01813
+          },
+          "p3/pixels": {
+            "kind": "diff",
+            "value": 0.01008
+          }
+        }
       }
     },
     "state/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2-hover/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3-focus-select/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "state/hover": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "1/4 probes fail; p2-hover: diff 62.01% > 0.50%"
+        "reason": "1/4 rows fail; p2-hover/pixels: diff 99.01% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "diff",
+            "value": 0.9901
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "1/4 probes fail; p2-hover: diff 62.13% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "1/4 rows fail; p2-hover/pixels: diff 99.01% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/blur": {
+            "kind": "blur",
+            "value": 0.9901
+          },
+          "p2-hover/pixels": {
+            "kind": "diff",
+            "value": 0.9901
+          },
+          "p3-focus-select/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "state/focus-visible": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-initial: diff 0.86% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/4 rows fail; p1-initial/pixels: verdict differs between runs",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "blur",
+            "value": 0.00864
+          },
+          "p1-initial/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          },
+          "p2-hover/blur": {
+            "kind": "blur",
+            "value": 0.00864
+          },
+          "p2-hover/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          },
+          "p3-focus-select/blur": {
+            "kind": "blur",
+            "value": 0.00884
+          },
+          "p3-focus-select/pixels": {
+            "kind": "unstable",
+            "value": 0.00482
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "blur",
+            "value": 0.00864
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          }
+        }
       }
     },
     "state/active": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "1/4 probes fail; p4-active-element-scroll: diff 11.13% > 0.50%"
+        "reason": "1/4 rows fail; p4-active-element-scroll/pixels: diff 11.52% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "diff",
+            "value": 0.11523
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-initial: diff 0.60% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "1/4 rows fail; p4-active-element-scroll/pixels: diff 11.47% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "unstable",
+            "value": 0.00598
+          },
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0.00286
+          },
+          "p2-hover/blur": {
+            "kind": "unstable",
+            "value": 0.00598
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0.00286
+          },
+          "p3-focus-select/blur": {
+            "kind": "unstable",
+            "value": 0.00598
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0.00286
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "blur",
+            "value": 0.11854
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "diff",
+            "value": 0.11469
+          }
+        }
       }
     },
     "state/selection": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-initial: diff 2.60% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/4 rows fail; p1-initial/pixels: diff 15.68% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "blur",
+            "value": 0.18373
+          },
+          "p1-initial/pixels": {
+            "kind": "diff",
+            "value": 0.15681
+          },
+          "p2-hover/blur": {
+            "kind": "blur",
+            "value": 0.18373
+          },
+          "p2-hover/pixels": {
+            "kind": "diff",
+            "value": 0.15681
+          },
+          "p3-focus-select/blur": {
+            "kind": "blur",
+            "value": 0.1808
+          },
+          "p3-focus-select/pixels": {
+            "kind": "diff",
+            "value": 0.15342
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "blur",
+            "value": 0.1808
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "diff",
+            "value": 0.15342
+          }
+        }
       }
     },
     "state/element-scroll": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-initial: diff 1.37% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/4 rows fail; p1-initial/pixels: diff 0.81% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "blur",
+            "value": 0.01366
+          },
+          "p1-initial/pixels": {
+            "kind": "diff",
+            "value": 0.0081
+          },
+          "p2-hover/blur": {
+            "kind": "blur",
+            "value": 0.01366
+          },
+          "p2-hover/pixels": {
+            "kind": "diff",
+            "value": 0.0081
+          },
+          "p3-focus-select/blur": {
+            "kind": "blur",
+            "value": 0.01366
+          },
+          "p3-focus-select/pixels": {
+            "kind": "diff",
+            "value": 0.0081
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "blur",
+            "value": 0.01495
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "diff",
+            "value": 0.00894
+          }
+        }
       }
     },
     "state/page-scroll": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p5-page-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p5-page-scroll/blur": {
+            "kind": "ok",
+            "value": 0.00185
+          },
+          "p5-page-scroll/pixels": {
+            "kind": "ok",
+            "value": 0.00075
+          }
+        }
       }
     },
     "state/sticky": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-page-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1-initial: diff 0.79% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1-initial/pixels: verdict differs between runs",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "blur",
+            "value": 0.0072
+          },
+          "p1-initial/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          },
+          "p2-hover/blur": {
+            "kind": "blur",
+            "value": 0.0072
+          },
+          "p2-hover/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          },
+          "p3-focus-select/blur": {
+            "kind": "blur",
+            "value": 0.0072
+          },
+          "p3-focus-select/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "blur",
+            "value": 0.0072
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          },
+          "p5-page-scroll/blur": {
+            "kind": "blur",
+            "value": 0.0072
+          },
+          "p5-page-scroll/pixels": {
+            "kind": "unstable",
+            "value": 0.00461
+          }
+        }
       }
     },
     "state/fixed": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-hover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-focus-select/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-page-scroll/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 probes fail; p1-initial: diff 1.94% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/5 rows fail; p1-initial/pixels: diff 1.25% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "blur",
+            "value": 0.01939
+          },
+          "p1-initial/pixels": {
+            "kind": "diff",
+            "value": 0.0125
+          },
+          "p2-hover/blur": {
+            "kind": "blur",
+            "value": 0.01939
+          },
+          "p2-hover/pixels": {
+            "kind": "diff",
+            "value": 0.0125
+          },
+          "p3-focus-select/blur": {
+            "kind": "blur",
+            "value": 0.01939
+          },
+          "p3-focus-select/pixels": {
+            "kind": "diff",
+            "value": 0.0125
+          },
+          "p4-active-element-scroll/blur": {
+            "kind": "blur",
+            "value": 0.01939
+          },
+          "p4-active-element-scroll/pixels": {
+            "kind": "diff",
+            "value": 0.0125
+          },
+          "p5-page-scroll/blur": {
+            "kind": "blur",
+            "value": 0.01939
+          },
+          "p5-page-scroll/pixels": {
+            "kind": "diff",
+            "value": 0.0125
+          }
+        }
+      }
+    },
+    "state/cursor-position": {
+      "class": "pointer",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "1/4 rows fail; p2-hover/cursor: replay cursor at (88, 39), real pointer at (354, 158)",
+        "maxLagMs": null,
+        "rows": {
+          "p2-hover/cursor": {
+            "kind": "cursor",
+            "value": 291.4
+          },
+          "p3-focus-select/cursor": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/cursor": {
+            "kind": "ok",
+            "value": 1.1
+          },
+          "p5-page-scroll/cursor": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "1/4 rows fail; p2-hover/cursor: replay cursor at (88, 39), real pointer at (354, 158)",
+        "maxLagMs": null,
+        "rows": {
+          "p2-hover/cursor": {
+            "kind": "cursor",
+            "value": 291.4
+          },
+          "p3-focus-select/cursor": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-active-element-scroll/cursor": {
+            "kind": "ok",
+            "value": 1.1
+          },
+          "p5-page-scroll/cursor": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "toplayer/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-dialog/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-popover/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-closed/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-initial/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1-initial/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2-dialog/blur": {
+            "kind": "ok",
+            "value": 0.00135
+          },
+          "p2-dialog/pixels": {
+            "kind": "ok",
+            "value": 0.00018
+          },
+          "p3-popover/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3-popover/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4-closed/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4-closed/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "toplayer/dialog-modal": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p2-dialog/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "1/1 probes fail; p2-dialog: diff 0.71% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p2-dialog/blur": {
+            "kind": "blur",
+            "value": 0.00708
+          },
+          "p2-dialog/pixels": {
+            "kind": "ok",
+            "value": 0.0022
+          }
+        }
       }
     },
     "toplayer/popover": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "1/1 probes fail; p3-popover: diff 8.70% > 0.50%"
+        "reason": "1/1 rows fail; p3-popover/pixels: diff 8.70% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p3-popover/pixels": {
+            "kind": "diff",
+            "value": 0.08702
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "1/1 probes fail; p3-popover: diff 8.88% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "1/1 rows fail; p3-popover/pixels: diff 8.61% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p3-popover/blur": {
+            "kind": "blur",
+            "value": 0.08881
+          },
+          "p3-popover/pixels": {
+            "kind": "diff",
+            "value": 0.08609
+          }
+        }
       }
     },
     "device/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-wide/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-narrow/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-narrow/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1-wide/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2-wide/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2-wide/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3-narrow/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3-narrow/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4-narrow/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4-narrow/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "device/color-scheme-dark": {
       "class": "static",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-wide: diff 60.48% > 0.50%"
+        "reason": "4/4 rows fail; p1-wide/pixels: diff 60.48% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/pixels": {
+            "kind": "diff",
+            "value": 0.60482
+          },
+          "p2-wide/pixels": {
+            "kind": "diff",
+            "value": 0.60482
+          },
+          "p3-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.60482
+          },
+          "p4-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.60482
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-wide: diff 61.44% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/4 rows fail; p1-wide/pixels: diff 60.51% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/blur": {
+            "kind": "blur",
+            "value": 0.61441
+          },
+          "p1-wide/pixels": {
+            "kind": "diff",
+            "value": 0.60506
+          },
+          "p2-wide/blur": {
+            "kind": "blur",
+            "value": 0.61441
+          },
+          "p2-wide/pixels": {
+            "kind": "diff",
+            "value": 0.60506
+          },
+          "p3-narrow/blur": {
+            "kind": "blur",
+            "value": 0.61441
+          },
+          "p3-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.60506
+          },
+          "p4-narrow/blur": {
+            "kind": "blur",
+            "value": 0.61441
+          },
+          "p4-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.60506
+          }
+        }
       }
     },
     "device/viewport-resize": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-wide/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-narrow/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-narrow/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-wide: diff 1.01% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/blur": {
+            "kind": "blur",
+            "value": 0.01012
+          },
+          "p1-wide/pixels": {
+            "kind": "ok",
+            "value": 0.00265
+          },
+          "p2-wide/blur": {
+            "kind": "blur",
+            "value": 0.01012
+          },
+          "p2-wide/pixels": {
+            "kind": "ok",
+            "value": 0.00265
+          },
+          "p3-narrow/blur": {
+            "kind": "blur",
+            "value": 0.01084
+          },
+          "p3-narrow/pixels": {
+            "kind": "ok",
+            "value": 0.00265
+          },
+          "p4-narrow/blur": {
+            "kind": "blur",
+            "value": 0.01084
+          },
+          "p4-narrow/pixels": {
+            "kind": "ok",
+            "value": 0.00265
+          }
+        }
       }
     },
     "device/device-pixel-ratio": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "n/a",
+        "reason": "only meaningful at DPR 2",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/pixels": {
+            "kind": "n/a",
+            "value": null
+          },
+          "p2-wide/pixels": {
+            "kind": "n/a",
+            "value": null
+          },
+          "p3-narrow/pixels": {
+            "kind": "n/a",
+            "value": null
+          },
+          "p4-narrow/pixels": {
+            "kind": "n/a",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-wide: diff 61.75% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/4 rows fail; p1-wide/pixels: diff 60.82% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/blur": {
+            "kind": "blur",
+            "value": 0.61749
+          },
+          "p1-wide/pixels": {
+            "kind": "diff",
+            "value": 0.60819
+          },
+          "p2-wide/blur": {
+            "kind": "blur",
+            "value": 0.61749
+          },
+          "p2-wide/pixels": {
+            "kind": "diff",
+            "value": 0.60819
+          },
+          "p3-narrow/blur": {
+            "kind": "blur",
+            "value": 0.62796
+          },
+          "p3-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.6145
+          },
+          "p4-narrow/blur": {
+            "kind": "blur",
+            "value": 0.62796
+          },
+          "p4-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.6145
+          }
+        }
       }
     },
     "device/hairline": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "n/a",
+        "reason": "only meaningful at DPR 2",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/pixels": {
+            "kind": "n/a",
+            "value": null
+          },
+          "p2-wide/pixels": {
+            "kind": "n/a",
+            "value": null
+          },
+          "p3-narrow/pixels": {
+            "kind": "n/a",
+            "value": null
+          },
+          "p4-narrow/pixels": {
+            "kind": "n/a",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "4/4 probes fail; p1-wide: diff 13.94% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "4/4 rows fail; p1-wide/pixels: diff 27.73% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-wide/blur": {
+            "kind": "blur",
+            "value": 0.15583
+          },
+          "p1-wide/pixels": {
+            "kind": "diff",
+            "value": 0.2773
+          },
+          "p2-wide/blur": {
+            "kind": "blur",
+            "value": 0.15583
+          },
+          "p2-wide/pixels": {
+            "kind": "diff",
+            "value": 0.2773
+          },
+          "p3-narrow/blur": {
+            "kind": "blur",
+            "value": 0.15583
+          },
+          "p3-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.2773
+          },
+          "p4-narrow/blur": {
+            "kind": "blur",
+            "value": 0.15583
+          },
+          "p4-narrow/pixels": {
+            "kind": "diff",
+            "value": 0.2773
+          }
+        }
       }
     },
     "data/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2-text/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3-choices/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4-free-text/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p5-blurred/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "data/input-text": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/6 probes fail; p2-text: diff 1.07% > 0.50%"
+        "reason": "5/6 rows fail; p2-text/pixels: diff 14.34% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.1434
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.1434
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.1434
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.1434
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/6 probes fail; p2-text: diff 1.39% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/6 rows fail; p2-text/pixels: diff 14.48% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "ok",
+            "value": 0.0008
+          },
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0.0032
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.1235
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.1448
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.1235
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.1448
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.1235
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.1448
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.1235
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.1448
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/input-password": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "1/6 probes fail; stream: event stream lacks \"hunter2-secret\""
+        "reason": "1/6 rows fail; stream/stream: rrweb data under the cell lacks input \"hunter2-secret\"",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/6 probes fail; p2-text: diff 0.65% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/6 rows fail; p2-text/pixels: diff 4.40% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "ok",
+            "value": 0.0008
+          },
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0.0032
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.04085
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.044
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.0375
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.0448
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.0375
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.0448
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.0375
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.0448
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/input-checkbox": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "1/6 probes fail; p3-choices: diff 4.92% > 0.50%"
+        "reason": "1/6 rows fail; p3-choices/pixels: diff 83.35% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.83354
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "stream/stream": {
+            "kind": "ok",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "1/6 probes fail; p3-choices: diff 5.84% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/6 rows fail; p1-empty/pixels: diff 0.98% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.01189
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.00976
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.01189
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.00976
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.85488
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.83659
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.05305
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0.00244
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.05305
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0.00244
+          },
+          "stream/stream": {
+            "kind": "ok",
+            "value": null
+          }
+        }
       }
     },
     "data/select": {
       "class": "data",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "known-gap",
+        "reason": "4/6 rows fail; p3-choices/pixels: diff 7.41% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.07409
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.07409
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.07409
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/6 probes fail; p1-empty: diff 0.56% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 6.09% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.06545
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.06091
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.06545
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.06091
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.06693
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.07705
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.06693
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.07705
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.06693
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.07705
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/textarea": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/6 probes fail; p4-free-text: diff 0.70% > 0.50%"
+        "reason": "3/6 rows fail; p4-free-text/pixels: diff 3.59% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.0359
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.0359
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/6 probes fail; p4-free-text: diff 0.90% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/6 rows fail; p4-free-text/pixels: diff 3.91% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "ok",
+            "value": 0.0009
+          },
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0.00361
+          },
+          "p2-text/blur": {
+            "kind": "ok",
+            "value": 0.0009
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0.00361
+          },
+          "p3-choices/blur": {
+            "kind": "ok",
+            "value": 0.0009
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0.00361
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.03141
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.0391
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.03141
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.0391
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/contenteditable": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "1/6 probes fail; p4-free-text: diff 0.79% > 0.50%"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "stream/stream": {
+            "kind": "ok",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/6 probes fail; p1-empty: diff 0.55% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "2/6 rows fail; p4-free-text/pixels: diff 7.04% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.01622
+          },
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.01622
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.01622
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.08537
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.07045
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.08537
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.07045
+          },
+          "stream/stream": {
+            "kind": "ok",
+            "value": null
+          }
+        }
       }
     },
     "data/rr-block": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "6/6 probes fail; p1-empty: diff 8.71% > 0.50%"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 84.80% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.84798
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.84798
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.84798
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.84798
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.84798
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "6/6 probes fail; p1-empty: diff 9.23% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 86.13% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.83719
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.86127
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.83719
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.86127
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.83719
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.86127
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.83719
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.86127
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.83719
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.86127
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/rr-mask": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "6/6 probes fail; p1-empty: diff 1.62% > 0.50%"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 25.47% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.25473
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.25473
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.25473
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.25473
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.25473
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "6/6 probes fail; p1-empty: diff 1.88% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 24.63% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.21857
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.2463
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.21857
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.2463
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.21857
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.2463
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.21857
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.2463
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.21857
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.2463
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/rr-ignore": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "3/6 probes fail; p4-free-text: diff 0.80% > 0.50%"
+        "reason": "3/6 rows fail; p4-free-text/pixels: diff 12.18% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.1218
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.1218
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/6 probes fail; p4-free-text: diff 0.89% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "3/6 rows fail; p4-free-text/pixels: diff 12.78% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "ok",
+            "value": 0.0008
+          },
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0.0032
+          },
+          "p2-text/blur": {
+            "kind": "ok",
+            "value": 0.0008
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0.0032
+          },
+          "p3-choices/blur": {
+            "kind": "ok",
+            "value": 0.0008
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0.0032
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.1007
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.1278
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.09735
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.1286
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/data-replay-private": {
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "6/6 probes fail; p1-empty: diff 1.82% > 0.50%"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 27.34% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.27338
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.27338
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.27338
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.27338
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.27338
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "6/6 probes fail; p1-empty: diff 2.36% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 26.57% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.23767
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.26571
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.23767
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.26571
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.23767
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.26571
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.23767
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.26571
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.23767
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.26571
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
+      }
+    },
+    "data/data-replay-block": {
+      "class": "data",
+      "dpr1": {
+        "verdict": "known-gap",
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 21.15% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.21155
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.21155
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.21155
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.21155
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.21155
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
+      },
+      "dpr2": {
+        "verdict": "known-gap",
+        "reason": "6/6 rows fail; p1-empty/pixels: diff 21.82% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.18006
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.21819
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.18006
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.21819
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.18006
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.21819
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.18006
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.21819
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.18006
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.21819
+          },
+          "stream/stream": {
+            "kind": "stream",
+            "value": null
+          }
+        }
       }
     },
     "data/ph-no-capture": {
       "class": "data",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-choices/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "stream/stream": {
+            "kind": "ok",
+            "value": null
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/6 probes fail; p1-empty: diff 1.38% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "5/6 rows fail; p1-empty/pixels: diff 18.27% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-empty/blur": {
+            "kind": "blur",
+            "value": 0.19481
+          },
+          "p1-empty/pixels": {
+            "kind": "diff",
+            "value": 0.18268
+          },
+          "p2-text/blur": {
+            "kind": "blur",
+            "value": 0.19481
+          },
+          "p2-text/pixels": {
+            "kind": "diff",
+            "value": 0.18268
+          },
+          "p3-choices/blur": {
+            "kind": "blur",
+            "value": 0.19481
+          },
+          "p3-choices/pixels": {
+            "kind": "diff",
+            "value": 0.18268
+          },
+          "p4-free-text/blur": {
+            "kind": "blur",
+            "value": 0.19481
+          },
+          "p4-free-text/pixels": {
+            "kind": "diff",
+            "value": 0.18268
+          },
+          "p5-blurred/blur": {
+            "kind": "blur",
+            "value": 0.19481
+          },
+          "p5-blurred/pixels": {
+            "kind": "diff",
+            "value": 0.18268
+          },
+          "stream/stream": {
+            "kind": "ok",
+            "value": null
+          }
+        }
+      }
+    },
+    "data/cursor-position": {
+      "class": "pointer",
+      "dpr1": {
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p3-choices/cursor": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/cursor": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/cursor": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
+      },
+      "dpr2": {
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p3-choices/cursor": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-free-text/cursor": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p5-blurred/cursor": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       }
     },
     "navigation/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-first/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-first/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p3-second/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-second/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-first/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p1-first/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p2-first/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p2-first/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p3-second/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p3-second/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          },
+          "p4-second/blur": {
+            "kind": "ok",
+            "value": 0.00169
+          },
+          "p4-second/pixels": {
+            "kind": "ok",
+            "value": 0.00033
+          }
+        }
       }
     },
     "navigation/nav-first": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p1-first/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p2-first/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "2/2 probes fail; p1-first: diff 3.08% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "2/2 rows fail; p1-first/pixels: diff 26.07% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p1-first/blur": {
+            "kind": "blur",
+            "value": 0.25369
+          },
+          "p1-first/pixels": {
+            "kind": "diff",
+            "value": 0.2607
+          },
+          "p2-first/blur": {
+            "kind": "blur",
+            "value": 0.25369
+          },
+          "p2-first/pixels": {
+            "kind": "diff",
+            "value": 0.2607
+          }
+        }
       }
     },
     "navigation/nav-second": {
       "class": "static",
       "dpr1": {
-        "verdict": "pass"
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": null,
+        "rows": {
+          "p3-second/pixels": {
+            "kind": "ok",
+            "value": 0
+          },
+          "p4-second/pixels": {
+            "kind": "ok",
+            "value": 0
+          }
+        }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "2/2 probes fail; p3-second: diff 1.71% > 0.50%; replay rendered at DPR 1 and scaled x2"
+        "reason": "2/2 rows fail; p3-second/pixels: diff 10.51% > 0.50%",
+        "maxLagMs": null,
+        "rows": {
+          "p3-second/blur": {
+            "kind": "blur",
+            "value": 0.10414
+          },
+          "p3-second/pixels": {
+            "kind": "diff",
+            "value": 0.10514
+          },
+          "p4-second/blur": {
+            "kind": "blur",
+            "value": 0.10414
+          },
+          "p4-second/pixels": {
+            "kind": "diff",
+            "value": 0.10514
+          }
+        }
       }
     }
   }

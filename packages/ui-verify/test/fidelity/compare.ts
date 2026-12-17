@@ -1,5 +1,6 @@
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
+import { renderFps } from "../../src/render-video.ts";
 import type { CellRect } from "./capture.ts";
 
 export interface Image {
@@ -16,14 +17,8 @@ export function decodePng(bytes: Buffer): Image {
   return { width: png.width, height: png.height, data: png.data };
 }
 
-export function encodePng(image: Image): Buffer {
-  const png = new PNG({ width: image.width, height: image.height });
-  image.data.copy(png.data);
-  return PNG.sync.write(png);
-}
-
 /** Copies a CSS-pixel rect out of an image taken at `scale` device pixels per CSS pixel. */
-export function crop(image: Image, rect: CellRect, scale: number): Image | null {
+export function crop(image: Image, rect: Pick<CellRect, "x" | "y" | "width" | "height">, scale: number): Image | null {
   const x = Math.round(rect.x * scale);
   const y = Math.round(rect.y * scale);
   const width = Math.round(rect.width * scale);
@@ -39,7 +34,7 @@ export function crop(image: Image, rect: CellRect, scale: number): Image | null 
   return { width, height, data };
 }
 
-/** Nearest-neighbour upscale, used when the renderer ran at a lower DPR than the page. */
+/** Nearest-neighbour upscale. Used only for the DPR-2 sharpness (blur) metric. */
 export function upscale(image: Image, factor: number): Image {
   if (factor === 1) return image;
   const width = Math.round(image.width * factor);
@@ -55,19 +50,69 @@ export function upscale(image: Image, factor: number): Image {
   return { width, height, data };
 }
 
-/** Share of pixels that differ (pixelmatch threshold 0.1, anti-aliasing ignored). */
-export function diffRatio(real: Image, replay: Image): number {
+/**
+ * Box-filter downsample by an integer factor. The DPR-2 verdict compares the real page
+ * brought down to the replay's DPR, so it measures content rather than sharpness.
+ */
+export function downsample(image: Image, factor: number): Image {
+  if (factor === 1) return image;
+  const width = Math.floor(image.width / factor);
+  const height = Math.floor(image.height / factor);
+  const data = Buffer.alloc(width * height * 4);
+  const area = factor * factor;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let channel = 0; channel < 4; channel++) {
+        let sum = 0;
+        for (let dy = 0; dy < factor; dy++) {
+          for (let dx = 0; dx < factor; dx++) {
+            sum += image.data[((y * factor + dy) * image.width + x * factor + dx) * 4 + channel] ?? 0;
+          }
+        }
+        data[(y * width + x) * 4 + channel] = Math.round(sum / area);
+      }
+    }
+  }
+  return { width, height, data };
+}
+
+/**
+ * pixelmatch settings. Text and data cells use a lower colour threshold and count
+ * anti-aliased pixels, because a wrong character differs mostly in anti-aliased edges.
+ */
+export const matchSettings = {
+  loose: { threshold: 0.1, includeAA: false },
+  strict: { threshold: 0.05, includeAA: true },
+} as const;
+export type MatchMode = keyof typeof matchSettings;
+
+/** Share of pixels that differ. */
+export function diffRatio(real: Image, replay: Image, mode: MatchMode): number {
   if (real.width !== replay.width || real.height !== replay.height) return 1;
-  const diff = pixelmatch(real.data, replay.data, null, real.width, real.height, {
-    threshold: 0.1,
-    includeAA: false,
-  });
+  const diff = pixelmatch(real.data, replay.data, null, real.width, real.height, matchSettings[mode]);
   return diff / (real.width * real.height);
 }
 
-/** Highest diff ratio a cell may show and still pass, by class. */
-export const passRatio = { static: 0.005, data: 0.005, temporal: 0.02 } as const;
-/** Temporal cells may match a replay frame up to this many milliseconds before the probe. */
-export const lagWindowMs = 250;
+/** Highest diff ratio a cell may show and still pass, by class, measured over its content element. */
+export const passRatio = { static: 0.005, data: 0.005, temporal: 0.005 } as const;
+/** The replay cursor may sit at most this many CSS pixels from the real pointer. */
+export const pointerTolerancePx = 3;
+/**
+ * Temporal cells may match a replay frame up to one frame of the MP4 path before the probe
+ * (`renderFps` frames per second, src/render-video.ts), because a video frame shows that late.
+ */
+export const lagWindowMs = Math.round(1000 / renderFps);
 /** At most this many candidate offsets are rendered per temporal probe. */
 export const maxCandidates = 6;
+
+/**
+ * Ratchet tolerance: a known-gap measurement may rise by the larger of an absolute step
+ * (half a percentage point of diff, or 2 px of cursor distance) and 25% of its baseline.
+ * When a baseline is written, a row whose value lies within 25% of its limit (`nearLimit`)
+ * is stored as unstable: a third run can land on either side.
+ */
+export const ratchet = { diffStep: 0.005, pointerStepPx: 2, relative: 0.25, nearLimit: 0.25 } as const;
+export function ratchetBound(baseline: number, metric: "pixels" | "blur" | "cursor"): number {
+  const step = metric === "cursor" ? ratchet.pointerStepPx : ratchet.diffStep;
+  return baseline + Math.max(step, baseline * ratchet.relative);
+}

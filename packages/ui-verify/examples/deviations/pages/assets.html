@@ -12,22 +12,24 @@
   #fontRemote { font-family: "FixtureRemote", serif; }
   #fontApi { font-family: "FixtureApi", serif; }
   .bg { width: 80px; height: 80px; background-image: url("/assets/tile.svg"); }
+  .bg-data { width: 80px; height: 80px; background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMTEiIGZpbGw9IiNmZmYiLz48L3N2Zz4="); }
 </style>
 </head>
 <body>
 <h1>Assets</h1>
 <div class="grid">
   <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
-  <section class="cell" data-fid-cell="font-local"><span class="label">font-local</span><div id="fontLocal" class="sample">Wide glyph 0123</div></section>
-  <section class="cell" data-fid-cell="font-remote"><span class="label">font-remote</span><div id="fontRemote" class="sample">Wide glyph 0123</div></section>
-  <section class="cell" data-fid-cell="font-api"><span class="label">font-api</span><div id="fontApi" class="sample">Wide glyph 0123</div></section>
-  <section class="cell" data-fid-cell="img-local"><span class="label">img-local</span><img src="/assets/tile.svg" width="80" height="80" alt="local tile"></section>
-  <section class="cell" data-fid-cell="img-remote"><span class="label">img-remote</span><img src="__REMOTE__/assets/tile.svg" width="80" height="80" alt="remote tile"></section>
-  <section class="cell" data-fid-cell="img-query"><span class="label">img-query</span><img src="/assets/tile.svg?variant=2&amp;sig=fixture" width="80" height="80" alt="query tile"></section>
-  <section class="cell" data-fid-cell="img-data"><span class="label">img-data</span><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMTEiIGZpbGw9IiNmZmYiLz48L3N2Zz4=" width="80" height="80" alt="data tile"></section>
-  <section class="cell" data-fid-cell="img-blob"><span class="label">img-blob</span><img id="blobImg" width="80" height="80" alt="blob tile"></section>
-  <section class="cell" data-fid-cell="img-srcset"><span class="label">img-srcset</span><img src="/assets/tile.svg" srcset="/assets/tile.svg 1x, /assets/tile-2x.svg 2x" width="80" height="80" alt="srcset tile"></section>
-  <section class="cell" data-fid-cell="css-background"><span class="label">css-background</span><div class="bg"></div></section>
+  <section class="cell" data-fid-cell="font-local" data-fid-ready="font:FixtureLocal"><span class="label">font-local</span><div id="fontLocal" class="sample" data-fid-target>Wide glyph 0123</div></section>
+  <section class="cell" data-fid-cell="font-remote" data-fid-ready="font:FixtureRemote"><span class="label">font-remote</span><div id="fontRemote" class="sample" data-fid-target>Wide glyph 0123</div></section>
+  <section class="cell" data-fid-cell="font-api" data-fid-ready="font:FixtureApi"><span class="label">font-api</span><div id="fontApi" class="sample" data-fid-target>Wide glyph 0123</div></section>
+  <section class="cell" data-fid-cell="img-local" data-fid-ready="img"><span class="label">img-local</span><img data-fid-target src="/assets/tile.svg" width="80" height="80" alt="local tile"></section>
+  <section class="cell" data-fid-cell="img-remote" data-fid-ready="img"><span class="label">img-remote</span><img data-fid-target src="__REMOTE__/assets/tile.svg" width="80" height="80" alt="remote tile"></section>
+  <section class="cell" data-fid-cell="img-query" data-fid-ready="img"><span class="label">img-query</span><img data-fid-target src="/assets/tile.svg?variant=2&amp;sig=fixture" width="80" height="80" alt="query tile"></section>
+  <section class="cell" data-fid-cell="img-data" data-fid-ready="img"><span class="label">img-data</span><img data-fid-target src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjMWE3ZjM3Ii8+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMTEiIGZpbGw9IiNmZmYiLz48L3N2Zz4=" width="80" height="80" alt="data tile"></section>
+  <section class="cell" data-fid-cell="img-blob" data-fid-ready="img"><span class="label">img-blob</span><img data-fid-target id="blobImg" width="80" height="80" alt="blob tile"></section>
+  <section class="cell" data-fid-cell="img-srcset" data-fid-ready="img"><span class="label">img-srcset</span><img data-fid-target src="/assets/tile.svg" srcset="/assets/tile.svg 1x, /assets/tile-2x.svg 2x" width="80" height="80" alt="srcset tile"></section>
+  <section class="cell" data-fid-cell="css-background"><span class="label">css-background</span><div class="bg" data-fid-target></div></section>
+  <section class="cell" data-fid-cell="css-data-url"><span class="label">css-data-url</span><div class="bg-data" data-fid-target></div></section>
 </div>
 <script>
   fetch("/assets/tile-2x.svg")

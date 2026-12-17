@@ -3,16 +3,33 @@ import type { Page } from "@playwright/test";
 /**
  * How a cell is judged.
  * - static: the replay frame at the probe offset must match the real screenshot.
- * - temporal: the best match inside a bounded lag window before the probe counts.
- * - data: like static, and every listed value must also appear in the recorded event stream.
+ * - temporal: the best match inside a one-frame lag window before the probe counts.
+ * - data: like static with strict text matching, and the recorded rrweb data under the
+ *   cell must carry every `stream` value.
+ * - pointer: no DOM element; the replay cursor must sit where the real pointer was.
+ *
+ * Pixels are compared over the cell's `[data-fid-target]` element when it has one, so a
+ * label, border or background cannot dilute a difference in the content.
  */
-export type CellClass = "static" | "temporal" | "data";
+export type CellClass = "static" | "temporal" | "data" | "pointer";
+
+/** A fact the rrweb events under the cell's nodes must contain. Custom markers never count. */
+export type StreamCheck =
+  /** Text in the full snapshot, a text mutation, an added text node or an Input event. */
+  | { kind: "text"; value: string }
+  /** An rrweb Input event on a node inside the cell carries exactly this value. */
+  | { kind: "input"; value: string }
+  /** An rrweb Input event on a node inside the cell checks it. */
+  | { kind: "checked" };
 
 export interface CellSpec {
   name: string;
   class: CellClass;
-  /** Text the event stream must contain (data cells). */
-  values?: string[];
+  stream?: StreamCheck[];
+  /** DPRs at which the cell can differ at all; at other DPRs it reports n/a. */
+  dprs?: readonly number[];
+  /** A static cell whose content is text, compared with the strict text settings. */
+  text?: boolean;
 }
 
 export interface ProbeStep {
@@ -35,6 +52,14 @@ const timed = (count: number, settleMs: number): ProbeStep[] =>
   Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, settleMs }));
 
 const staticCell: CellSpec = { name: "static", class: "static" };
+/** Compares the replay cursor with the real pointer on every probe after the mouse moved. */
+const pointerCell: CellSpec = { name: "cursor-position", class: "pointer" };
+
+/**
+ * Settle after a mouse action. Production samples mousemove every 100 ms and rrweb flushes
+ * the batched positions 500 ms later, so a shorter settle probes before the move is recorded.
+ */
+export const mouseSettleMs = 700;
 
 async function center(page: Page, selector: string): Promise<{ x: number; y: number }> {
   const box = await page.locator(selector).boundingBox();
@@ -100,9 +125,9 @@ export const corpus: PageSpec[] = [
     path: "/pages/assets.html",
     cells: [
       staticCell,
-      { name: "font-local", class: "static" },
-      { name: "font-remote", class: "static" },
-      { name: "font-api", class: "static" },
+      { name: "font-local", class: "static", text: true },
+      { name: "font-remote", class: "static", text: true },
+      { name: "font-api", class: "static", text: true },
       { name: "img-local", class: "static" },
       { name: "img-remote", class: "static" },
       { name: "img-query", class: "static" },
@@ -110,6 +135,7 @@ export const corpus: PageSpec[] = [
       { name: "img-blob", class: "static" },
       { name: "img-srcset", class: "static" },
       { name: "css-background", class: "static" },
+      { name: "css-data-url", class: "static" },
     ],
     probes: timed(3, 600),
   },
@@ -137,17 +163,18 @@ export const corpus: PageSpec[] = [
       { name: "hover", class: "static" },
       { name: "focus-visible", class: "static" },
       { name: "active", class: "static" },
-      { name: "selection", class: "static" },
+      { name: "selection", class: "static", text: true },
       { name: "element-scroll", class: "static" },
       { name: "page-scroll", class: "static" },
       { name: "sticky", class: "static" },
       { name: "fixed", class: "static" },
+      pointerCell,
     ],
     probes: [
       { id: "p1-initial", settleMs: 400 },
       {
         id: "p2-hover",
-        settleMs: 400,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           const { x, y } = await center(page, "#hoverCard");
           await page.mouse.move(x, y, { steps: 4 });
@@ -155,7 +182,7 @@ export const corpus: PageSpec[] = [
       },
       {
         id: "p3-focus-select",
-        settleMs: 400,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           await page.mouse.move(5, 300);
           await page.keyboard.press("Tab");
@@ -173,7 +200,7 @@ export const corpus: PageSpec[] = [
       },
       {
         id: "p4-active-element-scroll",
-        settleMs: 400,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           const scroller = await center(page, "#scroller");
           await page.mouse.move(scroller.x, scroller.y);
@@ -185,7 +212,7 @@ export const corpus: PageSpec[] = [
       },
       {
         id: "p5-page-scroll",
-        settleMs: 500,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           await page.mouse.up();
           await page.mouse.move(5, 300);
@@ -243,8 +270,8 @@ export const corpus: PageSpec[] = [
       staticCell,
       { name: "color-scheme-dark", class: "static" },
       { name: "viewport-resize", class: "static" },
-      { name: "device-pixel-ratio", class: "static" },
-      { name: "hairline", class: "static" },
+      { name: "device-pixel-ratio", class: "static", dprs: [2] },
+      { name: "hairline", class: "static", text: true, dprs: [2] },
     ],
     probes: [
       { id: "p1-wide", settleMs: 300 },
@@ -262,17 +289,20 @@ export const corpus: PageSpec[] = [
     path: "/pages/data.html",
     cells: [
       staticCell,
-      { name: "input-text", class: "data", values: ["Ada Lovelace"] },
-      { name: "input-password", class: "data", values: ["hunter2-secret"] },
-      { name: "input-checkbox", class: "data", values: ['"isChecked":true'] },
-      { name: "select", class: "data", values: ["Mango"] },
-      { name: "textarea", class: "data", values: ["Line one"] },
-      { name: "contenteditable", class: "data", values: ["Edited by hand"] },
-      { name: "rr-block", class: "data", values: ["Block content 41"] },
-      { name: "rr-mask", class: "data", values: ["Mask content 42"] },
-      { name: "rr-ignore", class: "data", values: ["Ignore value 43"] },
-      { name: "data-replay-private", class: "data", values: ["Private content 44"] },
-      { name: "ph-no-capture", class: "data", values: ["Nocapture content 45"] },
+      { name: "input-text", class: "data", stream: [{ kind: "input", value: "Ada Lovelace" }] },
+      { name: "input-password", class: "data", stream: [{ kind: "input", value: "hunter2-secret" }] },
+      { name: "input-checkbox", class: "data", stream: [{ kind: "checked" }] },
+      { name: "select", class: "data", stream: [{ kind: "input", value: "Mango" }] },
+      { name: "textarea", class: "data", stream: [{ kind: "input", value: "Line one" }] },
+      { name: "contenteditable", class: "data", stream: [{ kind: "text", value: "Edited by hand" }] },
+      { name: "rr-block", class: "data", stream: [{ kind: "text", value: "Block content 41" }] },
+      { name: "rr-mask", class: "data", stream: [{ kind: "text", value: "Mask content 42" }] },
+      { name: "rr-ignore", class: "data", stream: [{ kind: "input", value: "Ignore value 43" }] },
+      { name: "data-replay-private", class: "data", stream: [{ kind: "text", value: "Private content 44" }] },
+      { name: "data-replay-block", class: "data", stream: [{ kind: "text", value: "Replay block 46" }] },
+      // An app-convention marker that production does not treat as private. It must show.
+      { name: "ph-no-capture", class: "data", stream: [{ kind: "text", value: "Nocapture content 45" }] },
+      pointerCell,
     ],
     probes: [
       { id: "p1-empty", settleMs: 300 },
@@ -286,7 +316,7 @@ export const corpus: PageSpec[] = [
       },
       {
         id: "p3-choices",
-        settleMs: 400,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           await page.locator("#checkbox").check();
           await page.locator("#select").selectOption("Mango");
@@ -294,7 +324,7 @@ export const corpus: PageSpec[] = [
       },
       {
         id: "p4-free-text",
-        settleMs: 400,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           await page.locator("#textarea").pressSequentially("Line one");
           await page.locator("#editable").click();
@@ -304,7 +334,7 @@ export const corpus: PageSpec[] = [
       },
       {
         id: "p5-blurred",
-        settleMs: 400,
+        settleMs: mouseSettleMs,
         act: async (page) => {
           await page.mouse.click(5, 5);
         },
@@ -316,8 +346,8 @@ export const corpus: PageSpec[] = [
     path: "/pages/nav-first.html",
     cells: [
       staticCell,
-      { name: "nav-first", class: "static" },
-      { name: "nav-second", class: "static" },
+      { name: "nav-first", class: "static", text: true },
+      { name: "nav-second", class: "static", text: true },
     ],
     probes: [
       { id: "p1-first", settleMs: 300 },

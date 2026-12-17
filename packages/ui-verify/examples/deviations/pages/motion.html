@@ -18,11 +18,11 @@
 <h1>Motion</h1>
 <div class="grid">
   <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
-  <section class="cell" data-fid-cell="css-finite"><span class="label">css-finite</span><div id="finite" class="box"></div></section>
-  <section class="cell" data-fid-cell="css-infinite"><span class="label">css-infinite</span><div id="infinite"></div></section>
-  <section class="cell" data-fid-cell="css-transition"><span class="label">css-transition</span><div id="transition"></div></section>
-  <section class="cell" data-fid-cell="waapi"><span class="label">waapi</span><div id="waapi" class="box"></div></section>
-  <section class="cell" data-fid-cell="raf-style"><span class="label">raf-style</span><div id="rafStyle" class="box"></div></section>
+  <section class="cell" data-fid-cell="css-finite"><span class="label">css-finite</span><div class="track" data-fid-target><div id="finite" class="box"></div></div></section>
+  <section class="cell" data-fid-cell="css-infinite"><span class="label">css-infinite</span><div class="track" data-fid-target><div id="infinite"></div></div></section>
+  <section class="cell" data-fid-cell="css-transition"><span class="label">css-transition</span><div class="track" data-fid-target><div id="transition"></div></div></section>
+  <section class="cell" data-fid-cell="waapi"><span class="label">waapi</span><div class="track" data-fid-target><div id="waapi" class="box"></div></div></section>
+  <section class="cell" data-fid-cell="raf-style"><span class="label">raf-style</span><div class="track" data-fid-target><div id="rafStyle" class="box"></div></div></section>
 </div>
 <script>
   setTimeout(() => document.getElementById("transition").classList.add("wide"), 300);

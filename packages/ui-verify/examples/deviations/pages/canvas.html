@@ -9,13 +9,14 @@
 <h1>Canvas</h1>
 <div class="grid">
   <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
-  <section class="cell" data-fid-cell="raf-2d"><span class="label">raf-2d</span><canvas id="raf2d" width="200" height="110"></canvas></section>
-  <section class="cell" data-fid-cell="webgl-preserve"><span class="label">webgl-preserve</span><canvas id="glPreserve" width="200" height="110"></canvas></section>
-  <section class="cell" data-fid-cell="webgl-default"><span class="label">webgl-default</span><canvas id="glDefault" width="200" height="110"></canvas></section>
-  <section class="cell" data-fid-cell="canvas-shadow"><span class="label">canvas-shadow</span><div id="shadowHost"></div></section>
-  <section class="cell" data-fid-cell="canvas-iframe"><span class="label">canvas-iframe</span><iframe src="/pages/frame-canvas.html" width="200" height="110" style="border:0"></iframe></section>
+  <section class="cell" data-fid-cell="raf-2d" data-fid-ready="canvas"><span class="label">raf-2d</span><canvas id="raf2d" data-fid-target width="200" height="110"></canvas></section>
+  <section class="cell" data-fid-cell="webgl-preserve"><span class="label">webgl-preserve</span><canvas id="glPreserve" data-fid-target width="200" height="110"></canvas></section>
+  <section class="cell" data-fid-cell="webgl-default"><span class="label">webgl-default</span><canvas id="glDefault" data-fid-target width="200" height="110"></canvas></section>
+  <section class="cell" data-fid-cell="canvas-shadow" data-fid-ready="canvas"><span class="label">canvas-shadow</span><div id="shadowHost" data-fid-target></div></section>
+  <section class="cell" data-fid-cell="canvas-iframe" data-fid-ready="signal"><span class="label">canvas-iframe</span><iframe data-fid-target src="/pages/frame-canvas.html" width="200" height="110" style="border:0"></iframe></section>
 </div>
 <script>
+  window.fidelityReady ??= new Set();
   function drawStatic(canvas, hue) {
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = `hsl(${hue} 70% 45%)`;

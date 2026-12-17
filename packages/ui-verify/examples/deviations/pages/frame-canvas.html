@@ -12,6 +12,8 @@
   ctx.beginPath();
   ctx.arc(140, 55, 30, 0, Math.PI * 2);
   ctx.fill();
+  // Page-scope readiness signal for the gate in the parent page; nothing is written to the DOM.
+  (parent.fidelityReady ??= new Set()).add("canvas-iframe");
 </script>
 </body>
 </html>
