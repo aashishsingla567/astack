@@ -88,9 +88,12 @@ jobs:
         env:
           FIDELITY_UPDATE: "1"
           FIDELITY_ALLOW_REGRESS: "1"
+        # The update run clears .ui-verify/fidelity/ when it starts, so the log
+        # is written outside it and copied in afterwards.
         run: |
+          bun run test:fidelity 2>&1 | tee "$RUNNER_TEMP/candidate-update.log"
           mkdir -p .ui-verify/fidelity
-          bun run test:fidelity 2>&1 | tee .ui-verify/fidelity/candidate-update.log
+          cp "$RUNNER_TEMP/candidate-update.log" .ui-verify/fidelity/candidate-update.log
           cp examples/deviations/thresholds.json .ui-verify/fidelity/candidate-thresholds.json
 
       - name: Upload fidelity report
