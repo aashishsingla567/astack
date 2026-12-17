@@ -1,5 +1,6 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -7,8 +8,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { openBundleWriter, readBundleAsRecording, readBundleMeta } from "../../src/bundle.ts";
-import { command, readJSON, writeJSON } from "../../src/proc.ts";
 import { attachCapture } from "../../src/capture/attach.ts";
+import { command, freePort, readJSON, writeJSON } from "../../src/proc.ts";
 import { EventType } from "../../src/rrweb-events.ts";
 import { isRecord, parse } from "../../src/schema.ts";
 import { verdictRecordSchema, type RrwebEvent } from "../../src/types.ts";
@@ -24,6 +25,28 @@ afterEach(async () => {
     if (cleanup) await cleanup();
   }
 });
+
+async function setupFixtureRoot(prefix: string): Promise<string> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.cp(fixtureDir, root, { recursive: true });
+  await fs.rm(path.join(root, ".ui-verify"), { recursive: true, force: true });
+  await writeJSON(path.join(root, "package.json"), { type: "module" });
+
+  // Link dependencies and `@aashishsingla567/ui-verify` so `./playwright` resolves via package exports.
+  const nm = path.join(root, "node_modules");
+  await fs.mkdir(path.join(nm, "@aashishsingla567"), { recursive: true });
+  for (const entry of await fs.readdir(path.join(packageDir, "node_modules"))) {
+    if (entry === "@aashishsingla567") continue;
+    await fs.symlink(
+      path.join(packageDir, "node_modules", entry),
+      path.join(nm, entry),
+      "dir",
+    );
+  }
+  await fs.symlink(packageDir, path.join(nm, "@aashishsingla567", "ui-verify"), "dir");
+  return root;
+}
 
 function inputTexts(events: RrwebEvent[]): string[] {
   const values: string[] = [];
@@ -138,7 +161,6 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
     timedBatch.count > 1,
     `expected batched delivery (count > 1), got count=${timedBatch.count}`,
   );
-  // Measure from the batch's first event (when the 100ms flush timer started), not typing start.
   if (typeof timedBatch.firstTs !== "number" || typeof timedBatch.lastTs !== "number") {
     throw new Error("expected firstTs and lastTs on timed batch");
   }
@@ -197,25 +219,8 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   assert.match(secondDoc.url ?? "", /\/second$/);
 }, 60_000);
 
-test("examples/fixture check prints PASS lines and RESULT, writes bundles and verdicts.jsonl, and encodes video", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fixture-check-"));
-  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.cp(fixtureDir, root, { recursive: true });
-  await writeJSON(path.join(root, "package.json"), { type: "module" });
-  await fs.symlink(
-    path.join(packageDir, "node_modules"),
-    path.join(root, "node_modules"),
-    "dir",
-  );
-  const specPath = path.join(root, "tests/form.spec.ts");
-  const originalSpec = await fs.readFile(specPath, "utf8");
-  await fs.writeFile(
-    specPath,
-    originalSpec.replace(
-      "@aashishsingla567/ui-verify/playwright",
-      path.join(packageDir, "src/capture/fixture.ts"),
-    ),
-  );
+test("examples/fixture check exercises ./playwright export, prints PASS and RESULT, writes bundles and verdicts.jsonl, and encodes video", async () => {
+  const root = await setupFixtureRoot("ui-verify-fixture-check-");
 
   const lookOut = await command([process.execPath, "run", cliPath, "look", "/"], {
     cwd: root,
@@ -263,6 +268,7 @@ test("examples/fixture check prints PASS lines and RESULT, writes bundles and ve
   const resultJson: unknown = await readJSON(path.join(runDir, "result.json"));
   assert.ok(isRecord(resultJson) && resultJson.executionStatus === "passed");
   assert.equal(resultJson.evidenceStatus, "complete-per-page");
+  assert.ok(isRecord(resultJson.testFiles) && Object.keys(resultJson.testFiles).length === 1);
 
   const videoOut = await command([process.execPath, "run", cliPath, "video", runDir], {
     cwd: root,
@@ -273,19 +279,11 @@ test("examples/fixture check prints PASS lines and RESULT, writes bundles and ve
   await fs.access(path.join(runDir, "review.mp4"));
 }, 90_000);
 
-test("cli check reports FAIL with Named things here and exits 1 on locator failure", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fixture-fail-"));
-  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.cp(fixtureDir, root, { recursive: true });
-  await writeJSON(path.join(root, "package.json"), { type: "module" });
-  await fs.symlink(
-    path.join(packageDir, "node_modules"),
-    path.join(root, "node_modules"),
-    "dir",
-  );
+test("cli check reports FAIL with Named things here, records FAIL bundle, and exits 1", async () => {
+  const root = await setupFixtureRoot("ui-verify-fixture-fail-");
   await fs.writeFile(
     path.join(root, "tests/form.spec.ts"),
-    `import { expect, test } from ${JSON.stringify(path.join(packageDir, "src/capture/fixture.ts"))};
+    `import { expect, test } from "@aashishsingla567/ui-verify/playwright";
 
 test("fails on missing button", async ({ page }) => {
   await page.goto("/");
@@ -302,6 +300,209 @@ test("fails on missing button", async ({ page }) => {
   assert.match(checkOut.stdout, /^FAIL form > fails on missing button/m);
   assert.match(checkOut.stdout, /Named things here:.*button "Save account"/);
   assert.equal(checkOut.stdout.trimEnd().split("\n").at(-1), "RESULT 0 passed, 1 failed");
+
+  const runLine = checkOut.stdout.split("\n").find((l) => l.startsWith("RUN "));
+  assert.ok(runLine, `missing RUN line in:\n${checkOut.stdout}`);
+  const runRel = runLine.slice(4).split(/\s{2,}/)[0]?.trim();
+  assert.ok(runRel);
+  const runDir = path.resolve(root, runRel);
+  const verdicts = (await fs.readFile(path.join(runDir, "verdicts.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => parse(verdictRecordSchema, JSON.parse(line), "verdicts.jsonl line"));
+  assert.equal(verdicts.length, 1);
+  const failVerdict = verdicts[0];
+  assert.ok(failVerdict && failVerdict.kind === "test");
+  assert.equal(failVerdict.status, "failed");
+  assert.ok(failVerdict.bundlePath, "failing case verdict must have bundlePath");
+  const meta = await readBundleMeta(failVerdict.bundlePath);
+  assert.equal(meta.status, "recorded");
+  assert.ok(meta.documents.length >= 1);
+}, 60_000);
+
+test("cli check snapshots Named things here on timedOut click on a missing element", async () => {
+  const root = await setupFixtureRoot("ui-verify-fixture-timeout-");
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { test } from "@aashishsingla567/ui-verify/playwright";
+
+test("times out clicking missing button", async ({ page }) => {
+  test.setTimeout(800);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Missing" }).click();
+});
+`,
+  );
+
+  const checkOut = await command([process.execPath, "run", cliPath, "check"], {
+    cwd: root,
+    allowFailure: true,
+  });
+  assert.equal(checkOut.code, 1);
+  assert.match(checkOut.stdout, /^FAIL form > times out clicking missing button \(timed out\)/m);
+  assert.match(checkOut.stdout, /Named things here:.*button "Save account"/);
+  assert.equal(checkOut.stdout.trimEnd().split("\n").at(-1), "RESULT 0 passed, 1 failed");
+}, 60_000);
+
+test("check overlay strips retries, repeatEach, globalSetup/globalTeardown, and non-Chromium projects", async () => {
+  const root = await setupFixtureRoot("ui-verify-fixture-overlay-");
+  await fs.writeFile(
+    path.join(root, "global-setup.ts"),
+    `export default function () { throw new Error("globalSetup must be cleared by overlay"); }\n`,
+  );
+  await fs.writeFile(
+    path.join(root, "global-teardown.ts"),
+    `export default function () { throw new Error("globalTeardown must be cleared by overlay"); }\n`,
+  );
+  await fs.writeFile(
+    path.join(root, "playwright.config.ts"),
+    `import { defineConfig } from "@playwright/test";
+export default defineConfig({
+  testDir: "./tests",
+  retries: 2,
+  repeatEach: 3,
+  globalSetup: "./global-setup.ts",
+  globalTeardown: "./global-teardown.ts",
+  projects: [
+    { name: "firefox", retries: 2, repeatEach: 2, use: { browserName: "firefox" } },
+    { name: "chromium", retries: 2, repeatEach: 2, use: { browserName: "chromium" } },
+  ],
+});
+`,
+  );
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { expect, test } from "@aashishsingla567/ui-verify/playwright";
+test("single pass in chromium", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading")).toHaveText("Synthetic account form");
+});
+`,
+  );
+
+  const checkOut = await command([process.execPath, "run", cliPath, "check"], {
+    cwd: root,
+  });
+  assert.equal(checkOut.code, 0);
+  const passLines = checkOut.stdout.split("\n").filter((l) => l.startsWith("PASS "));
+  assert.equal(passLines.length, 1);
+  assert.equal(checkOut.stdout.trimEnd().split("\n").at(-1), "RESULT 1 passed");
+}, 60_000);
+
+test("record handles SIGINT cleanly, prints RESULT recorded, and finalizes bundle meta", async () => {
+  const root = await setupFixtureRoot("ui-verify-record-sigint-");
+  await writeJSON(path.join(root, "ui-verify.json"), {
+    artifactsDir: "custom-runs",
+  });
+
+  let pageReady = false;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/ready") {
+      pageReady = true;
+      res.setHeader("content-type", "text/plain");
+      res.end("ok");
+      return;
+    }
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end(
+      '<!doctype html><html><body><h1>Record Target</h1><script>fetch("/ready");</script></body></html>',
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const targetUrl = `http://127.0.0.1:${address.port}/`;
+
+  const child = spawn(
+    process.execPath,
+    ["run", cliPath, "record", "--url", targetUrl, "--root", root, "--headless"],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  cleanups.push(() => {
+    if (child.pid && child.exitCode === null) {
+      try {
+        process.kill(child.pid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    }
+  });
+
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer | string) => {
+    stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  child.stderr?.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+
+  const deadline = Date.now() + 20_000;
+  while (!pageReady && Date.now() < deadline) {
+    assert.equal(child.exitCode, null, `record exited early: ${stdout}\n${stderr}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(pageReady, true, `local page did not load in time: ${stdout}\n${stderr}`);
+  await new Promise((r) => setTimeout(r, 250));
+
+  child.kill("SIGINT");
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.equal(exit.code, 0, `expected exit 0, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
+  assert.match(stdout, /^RESULT recorded:/m, `missing RESULT recorded in:\n${stdout}`);
+
+  const fileLine = stdout.split("\n").find((l) => l.startsWith("FILE "));
+  assert.ok(fileLine, `missing FILE line in:\n${stdout}`);
+  const bundleDir = fileLine.slice(5).trim();
+  const relBundle = path.relative(root, bundleDir);
+  assert.ok(relBundle.startsWith(`custom-runs${path.sep}`), `expected custom-runs, got ${relBundle}`);
+  const meta = await readBundleMeta(bundleDir);
+  assert.equal(meta.status, "recorded");
+  assert.ok(meta.documents.length >= 1);
+
+  const runDir = path.resolve(bundleDir, "../..");
+  const resultJson: unknown = await readJSON(path.join(runDir, "result.json"));
+  assert.ok(isRecord(resultJson));
+  assert.equal(resultJson.executionStatus, "passed");
+  assert.equal(resultJson.evidenceStatus, "complete-per-page");
+}, 60_000);
+
+test("record writes real unverified/failed outcome in result.json when navigation fails and honors artifactsDir", async () => {
+  const root = await setupFixtureRoot("ui-verify-record-fail-");
+  await writeJSON(path.join(root, "ui-verify.json"), {
+    artifactsDir: "custom-runs",
+  });
+  const closedPort = await freePort();
+  const out = await command(
+    [
+      process.execPath,
+      "run",
+      cliPath,
+      "record",
+      "--url",
+      `http://127.0.0.1:${closedPort}/`,
+      "--root",
+      root,
+      "--headless",
+    ],
+    { cwd: root, allowFailure: true },
+  );
+  assert.equal(out.code, 2);
+  assert.match(out.stdout, /^ERROR /m);
+  assert.equal(out.stdout.trimEnd().split("\n").at(-1), "RESULT undecidable");
+
+  const runs = await fs.readdir(path.join(root, "custom-runs"));
+  assert.equal(runs.length, 1);
+  const runId = runs[0];
+  assert.ok(runId);
+  const resultJson: unknown = await readJSON(path.join(root, "custom-runs", runId, "result.json"));
+  assert.ok(isRecord(resultJson));
+  assert.equal(resultJson.executionStatus, "unverified");
+  assert.equal(resultJson.evidenceStatus, "incomplete");
+  assert.ok(Array.isArray(resultJson.cases) && isRecord(resultJson.cases[0]));
+  assert.equal(resultJson.cases[0].outcome, "failed");
 }, 60_000);
 
 test("page sink rejection sets deliveryError, stops sending, and marks bundle status error", async () => {

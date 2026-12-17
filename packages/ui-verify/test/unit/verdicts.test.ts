@@ -1,7 +1,25 @@
-import { test } from "bun:test";
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { renderCheckVerdicts, type CheckBundleInfo } from "../../src/check.ts";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { openBundleWriter } from "../../src/bundle.ts";
+import {
+  buildResultPayload,
+  renderCheckVerdicts,
+  summarizeCheckCases,
+  type CheckBundleInfo,
+} from "../../src/check.ts";
 import type { VerdictRecord } from "../../src/types.ts";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  while (cleanups.length) {
+    const cleanup = cleanups.pop();
+    if (cleanup) await cleanup();
+  }
+});
 
 test("verdict printer formats PASS, FAIL, SKIP, RUN, RESULT and exits 0 on all-pass", () => {
   const records: VerdictRecord[] = [
@@ -143,4 +161,141 @@ test("verdict printer exits 2 when no tests, cap hit, runner error, or truncated
   assert.equal(truncated.exitCode, 2);
   assert.match(truncated.text, /^ERROR .*truncated/mi);
   assert.match(truncated.text.split("\n").at(-1) ?? "", /^RESULT /);
+});
+
+test("verdict printer reports duplicate case ids with clashing titles and exits 2", () => {
+  const records: VerdictRecord[] = [
+    {
+      kind: "test",
+      caseId: "SHARED-ID",
+      testId: "t1",
+      titlePath: ["", "chromium", "form.spec.ts", "first test"],
+      title: "form > first test",
+      status: "passed",
+      expectedStatus: "passed",
+      durationMs: 100,
+    },
+    {
+      kind: "test",
+      caseId: "SHARED-ID",
+      testId: "t2",
+      titlePath: ["", "chromium", "form.spec.ts", "second test"],
+      title: "form > second test",
+      status: "passed",
+      expectedStatus: "passed",
+      durationMs: 120,
+    },
+  ];
+  const out = renderCheckVerdicts({
+    records,
+    bundles: new Map(),
+    runDirDisplay: ".ui-verify/runs/run-dup",
+  });
+  assert.equal(out.exitCode, 2);
+  assert.match(
+    out.text,
+    /^ERROR Duplicate case id "SHARED-ID" shared by: form > first test, form > second test$/m,
+  );
+  assert.match(out.text.split("\n").at(-1) ?? "", /^RESULT undecidable:/);
+});
+
+test("result.json maps truncated and error bundles to evidenceStatus incomplete", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-verdict-incomplete-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const runDir = path.join(root, "run-1");
+  const truncDir = path.join(runDir, "cases", "trunc-case");
+  const errDir = path.join(runDir, "cases", "err-case");
+
+  const truncWriter = await openBundleWriter(truncDir, {
+    caseId: "trunc-case",
+    runId: "run-1",
+    source: "automated",
+    maxBytes: 100_000,
+  });
+  await truncWriter.appendBatch({
+    documentId: "10000000-0000-4000-8000-000000000001",
+    url: "https://fixture.test/",
+    ndjson: JSON.stringify({ type: 2, timestamp: 1000, data: {} }),
+    count: 1,
+    firstTs: 1000,
+    lastTs: 1000,
+    hasSnapshot: true,
+    hasEnd: false,
+  });
+  const noise = randomBytes(150_000).toString("base64");
+  const truncRes = await truncWriter.appendBatch({
+    documentId: "10000000-0000-4000-8000-000000000001",
+    url: "https://fixture.test/",
+    ndjson: JSON.stringify({ type: 3, timestamp: 1500, data: { text: noise } }),
+    count: 1,
+    firstTs: 1500,
+    lastTs: 1500,
+    hasSnapshot: false,
+    hasEnd: false,
+  });
+  assert.equal(truncRes.truncated, true);
+  await truncWriter.finalize();
+
+  const errWriter = await openBundleWriter(errDir, {
+    caseId: "err-case",
+    runId: "run-1",
+    source: "automated",
+  });
+  await errWriter.fail("Simulated stream failure", 2000);
+  await errWriter.finalize();
+
+  const records: VerdictRecord[] = [
+    {
+      kind: "test",
+      caseId: "trunc-case",
+      testId: "t1",
+      titlePath: ["spec.ts", "trunc case"],
+      title: "spec > trunc case",
+      status: "passed",
+      expectedStatus: "passed",
+      durationMs: 100,
+      bundlePath: truncDir,
+    },
+    {
+      kind: "test",
+      caseId: "err-case",
+      testId: "t2",
+      titlePath: ["spec.ts", "err case"],
+      title: "spec > err case",
+      status: "passed",
+      expectedStatus: "passed",
+      durationMs: 100,
+      bundlePath: errDir,
+    },
+  ];
+
+  const summarized = await summarizeCheckCases(records, runDir);
+  assert.equal(summarized.errors.length, 0);
+  assert.equal(summarized.cases[0]?.evidenceStatus, "incomplete");
+  assert.equal(summarized.cases[0]?.replay?.status, "truncated");
+  assert.equal(summarized.cases[1]?.evidenceStatus, "incomplete");
+  assert.equal(summarized.cases[1]?.replay?.status, "error");
+
+  const rendered = renderCheckVerdicts({
+    records,
+    bundles: summarized.bundles,
+    runDirDisplay: ".ui-verify/runs/run-1",
+  });
+  assert.equal(rendered.exitCode, 2);
+
+  const payload = buildResultPayload({
+    runId: "run-1",
+    runDir,
+    root,
+    startedAt: "2026-12-17T00:00:00.000Z",
+    identity: { head: null, dirty: true, diffHash: null },
+    testFiles: {},
+    playwrightVersion: "1.60.0",
+    rrwebVersion: "2.2.0",
+    executionStatus: "unverified",
+    counts: rendered.counts,
+    cases: summarized.cases,
+  });
+  assert.equal(payload.evidenceStatus, "incomplete");
+  assert.equal(payload.executionStatus, "unverified");
 });

@@ -307,6 +307,7 @@ async function runRecordVerb(args: string[]): Promise<VerbResult> {
       url: { type: "string" },
       out: { type: "string" },
       root: { type: "string" },
+      headless: { type: "boolean" },
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -318,6 +319,7 @@ async function runRecordVerb(args: string[]): Promise<VerbResult> {
     url,
     outDir: values.out,
     root: values.root,
+    headless: values.headless === true,
   });
   const exitCode: 0 | 2 = result.status === "recorded" ? 0 : 2;
   return {

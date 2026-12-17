@@ -139,13 +139,25 @@ export function resolvePlaywright(root = process.cwd()): ResolvedPlaywright {
   };
 }
 
+export interface LaunchChromiumOptions {
+  headless?: boolean;
+  handleSIGINT?: boolean;
+  handleSIGTERM?: boolean;
+  handleSIGHUP?: boolean;
+}
+
 /** Launches Chromium from the project's own `@playwright/test` dependency. */
 export async function launchChromium(
   root = process.cwd(),
-  options: { headless?: boolean } = {},
+  options: LaunchChromiumOptions = {},
 ): Promise<Browser> {
   const pw = resolvePlaywright(root);
-  return pw.chromium.launch({ headless: options.headless ?? true });
+  return pw.chromium.launch({
+    headless: options.headless ?? true,
+    handleSIGINT: options.handleSIGINT ?? false,
+    handleSIGTERM: options.handleSIGTERM ?? false,
+    handleSIGHUP: options.handleSIGHUP ?? false,
+  });
 }
 
 export function parseProjectConfig(raw: unknown, root: string): ProjectConfig {
@@ -286,6 +298,7 @@ export async function loadProjectConfig(
 /** Drafts a starter `ui-verify.json` in `root`, refusing to overwrite an existing file. */
 export async function initProjectConfig(
   rootDir = process.cwd(),
+  options: { serve?: string } = {},
 ): Promise<{ configPath: string; config: ProjectConfig }> {
   const root = await fs.realpath(path.resolve(rootDir));
   const configPath = path.join(root, PROJECT_CONFIG_FILE);
@@ -306,24 +319,14 @@ export async function initProjectConfig(
   const playwrightConfig = await findPlaywrightConfig(root);
 
   const draft = {
-    serve: "",
+    ...(options.serve !== undefined ? { serve: options.serve } : {}),
     readyUrl: "/",
-    identityHeader: "",
     testsDir,
     ...(playwrightConfig !== undefined ? { playwrightConfig } : {}),
   };
+  const config = parseProjectConfig(draft, root);
   await writeJSON(configPath, draft);
-  return {
-    configPath,
-    config: {
-      readyUrl: "/",
-      testsDir,
-      ...(playwrightConfig !== undefined ? { playwrightConfig } : {}),
-      serverTimeoutMs: 60_000,
-      caseTimeoutMs: 45_000,
-      artifactsDir: ".ui-verify/runs",
-    },
-  };
+  return { configPath, config };
 }
 
 export function resolveReadyUrl(

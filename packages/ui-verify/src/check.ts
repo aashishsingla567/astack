@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { readBundleMeta } from "./bundle.ts";
+import { readBundleMeta, type BundleMeta } from "./bundle.ts";
 import { attachCapture } from "./capture/attach.ts";
 import { trimErrorDetail } from "./capture/reporter.ts";
 import {
@@ -24,6 +23,7 @@ import {
   inside,
   launchChromium,
   loadProjectConfig,
+  parseProjectConfig,
   resolvePlaywright,
   resolveReadyUrl,
   rrwebAssets,
@@ -54,7 +54,24 @@ export interface RenderedVerdicts {
   counts: { passed: number; failed: number; skipped: number };
 }
 
-function formatBytes(bytes: number): string {
+export interface ResultCaseEntry {
+  id: string;
+  title: string;
+  outcome: string;
+  evidenceStatus: string;
+  replay?: {
+    provider: "rrweb";
+    status: string;
+    atMs?: number;
+    documents: number;
+    events: number;
+    bytes: number;
+    files: { bundle: string };
+    sha256: { bundle: string };
+  };
+}
+
+export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -91,8 +108,20 @@ export function renderCheckVerdicts(options: {
   let failed = 0;
   let skipped = 0;
   let interrupted = false;
+  const titlesByCaseId = new Map<string, string[]>();
+
+  const pushDetail = (error: string | undefined) => {
+    if (!error) return;
+    for (const detailLine of trimErrorDetail(error).split("\n").filter(Boolean)) {
+      lines.push(`    ${detailLine}`);
+    }
+  };
 
   for (const t of tests) {
+    const existing = titlesByCaseId.get(t.caseId);
+    if (existing) existing.push(t.title);
+    else titlesByCaseId.set(t.caseId, [t.title]);
+
     if (t.status === "passed") {
       passed++;
       lines.push(`PASS ${t.title} (${(t.durationMs / 1000).toFixed(1)} s)`);
@@ -101,12 +130,7 @@ export function renderCheckVerdicts(options: {
     if (t.status === "skipped") {
       skipped++;
       lines.push(`SKIP ${t.title}`);
-      if (t.error) {
-        const detail = trimErrorDetail(t.error);
-        for (const detailLine of detail.split("\n").filter(Boolean)) {
-          lines.push(`    ${detailLine}`);
-        }
-      }
+      pushDetail(t.error);
       continue;
     }
     if (t.status === "interrupted") {
@@ -115,12 +139,7 @@ export function renderCheckVerdicts(options: {
     failed++;
     const suffix = t.status === "timedOut" ? " (timed out)" : "";
     lines.push(`FAIL ${t.title}${suffix}`);
-    if (t.error) {
-      const detail = trimErrorDetail(t.error);
-      for (const detailLine of detail.split("\n").filter(Boolean)) {
-        lines.push(`    ${detailLine}`);
-      }
-    }
+    pushDetail(t.error);
   }
 
   let totalBytes = 0;
@@ -138,7 +157,14 @@ export function renderCheckVerdicts(options: {
     }
   }
 
-  const allErrors = [...runnerErrors, ...bundleProblems];
+  const duplicateProblems: string[] = [];
+  for (const [caseId, titles] of titlesByCaseId) {
+    if (titles.length > 1) {
+      duplicateProblems.push(`Duplicate case id "${caseId}" shared by: ${titles.join(", ")}`);
+    }
+  }
+
+  const allErrors = [...runnerErrors, ...duplicateProblems, ...bundleProblems];
   if (tests.length === 0 && allErrors.length === 0) {
     allErrors.push("no tests found");
   }
@@ -147,8 +173,7 @@ export function renderCheckVerdicts(options: {
   }
 
   for (const err of allErrors) {
-    const trimmed = trimErrorDetail(err);
-    const errLines = trimmed.split("\n").filter(Boolean);
+    const errLines = trimErrorDetail(err).split("\n").filter(Boolean);
     if (errLines.length === 0) continue;
     lines.push(`ERROR ${errLines[0] ?? ""}`);
     for (const extra of errLines.slice(1)) {
@@ -314,13 +339,7 @@ async function resolveTargetConfig(options: {
       const realRoot = await fs.realpath(dir);
       return {
         root: realRoot,
-        config: {
-          readyUrl: "/",
-          testsDir: "tests",
-          serverTimeoutMs: 60_000,
-          caseTimeoutMs: 45_000,
-          artifactsDir: ".ui-verify/runs",
-        },
+        config: parseProjectConfig({}, realRoot),
       };
     }
     throw error;
@@ -350,25 +369,6 @@ async function readVerdictsFile(verdictsPath: string): Promise<{
   return { records, missing: false };
 }
 
-async function hashFiles(root: string, files: readonly string[]): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  for (const file of files) {
-    if (!file) continue;
-    const resolved = path.isAbsolute(file) ? file : path.resolve(root, file);
-    const rel = path.relative(root, resolved);
-    if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
-    try {
-      const stat = await fs.stat(resolved);
-      if (!stat.isFile()) continue;
-      const bytes = await fs.readFile(resolved);
-      out[rel] = hash(bytes);
-    } catch (error) {
-      if (!isErrnoCode(error, "ENOENT")) throw error;
-    }
-  }
-  return out;
-}
-
 function buildOverlaySource(options: {
   baseConfigPath?: string;
   testsDirAbs: string;
@@ -379,48 +379,198 @@ function buildOverlaySource(options: {
   timeoutMs: number;
   globalTimeoutMs?: number;
 }): string {
+  const baseDecl = options.baseConfigPath
+    ? `import base from ${JSON.stringify(options.baseConfigPath)};`
+    : "const base = {};";
   const reporterEntry = `[${JSON.stringify(options.reporterPath)}, { outputFile: ${JSON.stringify(options.verdictsPath)} }]`;
   const forcedUse = `{ baseURL: ${JSON.stringify(options.baseURL)}, trace: "off", video: "off", screenshot: "off" }`;
-  if (!options.baseConfigPath) {
-    return `export default {
-  testDir: ${JSON.stringify(options.testsDirAbs)},
-  workers: 1,
-  fullyParallel: false,
-  retries: 0,
-  forbidOnly: true,
-  timeout: ${options.timeoutMs},
-  ${options.globalTimeoutMs !== undefined ? `globalTimeout: ${options.globalTimeoutMs},` : ""}
-  outputDir: ${JSON.stringify(options.outputDir)},
-  reporter: [${reporterEntry}],
-  use: ${forcedUse},
-};
-`;
-  }
-  return `import base from ${JSON.stringify(options.baseConfigPath)};
+  return `${baseDecl}
 const forcedUse = ${forcedUse};
-const baseProjects = Array.isArray(base?.projects)
-  ? base.projects.map((p) => ({
-      ...p,
-      use: { ...(p?.use ?? {}), ...forcedUse },
-    }))
-  : undefined;
+const rawProjects = Array.isArray(base?.projects) ? base.projects : [];
+const depTargets = new Set(
+  rawProjects.flatMap((p) => [
+    ...(Array.isArray(p?.dependencies) ? p.dependencies : []),
+    ...(typeof p?.teardown === "string" ? [p.teardown] : []),
+  ]),
+);
+const isChromium = (p) => {
+  const b = p?.use?.browserName ?? p?.use?.defaultBrowserType ?? base?.use?.browserName ?? base?.use?.defaultBrowserType;
+  return b === "chromium" || (b === undefined && !/firefox|webkit|safari/i.test(String(p?.name ?? "")));
+};
+let selectedProjects;
+if (rawProjects.length > 0) {
+  const candidates = rawProjects.filter(isChromium);
+  const nonDep = candidates.filter((p) => !depTargets.has(p?.name));
+  const pool = nonDep.length > 0 ? nonDep : candidates;
+  const chosen =
+    pool.find((p) => (p?.use?.browserName ?? p?.use?.defaultBrowserType) === "chromium") ??
+    pool.find((p) => /chrom/i.test(String(p?.name ?? ""))) ??
+    pool[0];
+  if (!chosen) {
+    throw new Error("No Chromium project found in Playwright config");
+  }
+  if ((Array.isArray(chosen.dependencies) && chosen.dependencies.length > 0) || chosen.teardown) {
+    throw new Error("Dependencies/teardown must be isolated and represented explicitly; choose a fixture-only project");
+  }
+  selectedProjects = [{
+    ...chosen,
+    retries: 0,
+    repeatEach: 1,
+    use: { ...(base?.use ?? {}), ...(chosen?.use ?? {}), ...forcedUse },
+  }];
+}
 export default {
   ...(base ?? {}),
-  ...(base?.testDir === undefined ? { testDir: ${JSON.stringify(options.testsDirAbs)} } : {}),
+  testDir: base?.testDir ?? ${JSON.stringify(options.testsDirAbs)},
+  globalSetup: undefined,
+  globalTeardown: undefined,
   webServer: undefined,
   workers: 1,
   fullyParallel: false,
   retries: 0,
+  repeatEach: 1,
   forbidOnly: true,
   preserveOutput: "always",
+  maxFailures: 0,
   timeout: base?.timeout ?? ${options.timeoutMs},
   ${options.globalTimeoutMs !== undefined ? `globalTimeout: ${options.globalTimeoutMs},` : ""}
   outputDir: ${JSON.stringify(options.outputDir)},
   reporter: [${reporterEntry}],
   use: { ...(base?.use ?? {}), ...forcedUse },
-  ...(baseProjects !== undefined ? { projects: baseProjects } : {}),
+  ...(selectedProjects !== undefined ? { projects: selectedProjects } : {}),
 };
 `;
+}
+
+export function buildCaseReplay(options: {
+  bundleDir: string;
+  runDir: string;
+  meta: BundleMeta;
+  metaBytes: Uint8Array;
+}): {
+  bundleInfo: CheckBundleInfo;
+  evidenceStatus: "complete-per-page" | "incomplete";
+  replay: NonNullable<ResultCaseEntry["replay"]>;
+} {
+  const { bundleDir, runDir, meta, metaBytes } = options;
+  const bytes = meta.documents.reduce((sum, d) => sum + d.bytes, 0);
+  const events = meta.documents.reduce((sum, d) => sum + d.events, 0);
+  return {
+    bundleInfo: {
+      status: meta.status,
+      bytes,
+      atMs: meta.atMs,
+      captureErrors: meta.captureErrors ?? [],
+    },
+    evidenceStatus: meta.status === "recorded" ? "complete-per-page" : "incomplete",
+    replay: {
+      provider: "rrweb",
+      status: meta.status,
+      ...(meta.atMs !== undefined ? { atMs: meta.atMs } : {}),
+      documents: meta.documents.length,
+      events,
+      bytes,
+      files: { bundle: path.relative(runDir, path.join(bundleDir, "meta.json")) },
+      sha256: { bundle: hash(metaBytes) },
+    },
+  };
+}
+
+export async function summarizeCheckCases(
+  records: readonly VerdictRecord[],
+  runDir: string,
+): Promise<{
+  bundles: Map<string, CheckBundleInfo>;
+  cases: ResultCaseEntry[];
+  errors: string[];
+}> {
+  const bundles = new Map<string, CheckBundleInfo>();
+  const cases: ResultCaseEntry[] = [];
+  const errors: string[] = [];
+
+  for (const record of records) {
+    if (record.kind !== "test") continue;
+    let replay: ResultCaseEntry["replay"];
+    let evidenceStatus = "not-required";
+    if (record.bundlePath) {
+      try {
+        const meta = await readBundleMeta(record.bundlePath);
+        const metaBytes = await fs.readFile(path.join(record.bundlePath, "meta.json"));
+        const built = buildCaseReplay({ bundleDir: record.bundlePath, runDir, meta, metaBytes });
+        if (!bundles.has(record.caseId) || meta.status !== "recorded") {
+          bundles.set(record.caseId, built.bundleInfo);
+        }
+        replay = built.replay;
+        evidenceStatus = built.evidenceStatus;
+      } catch (metaError) {
+        errors.push(`Invalid bundle metadata for ${record.title}: ${errorMessage(metaError)}`);
+      }
+    }
+    const outcome =
+      record.status === "passed"
+        ? "passed"
+        : record.status === "skipped"
+          ? "skipped"
+          : record.status === "interrupted"
+            ? "cancelled"
+            : "failed";
+    cases.push({
+      id: record.caseId,
+      title: record.title,
+      outcome,
+      evidenceStatus,
+      ...(replay !== undefined ? { replay } : {}),
+    });
+  }
+
+  return { bundles, cases, errors };
+}
+
+export function buildResultPayload(options: {
+  runId: string;
+  runDir: string;
+  root: string;
+  startedAt: string;
+  finishedAt?: string;
+  identity: Identity;
+  testFiles: Record<string, string>;
+  playwrightVersion: string;
+  rrwebVersion: string;
+  executionStatus: "passed" | "incomplete-or-failed" | "unverified";
+  counts: { passed: number; failed: number; skipped: number };
+  cases: ResultCaseEntry[];
+}) {
+  return {
+    version: 1,
+    id: options.runId,
+    runDir: options.runDir,
+    root: options.root,
+    startedAt: options.startedAt,
+    finishedAt: options.finishedAt ?? new Date().toISOString(),
+    identity: options.identity,
+    testFiles: options.testFiles,
+    runtime: {
+      toolkit: "0.1.0",
+      node: process.version,
+      playwright: options.playwrightVersion,
+      rrweb: options.rrwebVersion,
+      browser: "chromium",
+    },
+    executionStatus: options.executionStatus,
+    evidenceStatus: options.cases.every((c) => c.evidenceStatus !== "incomplete")
+      ? "complete-per-page"
+      : "incomplete",
+    planned: options.cases.length,
+    counts: options.counts,
+    cases: options.cases,
+    publicationStatus: "not-published",
+  };
+}
+
+async function writeResult(
+  options: Parameters<typeof buildResultPayload>[0],
+): Promise<void> {
+  await writeJSON(path.join(options.runDir, "result.json"), buildResultPayload(options));
 }
 
 /** Runs Playwright checks against an owned app server and formats the verdict contract. */
@@ -544,113 +694,44 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     }
   }
 
-  const bundles = new Map<string, CheckBundleInfo>();
-  const caseEntries: Array<{
-    id: string;
-    title: string;
-    outcome: string;
-    evidenceStatus: string;
-    replay?: {
-      provider: "rrweb";
-      status: string;
-      atMs?: number;
-      documents: number;
-      events: number;
-      bytes: number;
-      files: { bundle: string };
-      sha256: { bundle: string };
-    };
-  }> = [];
-
-  for (const record of parsedVerdicts.records) {
-    if (record.kind !== "test") continue;
-    let replay: (typeof caseEntries)[number]["replay"];
-    let evidenceStatus = "not-required";
-    if (record.bundlePath) {
-      try {
-        const meta = await readBundleMeta(record.bundlePath);
-        const metaBytes = await fs.readFile(path.join(record.bundlePath, "meta.json"));
-        const bytes = meta.documents.reduce((sum, d) => sum + d.bytes, 0);
-        const events = meta.documents.reduce((sum, d) => sum + d.events, 0);
-        bundles.set(record.caseId, {
-          status: meta.status,
-          bytes,
-          atMs: meta.atMs,
-          captureErrors: meta.captureErrors ?? [],
-        });
-        const relBundle = path.relative(runDir, path.join(record.bundlePath, "meta.json"));
-        replay = {
-          provider: "rrweb",
-          status: meta.status,
-          ...(meta.atMs !== undefined ? { atMs: meta.atMs } : {}),
-          documents: meta.documents.length,
-          events,
-          bytes,
-          files: { bundle: relBundle },
-          sha256: { bundle: hash(metaBytes) },
-        };
-        evidenceStatus = meta.status === "recorded" ? "complete-per-page" : "incomplete";
-      } catch (metaError) {
-        errors.push(`Invalid bundle metadata for ${record.title}: ${errorMessage(metaError)}`);
-      }
-    }
-    const outcome =
-      record.status === "passed"
-        ? "passed"
-        : record.status === "skipped"
-          ? "skipped"
-          : record.status === "interrupted"
-            ? "cancelled"
-            : "failed";
-    caseEntries.push({
-      id: record.caseId,
-      title: record.title,
-      outcome,
-      evidenceStatus,
-      ...(replay !== undefined ? { replay } : {}),
-    });
-  }
+  const summarized = await summarizeCheckCases(parsedVerdicts.records, runDir);
+  errors.push(...summarized.errors);
 
   const runDirDisplay = path.relative(root, runDir) || runDir;
   const rendered = renderCheckVerdicts({
     records: parsedVerdicts.records,
-    bundles,
+    bundles: summarized.bundles,
     runDirDisplay,
     errors,
   });
 
-  const testFilePaths = await discoverSpecFiles(root, config.testsDir, options.files);
-  const testFiles = await hashFiles(root, testFilePaths);
-  const resultPayload = {
-    version: 1,
-    id: runId,
+  const testFiles: Record<string, string> = {};
+  for (const record of parsedVerdicts.records) {
+    if (record.kind !== "test" || !record.file) continue;
+    const resolved = path.resolve(root, record.file);
+    const rel = path.relative(root, resolved);
+    if (rel.startsWith("..") || path.isAbsolute(rel) || Object.hasOwn(testFiles, rel)) continue;
+    testFiles[rel] = hash(await fs.readFile(resolved));
+  }
+
+  await writeResult({
     runDir,
+    runId,
+    root,
     startedAt,
-    finishedAt: new Date().toISOString(),
     identity,
     testFiles,
-    runtime: {
-      toolkit: "0.1.0",
-      node: process.version,
-      playwright: pw.version,
-      rrweb: assets.version,
-      browser: "chromium",
-    },
+    playwrightVersion: pw.version,
+    rrwebVersion: assets.version,
     executionStatus:
       rendered.exitCode === 0
         ? "passed"
         : rendered.exitCode === 1
           ? "incomplete-or-failed"
           : "unverified",
-    evidenceStatus: caseEntries.every((c) => c.evidenceStatus !== "incomplete")
-      ? "complete-per-page"
-      : "incomplete",
-    planned: caseEntries.length,
     counts: rendered.counts,
-    cases: caseEntries,
-    publicationStatus: "not-published",
-  };
-  await writeJSON(path.join(runDir, "result.json"), resultPayload);
+    cases: summarized.cases,
+  });
 
   return {
     exitCode: rendered.exitCode,
@@ -662,35 +743,6 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     identity,
     verdicts: parsedVerdicts.records,
   };
-}
-
-async function discoverSpecFiles(
-  root: string,
-  testsDir: string,
-  explicitFiles?: string[],
-): Promise<string[]> {
-  if (explicitFiles && explicitFiles.length > 0) return explicitFiles;
-  const dir = inside(root, testsDir);
-  const found: string[] = [];
-  const walk = async (current: string) => {
-    const entries = await fs.readdir(current, { withFileTypes: true }).catch((error: unknown) => {
-      if (isErrnoCode(error, "ENOENT")) {
-        const empty: Dirent[] = [];
-        return empty;
-      }
-      throw error;
-    });
-    for (const entry of entries) {
-      const full = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        await walk(full);
-      } else if (entry.isFile() && /\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(entry.name)) {
-        found.push(full);
-      }
-    }
-  };
-  await walk(dir);
-  return found.sort();
 }
 
 export interface LookOptions {
@@ -735,10 +787,16 @@ export async function runLook(options: LookOptions): Promise<LookResult> {
         try {
           const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
           await page.goto(new URL(options.targetPath, baseURL).href, { waitUntil: "load" });
-          await page.waitForLoadState("networkidle", { timeout: 2500 }).catch((error: unknown) => {
-            if (error instanceof Error && error.name === "TimeoutError") return;
-            throw error;
-          });
+          let networkIdleTimedOut = false;
+          try {
+            await page.waitForLoadState("networkidle", { timeout: 2500 });
+          } catch (error) {
+            if (error instanceof Error && error.name === "TimeoutError") {
+              networkIdleTimedOut = true;
+            } else {
+              throw error;
+            }
+          }
           const rawGrids: unknown = await page.evaluate(() =>
             [...document.querySelectorAll('[role="grid"]')].map((g) => ({
               name: g.getAttribute("aria-label") ?? "",
@@ -772,6 +830,9 @@ export async function runLook(options: LookOptions): Promise<LookResult> {
             ...(truncatedCount > 0
               ? [`NOTE ${truncatedCount} more lines; pass --max-lines to see them.`]
               : []),
+            ...(networkIdleTimedOut
+              ? ["NOTE networkidle wait timed out after 2500 ms; page may still have open requests."]
+              : []),
             `RESULT 1 page, ${grids.length} ${grids.length === 1 ? "grid" : "grids"}`,
           ];
           return {
@@ -794,6 +855,8 @@ export interface RecordOptions {
   url: string;
   outDir?: string;
   root?: string;
+  configPath?: string;
+  headless?: boolean;
   capMs?: number | null;
 }
 
@@ -809,23 +872,39 @@ export interface RecordResult {
   text: string;
 }
 
-/** Launches headed Chromium with the unmasked recorder attached and records until the browser closes or SIGINT. */
+/** Launches Chromium with the unmasked recorder attached and records until closed or signalled. */
 export async function runRecord(options: RecordOptions): Promise<RecordResult> {
   const parsedUrl = new URL(options.url);
   if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
     throw new Error("record --url requires an http:// or https:// URL");
   }
-  const root = await fs.realpath(path.resolve(options.root ?? process.cwd()));
+  const { root, config } = await resolveTargetConfig({
+    root: options.root,
+    configPath: options.configPath,
+    explicitUrl: options.url,
+  });
+  const pw = resolvePlaywright(root);
+  const assets = rrwebAssets();
   const capMs = options.capMs === undefined ? VERB_CAPS_MS.record : options.capMs;
   const runId = formatRunId();
-  const runDir = options.outDir ? undefined : path.join(root, ".ui-verify/runs", runId);
-  const bundleDir = options.outDir
-    ? path.resolve(options.outDir)
-    : path.join(root, ".ui-verify/runs", runId, "cases/manual");
+  let runDir: string | undefined;
+  let bundleDir: string;
+  if (options.outDir) {
+    bundleDir = path.resolve(options.outDir);
+  } else {
+    runDir = inside(root, path.join(config.artifactsDir, runId));
+    bundleDir = path.join(runDir, "cases/manual");
+  }
+  const startedAt = new Date().toISOString();
   const identity = await gitIdentity(root);
 
   return withCap(capMs, async (signal) => {
-    const browser = await launchChromium(root, { headless: false });
+    const browser = await launchChromium(root, {
+      headless: options.headless ?? false,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    });
     const context = await browser.newContext();
     const capture = await attachCapture(context, {
       bundleDir,
@@ -856,8 +935,10 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
       finish();
     };
     signal.addEventListener("abort", onAbort, { once: true });
-    process.once("SIGINT", onAbort);
-    process.once("SIGTERM", onAbort);
+    const recordSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    for (const sig of recordSignals) {
+      process.once(sig, onAbort);
+    }
 
     const page = await context.newPage();
     const checkPagesClosed = () => {
@@ -868,55 +949,74 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
     });
     page.once("close", checkPagesClosed);
 
+    let failed = false;
+    let finalMeta: BundleMeta | undefined;
     try {
-      await page.goto(parsedUrl.href);
-      await donePromise;
+      let navError: unknown;
+      const gotoPromise = page.goto(parsedUrl.href).catch((error: unknown) => {
+        navError = error;
+      });
+      await Promise.race([gotoPromise, donePromise]);
+      if (navError !== undefined && !interrupted) {
+        throw navError;
+      }
+      if (!interrupted && !disconnected) {
+        await donePromise;
+      }
+    } catch (error) {
+      failed = true;
+      throw error;
     } finally {
       signal.removeEventListener("abort", onAbort);
-      process.off("SIGINT", onAbort);
-      process.off("SIGTERM", onAbort);
-      const meta = await capture.stop({ skipPageEvaluate: disconnected || !browser.isConnected() });
+      for (const sig of recordSignals) {
+        process.off(sig, onAbort);
+      }
+      finalMeta = await capture.stop({
+        skipPageEvaluate: disconnected || !browser.isConnected(),
+      });
       if (!disconnected && browser.isConnected()) {
         await browser.close();
       }
       if (runDir) {
         const metaBytes = await fs.readFile(capture.metaPath);
-        const totalBytes = meta.documents.reduce((sum, d) => sum + d.bytes, 0);
-        const totalEvents = meta.documents.reduce((sum, d) => sum + d.events, 0);
-        await writeJSON(path.join(runDir, "result.json"), {
-          version: 1,
-          id: runId,
+        const built = buildCaseReplay({
+          bundleDir,
           runDir,
+          meta: finalMeta,
+          metaBytes,
+        });
+        const ok = !failed && !signal.aborted && finalMeta.status === "recorded";
+        await writeResult({
+          runDir,
+          runId,
+          root,
+          startedAt,
           identity,
-          executionStatus: interrupted ? "incomplete-or-failed" : "passed",
-          evidenceStatus: meta.status === "recorded" ? "complete-per-page" : "incomplete",
-          planned: 1,
-          counts: { passed: 1, failed: 0, skipped: 0 },
+          testFiles: {},
+          playwrightVersion: pw.version,
+          rrwebVersion: assets.version,
+          executionStatus: ok ? "passed" : "unverified",
+          counts: ok ? { passed: 1, failed: 0, skipped: 0 } : { passed: 0, failed: 1, skipped: 0 },
           cases: [
             {
               id: "manual",
-              outcome: "passed",
-              evidenceStatus: meta.status === "recorded" ? "complete-per-page" : "incomplete",
-              replay: {
-                provider: "rrweb",
-                status: meta.status,
-                documents: meta.documents.length,
-                events: totalEvents,
-                bytes: totalBytes,
-                files: { bundle: "cases/manual/meta.json" },
-                sha256: { bundle: hash(metaBytes) },
-              },
+              title: "manual",
+              outcome: ok ? "passed" : "failed",
+              evidenceStatus: built.evidenceStatus,
+              replay: built.replay,
             },
           ],
-          publicationStatus: "not-published",
         });
       }
     }
 
-    const finalMeta = await readBundleMeta(bundleDir);
+    if (!finalMeta) {
+      throw new Error("Capture did not produce bundle metadata");
+    }
     const totalEvents = finalMeta.documents.reduce((sum, d) => sum + d.events, 0);
+    const totalBytes = finalMeta.documents.reduce((sum, d) => sum + d.bytes, 0);
     const lines = [
-      ...(runDir ? [`RUN ${path.relative(root, runDir) || runDir}  1 case, ${formatBytes(finalMeta.documents.reduce((s, d) => s + d.bytes, 0))}`] : []),
+      ...(runDir ? [`RUN ${path.relative(root, runDir) || runDir}  1 case, ${formatBytes(totalBytes)}`] : []),
       `FILE ${bundleDir}`,
       `RESULT ${finalMeta.status}: ${finalMeta.documents.length} documents, ${totalEvents} events`,
     ];

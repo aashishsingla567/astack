@@ -136,13 +136,13 @@ export function buildTestVerdict(test: VerdictTestCase, result: VerdictTestResul
 
   let errorDetail: string | undefined;
   if (failed || rawMessages.length > 0) {
-    const attachedNamed = readAttachmentText(
-      result.attachments.find((a) => a.name === "ui-verify-named"),
-    );
     const combined =
       rawMessages.length > 0
         ? rawMessages.join("\n")
         : `Test ended with status ${result.status}`;
+    const attachedNamed = isLocatorErrorText(combined)
+      ? readAttachmentText(result.attachments.find((a) => a.name === "ui-verify-named"))
+      : "";
     errorDetail = trimErrorDetail(combined, { attachedNamed });
   }
 

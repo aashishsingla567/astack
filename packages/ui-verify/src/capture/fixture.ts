@@ -67,7 +67,8 @@ export const test = base.extend<{}>({
     } finally {
       if (
         testInfo.status !== testInfo.expectedStatus &&
-        testInfo.errors.some((e) => isLocatorErrorText(`${e.message ?? ""}\n${e.value ?? ""}`))
+        (testInfo.status === "timedOut" ||
+          testInfo.errors.some((e) => isLocatorErrorText(`${e.message ?? ""}\n${e.value ?? ""}`)))
       ) {
         const activePage = context
           .pages()

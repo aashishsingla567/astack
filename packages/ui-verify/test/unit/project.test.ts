@@ -22,7 +22,7 @@ afterEach(async () => {
   }
 });
 
-test("initProjectConfig drafts ui-verify.json and refuses to overwrite", async () => {
+test("initProjectConfig drafts ui-verify.json that loads cleanly and refuses to overwrite", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-proj-init-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, "e2e"));
@@ -33,7 +33,20 @@ test("initProjectConfig drafts ui-verify.json and refuses to overwrite", async (
   assert.equal(drafted.config.readyUrl, "/");
   assert.equal(drafted.config.playwrightConfig, "playwright.config.ts");
 
+  const loaded = await loadProjectConfig(root);
+  assert.deepEqual(loaded.config, drafted.config);
+
   await assert.rejects(initProjectConfig(root), /already exists|overwrite/i);
+
+  const withServeRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-proj-init-serve-"));
+  cleanups.push(() => fs.rm(withServeRoot, { recursive: true, force: true }));
+  const withServe = await initProjectConfig(withServeRoot, { serve: "node server.ts {PORT}" });
+  assert.equal(withServe.config.serve, "node server.ts {PORT}");
+  assert.deepEqual((await loadProjectConfig(withServeRoot)).config, withServe.config);
+
+  const badServeRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-proj-init-bad-"));
+  cleanups.push(() => fs.rm(badServeRoot, { recursive: true, force: true }));
+  await assert.rejects(initProjectConfig(badServeRoot, { serve: "" }), /serve/i);
 });
 
 test("loadProjectConfig validates fields, rejects unknown keys, and resolves paths", async () => {
