@@ -60,7 +60,7 @@ export async function openRenderer({
   browser,
   events,
   recordedDpr,
-  dpr = "fixed-1",
+  dpr = productionRenderOptions.dpr,
   settleTimeoutMs,
   installAssetRoutes,
 }: {

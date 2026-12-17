@@ -233,7 +233,7 @@ async function installSlowImageRoute(context: BrowserContext): Promise<void> {
       timers.delete(timer);
       if (closed) return;
       void route.fulfill({ status: 200, contentType: "image/png", body: ONE_BY_ONE_PNG });
-    }, 250);
+    }, 150);
     timers.add(timer);
   });
 }

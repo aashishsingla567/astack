@@ -30,7 +30,7 @@ ui-verify video .ui-verify/runs/<run-id>
 # Or with linear timing and explicit fps (24..60):
 ui-verify video .ui-verify/runs/<run-id> --timing real --fps 24
 # Inspect exact replay offsets or step evidence from a case bundle:
-ui-verify frames .ui-verify/runs/<run-id>/cases/<case-id> --at 0,500
+ui-verify frames .ui-verify/runs/<run-id>/cases/<case-id> --at 500,1500
 ui-verify steps .ui-verify/runs/<run-id>/cases/<case-id>
 # Human-only interactive replay viewer (scrubber + play/pause in headed Chromium):
 ui-verify open .ui-verify/runs/<run-id>/cases/<case-id>
