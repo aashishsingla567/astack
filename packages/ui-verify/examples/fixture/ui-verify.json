@@ -1,0 +1,9 @@
+{
+  "serve": ["node", "server.ts", "{PORT}"],
+  "readyUrl": "/",
+  "identityHeader": "x-ui-verify-run",
+  "testsDir": "tests",
+  "playwrightConfig": "playwright.config.ts",
+  "serverTimeoutMs": 10000,
+  "caseTimeoutMs": 10000
+}

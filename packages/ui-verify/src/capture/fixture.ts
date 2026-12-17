@@ -107,8 +107,8 @@ export const test = base.extend<{}>({
 
       await capture.stop();
       await testInfo.attach("ui-verify-bundle", {
-        path: capture.metaPath,
-        contentType: "application/json",
+        body: Buffer.from(capture.dir, "utf8"),
+        contentType: "text/plain",
       });
     }
   },

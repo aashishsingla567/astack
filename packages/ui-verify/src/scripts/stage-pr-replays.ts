@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readJSON } from "../core.ts";
+import { readJSON } from "../proc.ts";
 import { stageReplayArtifact } from "../replay-artifact.ts";
-import { launchChromium } from "../render-video.ts";
+import { launchChromium } from "../project.ts";
 import { array, object, string, type Infer } from "../schema.ts";
 import { identitySchema } from "../types.ts";
 

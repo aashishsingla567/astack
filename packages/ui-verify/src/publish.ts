@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { cleanCompact } from "./cleanup.ts";
-import { command, readJSON, writeJSON, hash } from "./core.ts";
+import { command, readJSON, writeJSON, hash } from "./proc.ts";
+import { gitIdentity } from "./project.ts";
 import { stableMarker, composeEvidenceComment } from "./evidence-comment.ts";
 import {
   array,
@@ -30,7 +30,7 @@ export type PublishCase = Infer<typeof publishCaseSchema>;
 const publishResultSchema = object({
   id: string,
   identity: identitySchema,
-  contractHash: string,
+  contractHash: optional(string),
   executionStatus: string,
   evidenceStatus: string,
   planned: number,
@@ -95,7 +95,8 @@ export function commentBody(
   marker: string,
 ): string {
   const candidate = result.identity.dirty || result.identity.head !== pr.head.sha;
-  return `${marker}\n<!-- ui-verify:run:${result.id} -->\n<!-- ui-verify:video:${review.sha256} -->\nUI verification: **${result.executionStatus}**; evidence: **${result.evidenceStatus}**.\n\n${candidate ? "**Local candidate evidence; this does not verify the PR head.**\n\n" : ""}Tested commit: \`${result.identity.head ?? "outside-git"}\`; PR head at publication: \`${pr.head.sha}\`.${result.identity.dirty ? ` Working diff: \`${result.identity.diffHash}\`.` : ""}\n\nRun: \`${result.id}\`; contract: \`${result.contractHash}\`.\n\n${result.planned} planned: ${Object.entries(
+  const contractPart = result.contractHash ? `; contract: \`${result.contractHash}\`` : "";
+  return `${marker}\n<!-- ui-verify:run:${result.id} -->\n<!-- ui-verify:video:${review.sha256} -->\nUI verification: **${result.executionStatus}**; evidence: **${result.evidenceStatus}**.\n\n${candidate ? "**Local candidate evidence; this does not verify the PR head.**\n\n" : ""}Tested commit: \`${result.identity.head ?? "outside-git"}\`; PR head at publication: \`${pr.head.sha}\`.${result.identity.dirty ? ` Working diff: \`${result.identity.diffHash}\`.` : ""}\n\nRun: \`${result.id}\`${contractPart}.\n\n${result.planned} planned: ${Object.entries(
     result.counts,
   )
     .map(([k, v]) => `${v} ${k}`)
@@ -133,7 +134,14 @@ export async function publish(
   const prRaw: unknown = JSON.parse((await gh("api", `repos/${repo}/pulls/${number}`)).stdout);
   const pr = parse(githubPullSchema, prRaw, "GitHub pull request");
   if (pr.state !== "open") throw new Error("The target PR is not open");
-  if ((result.identity.dirty || result.identity.head !== pr.head.sha) && !options.allowCandidate) {
+  const currentIdentity = await gitIdentity(runDir);
+  const currentMismatch =
+    currentIdentity.head !== null &&
+    (currentIdentity.dirty || currentIdentity.head !== pr.head.sha);
+  if (
+    (result.identity.dirty || result.identity.head !== pr.head.sha || currentMismatch) &&
+    !options.allowCandidate
+  ) {
     throw new Error(
       "Run is not a clean verification of the current PR head; rerun it or use --allow-candidate for clearly labelled local candidate evidence",
     );
@@ -224,9 +232,6 @@ export async function publish(
       await markResultPublished();
       for (const name of ["comment.md", "comment-update.json"]) {
         await fs.rm(path.join(runDir, name), { force: true });
-      }
-      if (result.retention === "compact") {
-        await cleanCompact(path.dirname(runDir), { keep: 0, prURL, preserveId: result.id });
       }
       return receipt;
     }
@@ -337,9 +342,6 @@ export async function publish(
     await markResultPublished();
     for (const name of ["comment.md", "comment-update.json"]) {
       await fs.rm(path.join(runDir, name), { force: true });
-    }
-    if (result.retention === "compact") {
-      await cleanCompact(path.dirname(runDir), { keep: 0, prURL, preserveId: result.id });
     }
     return receipt;
   } finally {

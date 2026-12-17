@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Browser } from "@playwright/test";
-import assets from "../../src/replay-assets.ts";
+import { rrwebAssets } from "../../src/project.ts";
 import { recordedViewport } from "../../src/rrweb-events.ts";
 import type { RrwebEvent } from "../../src/types.ts";
 import type { Point } from "./capture.ts";
@@ -129,6 +129,7 @@ export async function openRenderer({
       }
     : recorded;
   const dpr = renderDpr(options, recordedDpr);
+  const assets = rrwebAssets();
   const script = await fs.readFile(path.join(assets.dist, "rrweb.umd.min.cjs"), "utf8");
   const css = await fs.readFile(path.join(assets.dist, "style.min.css"), "utf8");
   const html = `<!doctype html><html><head><meta charset="utf-8">

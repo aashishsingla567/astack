@@ -242,4 +242,31 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
     locatorAttachLine.error ?? "",
     /Named things here:.*textbox "Amount", button "Save"/,
   );
+
+  // 6. Body-encoded ui-verify-bundle attachment resolves bundlePath directly
+  reporter.onTestEnd(
+    makeTestCase({
+      id: "test-6",
+      titlePath: ["", "chromium", "form.spec.ts", "body bundle attachment"],
+      projectName: "chromium",
+    }),
+    makeTestResult({
+      status: "passed",
+      duration: 500,
+      attachments: [
+        {
+          name: "ui-verify-bundle",
+          contentType: "text/plain",
+          body: Buffer.from(path.join(root, "cases/case-body"), "utf8"),
+        },
+      ],
+    }),
+  );
+  const allLines = (await fs.readFile(verdictsPath, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line): VerdictRecord => parse(verdictRecordSchema, JSON.parse(line), "verdict line"));
+  const bodyLine = allLines[5];
+  assert.ok(bodyLine?.kind === "test");
+  assert.equal(bodyLine.bundlePath, path.join(root, "cases/case-body"));
 });

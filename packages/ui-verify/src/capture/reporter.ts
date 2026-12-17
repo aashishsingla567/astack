@@ -146,10 +146,14 @@ export function buildTestVerdict(test: VerdictTestCase, result: VerdictTestResul
     annotations,
   });
   const title = displayTitleForTest(titlePath, projectName);
-  const bundleAttachment = result.attachments.find(
-    (a) => a.name === "ui-verify-bundle" && typeof a.path === "string" && a.path.length > 0,
-  );
-  const bundlePath = bundleAttachment?.path ? path.dirname(path.resolve(bundleAttachment.path)) : undefined;
+  const bundleAttachment = result.attachments.find((a) => a.name === "ui-verify-bundle");
+  let bundlePath: string | undefined;
+  if (bundleAttachment?.body && bundleAttachment.body.length > 0) {
+    const dir = bundleAttachment.body.toString("utf8").trim();
+    if (dir.length > 0) bundlePath = path.resolve(dir);
+  } else if (typeof bundleAttachment?.path === "string" && bundleAttachment.path.length > 0) {
+    bundlePath = path.dirname(path.resolve(bundleAttachment.path));
+  }
 
   const rawMessages = result.errors
     .map((e) => e.message ?? e.value ?? "")

@@ -1,10 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readJSON, writeJSON, hash } from "./core.ts";
+import { hash, isErrnoCode, readJSON, writeJSON } from "./proc.ts";
+import { launchChromium } from "./project.ts";
 import { encodeClips, type Clip } from "./encode.ts";
 import {
   frameClip,
-  launchChromium,
   renderProvenance,
   renderReplayFrames,
 } from "./render-video.ts";
@@ -97,19 +97,35 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
   };
 }
 
-function parsePackageContract(raw: unknown): PackageContractRecord {
-  if (!isRecord(raw) || !isRecord(raw.profile)) {
-    throw new Error("Invalid contract.json");
+async function inferProjectRoot(runDir: string): Promise<string> {
+  let dir = path.resolve(runDir);
+  for (let i = 0; i < 6; i++) {
+    for (const marker of ["ui-verify.json", "package.json"]) {
+      try {
+        await fs.access(path.join(dir, marker));
+        return dir;
+      } catch (error) {
+        if (!isErrnoCode(error, "ENOENT")) throw error;
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
   }
-  const vp = isRecord(raw.profile.viewport) ? raw.profile.viewport : undefined;
-  const viewport =
-    vp && typeof vp.width === "number" && typeof vp.height === "number"
-      ? { width: vp.width, height: vp.height }
-      : { width: 1280, height: 800 };
-  return {
-    root: typeof raw.root === "string" ? raw.root : undefined,
-    viewport,
-  };
+  return process.cwd();
+}
+
+async function readOptionalContract(runDir: string): Promise<PackageContractRecord> {
+  let raw: unknown;
+  try {
+    raw = await readJSON(path.join(runDir, "contract.json"));
+  } catch (error) {
+    if (isErrnoCode(error, "ENOENT")) {
+      return { root: await inferProjectRoot(runDir), viewport: { width: 1280, height: 800 } };
+    }
+    throw error;
+  }
+  return parsePackageContract(raw);
 }
 
 const mappingListSchema = array(reviewMappingEntrySchema);
@@ -152,11 +168,26 @@ function parsePriorReview(raw: unknown): PackagedReviewMetadata | null {
   };
 }
 
+function parsePackageContract(raw: unknown): PackageContractRecord {
+  if (!isRecord(raw) || !isRecord(raw.profile)) {
+    throw new Error("Invalid contract.json");
+  }
+  const vp = isRecord(raw.profile.viewport) ? raw.profile.viewport : undefined;
+  const viewport =
+    vp && typeof vp.width === "number" && typeof vp.height === "number"
+      ? { width: vp.width, height: vp.height }
+      : { width: 1280, height: 800 };
+  return {
+    root: typeof raw.root === "string" ? raw.root : undefined,
+    viewport,
+  };
+}
+
 /** Packages recorded replay evidence into one review MP4 and updates retention state. */
 export async function packageVideo(
   runDir: string,
   maxBytes = 8_000_000,
-  options: { keepDebug?: boolean } = {},
+  options: { keepDebug?: boolean; fps?: number; timing?: "skip-idle" | "real" } = {},
 ): Promise<PackagedReviewMetadata> {
   runDir = path.resolve(runDir);
   const lockPath = path.join(runDir, ".packaging.lock");
@@ -203,7 +234,11 @@ async function finalizeCompact(
 async function assemble(
   runDir: string,
   maxBytes = 8_000_000,
-  { keepDebug = false }: { keepDebug?: boolean } = {},
+  {
+    keepDebug = false,
+    fps,
+    timing,
+  }: { keepDebug?: boolean; fps?: number; timing?: "skip-idle" | "real" } = {},
 ): Promise<PackagedReviewMetadata> {
   runDir = path.resolve(runDir);
   if (!Number.isInteger(maxBytes) || maxBytes < 100_000 || maxBytes > 100_000_000) {
@@ -213,17 +248,24 @@ async function assemble(
   if (
     result.runDir !== (await fs.realpath(runDir)) ||
     result.id !== path.basename(runDir) ||
-    !/^\d+-[a-f0-9]{8}$/.test(result.id)
+    !/^(?:\d+-[a-f0-9]{8}|\d{8}-\d{4}-[a-f0-9]{4,8})$/.test(result.id)
   ) {
     throw new Error("Bundle identity mismatch; refusing packaging or cleanup");
   }
-  const contract = parsePackageContract(await readJSON(path.join(runDir, "contract.json")));
+  const contract = await readOptionalContract(runDir);
   const prior = parsePriorReview(
     await readJSON(path.join(runDir, "review.json")).catch(() => null),
   );
   const output = path.join(runDir, "review.mp4");
   const existingBytes = await fs.readFile(output).catch(() => null);
-  if (prior && existingBytes && hash(existingBytes) === prior.sha256 && prior.bytes <= maxBytes) {
+  if (
+    fps === undefined &&
+    timing === undefined &&
+    prior &&
+    existingBytes &&
+    hash(existingBytes) === prior.sha256 &&
+    prior.bytes <= maxBytes
+  ) {
     if (keepDebug && prior.retention !== "debug") {
       throw new Error(
         "Temporary sources were already removed; rerun with --keep-debug to retain them",
@@ -259,7 +301,12 @@ async function assemble(
           browser,
           path.resolve(runDir, source.path),
           path.join(tempDir, c.id),
-          { sha256: source.sha256, within: runDir },
+          {
+            ...(fps !== undefined ? { fps } : {}),
+            ...(timing !== undefined ? { timing } : {}),
+            sha256: source.sha256,
+            within: runDir,
+          },
         );
         sources.push(...rendered.map((clip) => frameClip(c.id, clip, source)));
         renderMs += Date.now() - began;

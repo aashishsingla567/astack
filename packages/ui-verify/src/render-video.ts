@@ -1,7 +1,6 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
 import {
   bundleDocumentPath,
   bundleMetaSchema,
@@ -10,7 +9,8 @@ import {
   resolveBundleSource,
   streamBundleDocumentFromMeta,
 } from "./bundle.ts";
-import { hash, readJSON } from "./core.ts";
+import { hash, readJSON } from "./proc.ts";
+import { launchChromium } from "./project.ts";
 import { replayPlayerHTML } from "./replay-player.ts";
 import { validateRecording } from "./replay.ts";
 import { encodeClips, type Clip } from "./encode.ts";
@@ -19,6 +19,8 @@ import { recordedViewport } from "./rrweb-events.ts";
 import type { Browser } from "@playwright/test";
 import { parse } from "./schema.ts";
 import { isRecord, type Recording, type ReplayDocument, type RrwebEvent } from "./types.ts";
+
+export { launchChromium };
 
 export const renderFps = 10;
 // Ten minutes of output; a longer replay needs a narrower scope rather than a huge frame dump.
@@ -33,32 +35,6 @@ export interface RenderedClip {
   replayStart: number;
   replayEnd: number;
   skippedSeconds: number;
-}
-
-function isPlaywrightModule(
-  value: unknown,
-): value is { chromium: { launch: () => Promise<Browser> } } {
-  if ((typeof value !== "object" && typeof value !== "function") || value === null) {
-    return false;
-  }
-  if (!("chromium" in value)) return false;
-  const chromium = value.chromium;
-  return (
-    typeof chromium === "object" &&
-    chromium !== null &&
-    "launch" in chromium &&
-    typeof chromium.launch === "function"
-  );
-}
-
-/** Launches Chromium from the project's own `@playwright/test` dependency. */
-export async function launchChromium(root = process.cwd()): Promise<Browser> {
-  const require = createRequire(path.join(root, "package.json"));
-  const mod: unknown = require("@playwright/test");
-  if (!isPlaywrightModule(mod)) {
-    throw new Error("Invalid @playwright/test module: missing chromium.launch");
-  }
-  return mod.chromium.launch();
 }
 
 /** Reads a bundle or replay file through `bundle.ts`, verifying its hash when provided. */
@@ -160,7 +136,17 @@ export async function renderReplayFrames(
   browser: Browser,
   source: Recording | string,
   outDir: string,
-  { fps = renderFps, sha256, within }: { fps?: number; sha256?: string; within?: string } = {},
+  {
+    fps = renderFps,
+    timing = "skip-idle",
+    sha256,
+    within,
+  }: {
+    fps?: number;
+    timing?: "skip-idle" | "real";
+    sha256?: string;
+    within?: string;
+  } = {},
 ): Promise<RenderedClip[]> {
   const docs = await openDocumentSource(source, { sha256, within });
   const html = await replayPlayerHTML();
@@ -254,7 +240,8 @@ export async function renderReplayFrames(
       );
       // Same first frame the player shows: after the snapshot has been applied.
       const from = Math.min(total, snapshot.timestamp - start + 1);
-      const offsets = frameOffsets(doc.events, { from, to: total, fps });
+      const skipThreshold = timing === "real" ? Number.POSITIVE_INFINITY : inactivePeriodThreshold;
+      const offsets = frameOffsets(doc.events, { from, to: total, fps, threshold: skipThreshold });
       frameCount += offsets.length;
       if (frameCount > maxFrames) {
         throw new Error("Replay is too long to render; narrow the scope of the case");
@@ -276,7 +263,10 @@ export async function renderReplayFrames(
           await frame.screenshot({ type: "jpeg", quality: 92, animations: "disabled" }),
         );
       }
-      const skipped = inactiveSpans(doc.events, { from }).reduce((sum, [a, b]) => sum + b - a, 0);
+      const skipped = inactiveSpans(doc.events, { from, threshold: skipThreshold }).reduce(
+        (sum, [a, b]) => sum + b - a,
+        0,
+      );
       clips.push({
         documentIndex: index,
         dir,
@@ -331,7 +321,15 @@ export async function renderVideo(
     caseId,
     browser,
     maxBytes = 8_000_000,
-  }: { caseId?: string; browser: Browser; maxBytes?: number },
+    fps = renderFps,
+    timing = "skip-idle",
+  }: {
+    caseId?: string;
+    browser: Browser;
+    maxBytes?: number;
+    fps?: number;
+    timing?: "skip-idle" | "real";
+  },
 ) {
   replay = path.resolve(replay);
   const sources: Array<{ caseId: string; label: string; file: string; sha256?: string }> = [];
@@ -415,7 +413,7 @@ export async function renderVideo(
         browser,
         source.file,
         path.join(tempDir, source.caseId),
-        { sha256: source.sha256 },
+        { fps, timing, sha256: source.sha256 },
       );
       renderMs += Date.now() - began;
       clips.push(

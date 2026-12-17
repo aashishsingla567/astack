@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import {
   bundleDigest,
   copyBundle,
@@ -17,11 +18,9 @@ import {
   streamBundleDocuments,
   writeBundleFromRecording,
 } from "../../src/bundle.ts";
-import { gzipSync } from "node:zlib";
-import { readReplayReceipt, writeReplay } from "../../src/replay.ts";
-import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
+import { renderCheckVerdicts, type CheckBundleInfo } from "../../src/check.ts";
+import { writeReplay } from "../../src/replay.ts";
 import { isRecord } from "../../src/schema.ts";
-import type { TestAttempt } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -159,7 +158,7 @@ test("bundle writer streams >128 documents and >20,000 events into doc-<n>.jsonl
   assert.match(timeline, /https:\/\/fixture\.test\/doc\/135\?token=raw/);
 });
 
-test("bundle writer truncates on compressed byte budget, writes truncated meta, and reconciles as truncated", async () => {
+test("bundle writer truncates on compressed byte budget, writes truncated meta, and verdict renders exit 2", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-trunc-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   const caseBundle = path.join(root, "source-bundle");
@@ -231,43 +230,38 @@ test("bundle writer truncates on compressed byte budget, writes truncated meta, 
   assert.equal(rec.truncated, true);
   assert.equal(rec.documents[0]?.events.some((e) => e.timestamp === 4500), false);
 
-  const runRoot = path.join(root, "run");
-  await fs.mkdir(runRoot, { recursive: true });
-  const stagedSource = path.join(runRoot, "pw-output", "replay-bundle");
-  await fs.cp(caseBundle, stagedSource, { recursive: true });
-
-  const contract: ReconcileContract = {
-    root: runRoot,
-    profile: { replay: { provider: "rrweb" } },
-    manifest: {
-      cases: [{ id: "CASE-1", file: "spec.mjs", evidence: "page-video", minimumVideos: 1 }],
-    },
-  };
-  const attempt: TestAttempt = {
-    id: "CASE-1",
-    file: path.join(runRoot, "spec.mjs"),
-    status: "passed",
-    expectedStatus: "passed",
-    assertions: 1,
-    attachments: [
+  const verdicts = renderCheckVerdicts({
+    records: [
       {
-        name: "rrweb-replay",
-        path: path.join(stagedSource, "meta.json"),
-        contentType: "application/json",
+        kind: "test",
+        caseId: "CASE-1",
+        testId: "t-trunc",
+        titlePath: ["spec.ts", "trunc"],
+        title: "spec > trunc",
+        status: "passed",
+        expectedStatus: "passed",
+        durationMs: 100,
+        bundlePath: caseBundle,
       },
     ],
-  };
-  const reconciled = await reconcile(contract, { status: "passed", tests: [attempt] }, runRoot, {
-    runId: "run-trunc",
+    bundles: new Map<string, CheckBundleInfo>([
+      [
+        "CASE-1",
+        {
+          status: finalized.status,
+          bytes: finalized.documents.reduce((sum, d) => sum + d.bytes, 0),
+          atMs: finalized.atMs,
+          captureErrors: finalized.captureErrors ?? [],
+        },
+      ],
+    ]),
+    runDirDisplay: ".ui-verify/runs/run-trunc",
   });
-  assert.equal(reconciled.truncated, true);
-  assert.equal(reconciled.cases[0]?.replay?.status, "truncated");
-  assert.equal(reconciled.cases[0]?.replay?.atMs, 3500);
-  assert.equal(reconciled.cases[0]?.evidenceStatus, "incomplete");
-  assert.match(reconciled.cases[0]?.reasons.join(" ") ?? "", /Compressed capture budget exceeded/);
+  assert.equal(verdicts.exitCode, 2);
+  assert.match(verdicts.text, /ERROR Capture bundle for spec > trunc was truncated at 3500 ms/);
 });
 
-test("bundle writer catches stream errors without uncaught exceptions and reconcile rejects error bundles", async () => {
+test("bundle writer catches stream errors without uncaught exceptions and verdict rejects error bundles", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-err-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   const caseBundle = path.join(root, "source-bundle");
@@ -347,36 +341,36 @@ test("bundle writer catches stream errors without uncaught exceptions and reconc
   const errMeta = await errWriter.finalize();
   assert.equal(errMeta.status, "error");
   assert.deepEqual(errMeta.captureErrors, ["Simulated sink write failure"]);
-  await fs.cp(errMetaDir, stagedSource, { recursive: true });
 
-  const contract: ReconcileContract = {
-    root: runRoot,
-    profile: { replay: { provider: "rrweb" } },
-    manifest: {
-      cases: [{ id: "CASE-ERR", file: "spec.mjs", evidence: "page-video", minimumVideos: 1 }],
-    },
-  };
-  const attempt: TestAttempt = {
-    id: "CASE-ERR",
-    file: path.join(runRoot, "spec.mjs"),
-    status: "passed",
-    expectedStatus: "passed",
-    assertions: 1,
-    attachments: [
+  const verdicts = renderCheckVerdicts({
+    records: [
       {
-        name: "rrweb-replay",
-        path: path.join(stagedSource, "meta.json"),
-        contentType: "application/json",
+        kind: "test",
+        caseId: "CASE-ERR",
+        testId: "t-err",
+        titlePath: ["spec.ts", "err"],
+        title: "spec > err",
+        status: "passed",
+        expectedStatus: "passed",
+        durationMs: 100,
+        bundlePath: errMetaDir,
       },
     ],
-  };
-  const reconciled = await reconcile(contract, { status: "passed", tests: [attempt] }, runRoot, {
-    runId: "run-err",
+    bundles: new Map<string, CheckBundleInfo>([
+      [
+        "CASE-ERR",
+        {
+          status: errMeta.status,
+          bytes: errMeta.documents.reduce((sum, d) => sum + d.bytes, 0),
+          atMs: errMeta.atMs,
+          captureErrors: errMeta.captureErrors ?? [],
+        },
+      ],
+    ]),
+    runDirDisplay: ".ui-verify/runs/run-err",
   });
-  assert.equal(reconciled.captureError, true);
-  assert.equal(reconciled.cases[0]?.replay?.status, "error");
-  assert.equal(reconciled.cases[0]?.evidenceStatus, "incomplete");
-  assert.match(reconciled.cases[0]?.reasons.join(" ") ?? "", /Capture error: Simulated sink write failure/);
+  assert.equal(verdicts.exitCode, 2);
+  assert.match(verdicts.text, /ERROR Capture error for spec > err: Simulated sink write failure/);
 });
 
 test("bundle records per-document sha256 on stream close and rejects tampered documents or missing digests", async () => {
@@ -461,40 +455,6 @@ test("bundle records per-document sha256 on stream close and rejects tampered do
   const reportMeta = await readBundleMeta(reportDir);
   const playerHtml = await fs.readFile(path.join(reportDir, "replay.html"), "utf8");
   assert.ok(playerHtml.includes(`<!-- ui-verify:bundle:${bundleDigest(reportMetaBytes, reportMeta)} -->`));
-
-  // readReplayReceipt rejects a tampered doc even when receipt path is valid.
-  const stageRoot = path.join(root, "stage");
-  const stagedBundle = path.join(stageRoot, "pw-bundle");
-  await writeBundleFromRecording(
-    {
-      version: 1,
-      provider: "rrweb",
-      recorderVersion: "2.2.0",
-      runId: "run-stage",
-      caseId: "CASE-STAGE",
-      source: "automated",
-      documents: [
-        {
-          documentId: "50000000-0000-4000-8000-000000000002",
-          url: "https://fixture.test/",
-          events: [
-            { type: 2, timestamp: 1000, data: {} },
-            { type: 5, timestamp: 1100, data: { tag: "ui-verify", payload: { kind: "end" } } },
-          ],
-        },
-      ],
-    },
-    stagedBundle,
-    { caseId: "CASE-STAGE" },
-  );
-  await fs.writeFile(path.join(stagedBundle, "doc-1.jsonl.gz"), gzipSync(tamperedLine));
-  await assert.rejects(
-    readReplayReceipt({ path: path.join(stagedBundle, "meta.json") }, stageRoot, {
-      runId: "run-stage",
-      caseId: "CASE-STAGE",
-    }),
-    /Replay changed after recording/,
-  );
 });
 
 test("streamBundleDocumentFromMeta enforces digests against verified meta and page truncation avoids fake budget timestamps", async () => {
@@ -542,16 +502,4 @@ test("streamBundleDocumentFromMeta enforces digests against verified meta and pa
     })(),
     /missing sha256/,
   );
-
-  const runRoot = path.join(root, "run");
-  await fs.mkdir(runRoot, { recursive: true });
-  const stagedSource = path.join(runRoot, "pw-output", "replay-bundle");
-  await fs.cp(bundleDir, stagedSource, { recursive: true });
-  const receipt = await readReplayReceipt({ path: path.join(stagedSource, "meta.json") }, runRoot, {
-    runId: "run-page-trunc",
-    caseId: "CASE-PAGE-TRUNC",
-  });
-  assert.equal(receipt.status, "truncated");
-  assert.equal(receipt.atMs, undefined);
-  assert.equal(receipt.reason, "Capture truncated");
 });

@@ -1,6 +1,5 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
@@ -8,11 +7,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { openBundleWriter, readBundleAsRecording, readBundleMeta } from "../../src/bundle.ts";
-import { command, readJSON, writeJSON } from "../../src/core.ts";
+import { command, readJSON, writeJSON } from "../../src/proc.ts";
 import { observeReplay } from "../../src/replay.ts";
 import { EventType } from "../../src/rrweb-events.ts";
-import { isRecord } from "../../src/schema.ts";
-import type { RrwebEvent } from "../../src/types.ts";
+import { isRecord, parse } from "../../src/schema.ts";
+import { verdictRecordSchema, type RrwebEvent } from "../../src/types.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cliPath = path.join(packageDir, "src/cli.ts");
@@ -199,8 +198,8 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   assert.match(secondDoc.url ?? "", /\/second$/);
 }, 60_000);
 
-test("cli run exits 2 and writes truncated bundle meta when compressed budget is exceeded", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-cli-trunc-"));
+test("examples/fixture check prints PASS lines and RESULT, writes bundles and verdicts.jsonl, and encodes video", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fixture-check-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   await fs.cp(fixtureDir, root, { recursive: true });
   await writeJSON(path.join(root, "package.json"), { type: "module" });
@@ -209,204 +208,102 @@ test("cli run exits 2 and writes truncated bundle meta when compressed budget is
     path.join(root, "node_modules"),
     "dir",
   );
-
-  const noise = randomBytes(180_000).toString("base64");
-  await fs.writeFile(
-    path.join(root, "tests/form.spec.ts"),
-    `import { test as base, expect } from "@playwright/test";
-
-const captureModule = await import(process.env.UI_VERIFY_CAPTURE_MODULE ?? ${JSON.stringify(path.join(packageDir, "src/capture.ts"))});
-const test = captureModule.withEvidence(base);
-
-test("[OVERFLOW-1] overflow compressed ceiling", async ({ evidence }) => {
-  const page = await evidence.page();
-  await page.goto("/");
-  await page.evaluate((payload) => {
-    const div = document.createElement("div");
-    div.textContent = payload;
-    document.body.appendChild(div);
-  }, ${JSON.stringify(noise)});
-  await page.waitForTimeout(300);
-  await expect(page.getByRole("heading")).toBeVisible();
-  await evidence.stop(page);
-});
-`,
-  );
-  await writeJSON(path.join(root, "manifest.json"), {
-    version: 1,
-    cases: [
-      {
-        id: "OVERFLOW-1",
-        file: "tests/form.spec.ts",
-        requirement: "Verify compressed byte ceiling stops capture cleanly",
-        expected: "Exceeds 100KB ceiling and sets truncated meta",
-        evidence: "page-video",
-      },
-    ],
-    helpers: ["server.ts"],
-  });
-
-  const profilePath = path.join(root, "ui-verify.project.json");
-  const profileRaw: unknown = await readJSON(profilePath);
-  assert.ok(isRecord(profileRaw));
-  await writeJSON(profilePath, {
-    ...profileRaw,
-    runCommand: [
-      "node",
-      path.join(packageDir, "node_modules/@playwright/test/cli.js"),
-      "test",
-      "--config",
-      "{OVERLAY}",
-    ],
-    replay: { provider: "rrweb", maxBytes: 100_000 },
-  });
-
-  const contractPath = path.join(root, ".ui-verify/contract.json");
-  const frozen = await command(
-    [
-      process.execPath,
-      "run",
-      cliPath,
-      "freeze",
-      "--profile",
-      profilePath,
-      "--manifest",
-      path.join(root, "manifest.json"),
-      "--out",
-      contractPath,
-    ],
-    { cwd: root },
-  );
-  assert.equal(frozen.code, 0);
-
-  const runOut = await command(
-    [process.execPath, "run", cliPath, "run", "--contract", contractPath],
-    { cwd: root, allowFailure: true },
-  );
-  const summary: unknown = JSON.parse(runOut.stdout);
-  const runDir = isRecord(summary) && typeof summary.runDir === "string" ? summary.runDir : "";
-  const processLog = runDir
-    ? await fs.readFile(path.join(runDir, "result.json"), "utf8").catch(() => "")
-    : "";
-  assert.equal(
-    runOut.code,
-    2,
-    `expected exit code 2 on truncated bundle, got ${runOut.code}: ${runOut.stderr}\n${runOut.stdout}\n${processLog}`,
-  );
-  assert.ok(runDir);
-  const resultJson: unknown = await readJSON(path.join(runDir, "result.json"));
-  assert.ok(isRecord(resultJson) && Array.isArray(resultJson.cases));
-  assert.equal(resultJson.truncated, true);
-  const firstCase = resultJson.cases[0];
-  assert.ok(isRecord(firstCase) && isRecord(firstCase.replay));
-  assert.equal(firstCase.replay.status, "truncated");
-  assert.equal(typeof firstCase.replay.atMs, "number");
-
-  const caseMeta = await readBundleMeta(path.join(runDir, "cases/OVERFLOW-1"));
-  assert.equal(caseMeta.status, "truncated");
-  assert.equal(typeof caseMeta.atMs, "number");
-}, 60_000);
-
-test("examples/fixture captures all cases including POPUP-OPEN via replay-only capture and packages review.mp4", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fixture-e2e-"));
-  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.cp(fixtureDir, root, { recursive: true });
-  await writeJSON(path.join(root, "package.json"), { type: "module" });
   const specPath = path.join(root, "tests/form.spec.ts");
   const originalSpec = await fs.readFile(specPath, "utf8");
   await fs.writeFile(
     specPath,
-    originalSpec
-      .replace('import type { withEvidence as WithEvidenceFn } from "../../../src/capture.ts";\n', "")
-      .replace('process.env.UI_VERIFY_CAPTURE_MODULE ?? "../../../src/capture.ts"', 'process.env.UI_VERIFY_CAPTURE_MODULE ?? ""')
-      .replace(
-        "value is { withEvidence: typeof WithEvidenceFn }",
-        "value is { withEvidence: (b: typeof base) => typeof base }",
-      ),
+    originalSpec.replace(
+      "@aashishsingla567/ui-verify/playwright",
+      path.join(packageDir, "src/capture/fixture.ts"),
+    ),
   );
+
+  const lookOut = await command([process.execPath, "run", cliPath, "look", "/"], {
+    cwd: root,
+  });
+  assert.equal(lookOut.code, 0);
+  assert.match(lookOut.stdout, /^PAGE http:\/\/127\.0\.0\.1:\d+\//m);
+  assert.match(lookOut.stdout.trimEnd(), /RESULT 1 page, 0 grids$/);
+
+  const checkOut = await command([process.execPath, "run", cliPath, "check"], {
+    cwd: root,
+  });
+  assert.equal(checkOut.code, 0);
+  const lines = checkOut.stdout.trimEnd().split("\n");
+  assert.ok(lines.length <= 12, `expected <= 12 lines, got ${lines.length}:\n${checkOut.stdout}`);
+  const passLines = lines.filter((l) => l.startsWith("PASS "));
+  assert.equal(passLines.length, 3);
+  const runLine = lines.find((l) => l.startsWith("RUN "));
+  assert.ok(runLine, `missing RUN line in:\n${checkOut.stdout}`);
+  assert.equal(lines.at(-1), "RESULT 3 passed");
+
+  const runRel = runLine.slice(4).split(/\s{2,}/)[0]?.trim();
+  assert.ok(runRel);
+  const runDir = path.resolve(root, runRel);
+
+  const verdictsText = await fs.readFile(path.join(runDir, "verdicts.jsonl"), "utf8");
+  const verdicts = verdictsText
+    .trim()
+    .split("\n")
+    .map((line) => parse(verdictRecordSchema, JSON.parse(line), "verdicts.jsonl line"));
+  assert.equal(verdicts.length, 3);
+  for (const v of verdicts) {
+    assert.equal(v.kind, "test");
+    assert.equal(v.status, "passed");
+    assert.ok(v.bundlePath);
+    const meta = await readBundleMeta(v.bundlePath);
+    assert.equal(meta.status, "recorded");
+  }
+  const popupVerdict = verdicts.find(
+    (v) => v.kind === "test" && v.title.includes("both source pages retain evidence"),
+  );
+  assert.ok(popupVerdict && popupVerdict.kind === "test" && popupVerdict.bundlePath);
+  const popupMeta = await readBundleMeta(popupVerdict.bundlePath);
+  assert.ok(popupMeta.documents.length >= 2);
+
+  const resultJson: unknown = await readJSON(path.join(runDir, "result.json"));
+  assert.ok(isRecord(resultJson) && resultJson.executionStatus === "passed");
+  assert.equal(resultJson.evidenceStatus, "complete-per-page");
+
+  const videoOut = await command([process.execPath, "run", cliPath, "video", runDir], {
+    cwd: root,
+  });
+  assert.equal(videoOut.code, 0);
+  assert.match(videoOut.stdout, /^FILE .*review\.mp4$/m);
+  assert.equal(videoOut.stdout.trimEnd().split("\n").at(-1), "RESULT 1 video encoded");
+  await fs.access(path.join(runDir, "review.mp4"));
+}, 90_000);
+
+test("cli check reports FAIL with Named things here and exits 1 on locator failure", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fixture-fail-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.cp(fixtureDir, root, { recursive: true });
+  await writeJSON(path.join(root, "package.json"), { type: "module" });
   await fs.symlink(
     path.join(packageDir, "node_modules"),
     path.join(root, "node_modules"),
     "dir",
   );
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { expect, test } from ${JSON.stringify(path.join(packageDir, "src/capture/fixture.ts"))};
 
-  const profilePath = path.join(root, "ui-verify.project.json");
-  const profileRaw: unknown = await readJSON(profilePath);
-  assert.ok(isRecord(profileRaw));
-  assert.equal("nativeVideo" in profileRaw, false);
-  await writeJSON(profilePath, {
-    ...profileRaw,
-    runCommand: [
-      "node",
-      path.join(packageDir, "node_modules/@playwright/test/cli.js"),
-      "test",
-      "--config",
-      "{OVERLAY}",
-    ],
+test("fails on missing button", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Missing" })).toBeVisible({ timeout: 300 });
+});
+`,
+  );
+
+  const checkOut = await command([process.execPath, "run", cliPath, "check"], {
+    cwd: root,
+    allowFailure: true,
   });
-
-  const contractPath = path.join(root, ".ui-verify/contract.json");
-  const frozen = await command(
-    [
-      process.execPath,
-      "run",
-      cliPath,
-      "freeze",
-      "--profile",
-      profilePath,
-      "--manifest",
-      path.join(root, "manifest.json"),
-      "--out",
-      contractPath,
-    ],
-    { cwd: root },
-  );
-  assert.equal(frozen.code, 0);
-
-  const runOut = await command(
-    [process.execPath, "run", cliPath, "run", "--contract", contractPath],
-    { cwd: root, allowFailure: true },
-  );
-  const summary: unknown = JSON.parse(runOut.stdout);
-  assert.ok(isRecord(summary) && typeof summary.runDir === "string");
-  const resultJson: unknown = await readJSON(path.join(summary.runDir, "result.json"));
-  assert.equal(
-    runOut.code,
-    0,
-    `expected exit 0 on fixture run, got ${runOut.code}: ${runOut.stderr}\n${runOut.stdout}\n${JSON.stringify(resultJson, null, 2)}`,
-  );
-  assert.ok(isRecord(resultJson) && Array.isArray(resultJson.cases));
-  assert.equal(
-    resultJson.evidenceStatus,
-    "complete-per-page",
-    JSON.stringify(resultJson.cases, null, 2),
-  );
-  assert.deepEqual(resultJson.counts, {
-    passed: 4,
-    failed: 0,
-    blocked: 0,
-    skipped: 0,
-    cancelled: 0,
-    unverified: 0,
-  });
-  const popupCase = resultJson.cases.find((c) => isRecord(c) && c.id === "POPUP-OPEN");
-  assert.ok(popupCase && isRecord(popupCase) && isRecord(popupCase.replay));
-  assert.equal(popupCase.outcome, "passed");
-  assert.equal(popupCase.replay.status, "recorded");
-  assert.ok(typeof popupCase.replay.documents === "number" && popupCase.replay.documents >= 2);
-  const popupMeta = await readBundleMeta(path.join(summary.runDir, "cases/POPUP-OPEN"));
-  assert.equal(popupMeta.status, "recorded");
-
-  const pkgOut = await command(
-    [process.execPath, "run", cliPath, "package", "--run", summary.runDir],
-    { cwd: root },
-  );
-  assert.equal(pkgOut.code, 0);
-  const reviewJson: unknown = await readJSON(path.join(summary.runDir, "review.json"));
-  assert.ok(isRecord(reviewJson));
-  assert.equal(reviewJson.source, "rrweb-replay");
-  await fs.access(path.join(summary.runDir, "review.mp4"));
-}, 90_000);
+  assert.equal(checkOut.code, 1);
+  assert.match(checkOut.stdout, /^FAIL form > fails on missing button/m);
+  assert.match(checkOut.stdout, /Named things here:.*button "Save account"/);
+  assert.equal(checkOut.stdout.trimEnd().split("\n").at(-1), "RESULT 0 passed, 1 failed");
+}, 60_000);
 
 test("page sink rejection sets deliveryError, stops sending, and marks bundle status error", async () => {
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-stream-err-"));

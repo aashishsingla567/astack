@@ -4,19 +4,16 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
 import { DEFAULT_BUNDLE_MAX_BYTES, openBundleWriter, readBundleMeta } from "../../src/bundle.ts";
 import {
   replayConfig,
-  readReplayReceipt,
   readableTimeline,
-  importReplay,
   observeReplay,
+  writeReplay,
   type ReplayBrowserContext,
   type ReplayPageLike,
 } from "../../src/replay.ts";
-import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
-import type { Recording, RrwebEvent, TestAttachment, TestAttempt } from "../../src/types.ts";
+import type { Recording, RrwebEvent } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -129,50 +126,27 @@ test("local recorder config defaults to 1 GiB compressed and rejects removed/das
   ])
     assert.throws(() => replayConfig(config));
 });
-test("receipt identity/path validation, durable local files and unsafe text stays data", async () => {
+test("writeReplay writes durable local files and unsafe text stays escaped data", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  const file = path.join(root, "receipt.json"),
-    expected = {
-      runId: "run-one",
-      caseId: "CASE-1",
-      details: {
-        outcome: "failed",
-        requirement: "</script><script>alert(1)</script>",
-        expected: "Saved amount 42",
-      },
-    };
-  await fs.writeFile(file, JSON.stringify([recording()]));
-  const result = await readReplayReceipt({ path: file }, root, expected);
+  const outDir = path.join(root, "out");
+  const result = await writeReplay(recording(), outDir, "case-1", {
+    outcome: "failed",
+    requirement: "</script><script>alert(1)</script>",
+    expected: "Saved amount 42",
+  });
   assert.equal(result.status, "recorded");
   assert.match(
-    await fs.readFile(path.join(root, result.files.timeline), "utf8"),
+    await fs.readFile(path.join(outDir, result.files.timeline), "utf8"),
     /Saved amount 40/,
   );
   assert.ok(result.files.bundle);
   assert.ok(result.files.player);
   assert.ok(
-    !(await fs.readFile(path.join(root, result.files.player), "utf8")).includes(
+    !(await fs.readFile(path.join(outDir, result.files.player), "utf8")).includes(
       "</script><script>alert(1)",
     ),
   );
-  await assert.rejects(
-    readReplayReceipt({ path: file }, root, { ...expected, runId: "other" }),
-    /identity/,
-  );
-  await assert.rejects(
-    readReplayReceipt({ path: file }, path.join(root, "replays"), expected),
-    /outside/,
-  );
-  const pointer = path.join(root, "pointer.json");
-  await fs.writeFile(
-    pointer,
-    JSON.stringify({ version: 1, kind: "bundle-receipt", bundleDir: os.tmpdir() }),
-  );
-  await assert.rejects(readReplayReceipt({ path: pointer }, root, expected), /outside/);
-  const compressed = path.join(root, "manual.json.gz");
-  await fs.writeFile(compressed, gzipSync(JSON.stringify(recording())));
-  assert.equal((await importReplay(compressed, path.join(root, "imported"))).status, "recorded");
 });
 test("timeline bounds model input and makes partial/missing snapshots explicit", () => {
   const replay = recording();
@@ -191,87 +165,6 @@ test("timeline bounds model input and makes partial/missing snapshots explicit",
   assert.ok(readableTimeline(replay).length < 33_000);
   assert.match(readableTimeline(replay), /Timeline limited/);
 });
-test("optional replay failure does not change assertions; failed attempts retain valid replay", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-reconcile-replay-"));
-  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  const file = path.join(root, "receipt.json");
-  await fs.writeFile(file, JSON.stringify([recording()]));
-  const contract: ReconcileContract = {
-    root,
-    profile: { replay: { provider: "rrweb" } },
-    manifest: { cases: [{ id: "CASE-1", file: "spec.mjs", evidence: "none" }] },
-  };
-  const attachments: TestAttachment[] = [];
-  const attempt: TestAttempt = {
-    id: "CASE-1",
-    file: path.join(root, "spec.mjs"),
-    status: "passed",
-    expectedStatus: "passed",
-    assertions: 1,
-    attachments,
-  };
-  const summarize = (tests: TestAttempt[]) =>
-    reconcile(contract, { status: "passed", tests }, root, { runId: "run-one" });
-  let result = await summarize([attempt]);
-  assert.equal(result.cases[0]?.outcome, "passed");
-  assert.equal(result.cases[0]?.replay?.status, "unavailable");
-  attempt.attachments = [{ name: "rrweb-replay", path: file, contentType: "application/json" }];
-  result = await summarize([{ ...attempt, status: "failed" }]);
-  assert.equal(result.cases[0]?.outcome, "failed");
-  assert.equal(result.cases[0]?.replay?.status, "recorded");
-  assert.equal((await summarize([attempt, attempt])).cases[0]?.replay?.status, "unavailable");
-  await fs.writeFile(file, "invalid json");
-  result = await summarize([attempt]);
-  assert.equal(result.cases[0]?.outcome, "passed");
-  assert.equal(result.cases[0]?.replay?.status, "unavailable");
-});
-test("with rrweb the replay is the recording: complete only when recorded, no native video needed", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-evidence-"));
-  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  const file = path.join(root, "receipt.json");
-  await fs.writeFile(file, JSON.stringify([recording()]));
-  const contract: ReconcileContract = {
-    root,
-    profile: { replay: { provider: "rrweb" } },
-    manifest: {
-      cases: [{ id: "CASE-1", file: "spec.mjs", evidence: "page-video", minimumVideos: 1 }],
-    },
-  };
-  const attempt: TestAttempt = {
-    id: "CASE-1",
-    file: path.join(root, "spec.mjs"),
-    status: "passed",
-    expectedStatus: "passed",
-    assertions: 1,
-    attachments: [{ name: "rrweb-replay", path: file, contentType: "application/json" }],
-  };
-  const run = (tests: TestAttempt[]) =>
-    reconcile(contract, { status: "passed", tests }, root, { runId: "run-one" });
-  let result = await run([attempt]);
-  assert.equal(result.cases[0]?.evidenceStatus, "complete-per-page");
-  assert.equal(result.evidenceStatus, "complete-per-page");
-  // Even without profile.replay specified in the contract, page-video requires rrweb replay.
-  result = await reconcile(
-    { ...contract, profile: {} },
-    { status: "passed", tests: [{ ...attempt, attachments: [] }] },
-    root,
-    { runId: "run-one" },
-  );
-  assert.equal(result.cases[0]?.evidenceStatus, "incomplete");
-  // A recording that lost its final flush is partial and does not count as complete evidence.
-  const partial = recording();
-  const partialDoc = partial.documents[0];
-  assert.ok(partialDoc);
-  partialDoc.events.pop();
-  await fs.writeFile(file, JSON.stringify([partial]));
-  result = await run([attempt]);
-  assert.equal(result.cases[0]?.replay?.status, "partial");
-  assert.equal(result.cases[0]?.evidenceStatus, "incomplete");
-  assert.match(result.cases[0]?.reasons.join() ?? "", /Recording is partial/);
-  result = await run([{ ...attempt, attachments: [] }]);
-  assert.equal(result.cases[0]?.evidenceStatus, "incomplete");
-});
-
 test("observeReplay records binding errors, invalid batches, and page deliveryError as capture errors", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-err-"));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
@@ -282,7 +175,6 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
       documentId: string;
       eventCount: number;
       truncated: boolean;
-      storageError: string | null;
       deliveryError: string | null;
     },
   ) => {
@@ -392,7 +284,6 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
     documentId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
     eventCount: 1,
     truncated: true,
-    storageError: null,
     deliveryError: "Error: sink rejected",
   });
   const stopped = await pageErrCase.stop();

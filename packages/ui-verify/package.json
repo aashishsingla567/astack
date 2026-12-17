@@ -16,7 +16,7 @@
     "test": "bun test ./test/unit",
     "test:browser": "bun test ./test/browser",
     "test:fidelity": "bun test ./test/fidelity",
-    "doctor": "bun run src/cli.ts doctor --self"
+    "doctor": "bun run src/cli.ts doctor"
   },
   "dependencies": {
     "rrweb": "2.2.0",

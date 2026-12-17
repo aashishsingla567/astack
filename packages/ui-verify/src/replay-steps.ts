@@ -11,7 +11,7 @@ import {
   resolveBundleSource,
 } from "./bundle.ts";
 import { validateRecording } from "./replay.ts";
-import { hash, writeJSON } from "./core.ts";
+import { hash, writeJSON } from "./proc.ts";
 import { parse } from "./schema.ts";
 import type { Browser } from "@playwright/test";
 import {

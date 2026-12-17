@@ -1,8 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
-import assets from "./replay-assets.ts";
+import { fileURLToPath } from "node:url";
+import { rrwebAssets } from "./project.ts";
 import { inactivePeriodThreshold, skipPlayMs } from "./replay-skip.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Writes the standalone rrweb-player static site without any embedded session data. */
 export async function writeReplayPlayer(outDir: string) {
@@ -14,11 +17,12 @@ export async function writeReplayPlayer(outDir: string) {
 
 /** Builds the self-contained HTML for the standalone rrweb-player UI. */
 export async function replayPlayerHTML(): Promise<string> {
+  const assets = rrwebAssets();
   const require = createRequire(import.meta.url);
   const dist = path.dirname(require.resolve("rrweb-player"));
   const runtime = await fs.readFile(path.join(dist, "rrweb-player.umd.min.cjs"), "utf8");
   const css = await fs.readFile(path.join(dist, "style.min.css"), "utf8");
-  const shellCSS = await fs.readFile(assets.css, "utf8");
+  const shellCSS = await fs.readFile(path.join(here, "replay-player.css"), "utf8");
   const notices = await fs.readFile(assets.notices, "utf8");
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; frame-src about: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">

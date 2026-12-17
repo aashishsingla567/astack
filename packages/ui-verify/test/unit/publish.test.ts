@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { writeJSON, readJSON, hash } from "../../src/core.ts";
-import { publish, stableMarker } from "../../src/publish.ts";
+import { command, writeJSON, readJSON, hash } from "../../src/proc.ts";
+import { gitIdentity } from "../../src/project.ts";
+import { parsePR, publish, stableMarker } from "../../src/publish.ts";
 import { composeEvidenceComment } from "../../src/evidence-comment.ts";
 import { array, number, object, optional, parse, string } from "../../src/schema.ts";
 
@@ -158,4 +159,126 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   assert.ok(finalComment.body.includes(stableMarker));
   assert.ok(finalComment.body.includes("run-two"));
   assert.equal((finalComment.body.match(/user-attachments\/assets/g) ?? []).length, 1);
+});
+
+test("parsePR validates GitHub pull request URLs", () => {
+  assert.throws(() => parsePR("https://example.com/owner/repo/pull/1"));
+  assert.deepEqual(parsePR("https://github.com/owner/repo/pull/42"), {
+    repo: "owner/repo",
+    number: 42,
+  });
+});
+
+test("publish refuses a dirty tree and a HEAD that differs from the PR head", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-publish-git-"));
+  const prior = {
+    PATH: process.env.PATH,
+    UI_VERIFY_STATE_DIR: process.env.UI_VERIFY_STATE_DIR,
+    UI_VERIFY_MOCK_GH: process.env.UI_VERIFY_MOCK_GH,
+  };
+  cleanups.push(async () => {
+    for (const [k, v] of Object.entries(prior)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  const repo = path.join(root, "repo");
+  await fs.mkdir(repo, { recursive: true });
+  await command(["git", "init", repo]);
+  await fs.writeFile(path.join(repo, "app.txt"), "v1\n");
+  await command(["git", "add", "app.txt"], { cwd: repo });
+  await command(
+    ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "v1"],
+    { cwd: repo },
+  );
+  const firstHead = (await command(["git", "rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
+
+  await fs.writeFile(path.join(repo, "app.txt"), "v2\n");
+  await command(["git", "add", "app.txt"], { cwd: repo });
+  await command(
+    ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "v2"],
+    { cwd: repo },
+  );
+  const prHead = (await command(["git", "rev-parse", "HEAD"], { cwd: repo })).stdout.trim();
+
+  const state = path.join(root, "gh-state.json");
+  await writeJSON(state, {
+    comments: [],
+    nextId: 1,
+    pr: { state: "open", head: { sha: prHead } },
+  });
+  const ghBinDir = path.join(root, "bin");
+  await fs.mkdir(ghBinDir, { recursive: true });
+  await fs.writeFile(
+    path.join(ghBinDir, "gh"),
+    String.raw`#!/usr/bin/env node
+const fs=require('node:fs');const a=process.argv.slice(2);const s=JSON.parse(fs.readFileSync(process.env.UI_VERIFY_MOCK_GH));
+if(a[0]==='api'&&a[1]==='user')console.log('tester');
+else if(a[0]==='api'&&a[1]==='repos/owner/repo')console.log('true');
+else if(a[0]==='api'&&a[1]==='repos/owner/repo/pulls/1')console.log(JSON.stringify(s.pr));
+else{console.error('Unexpected gh call',a);process.exit(1);}
+`,
+    { mode: 0o755 },
+  );
+  process.env.PATH = `${ghBinDir}${prior.PATH ? path.delimiter + prior.PATH : ""}`;
+  process.env.UI_VERIFY_STATE_DIR = path.join(root, "locks");
+  process.env.UI_VERIFY_MOCK_GH = state;
+
+  const writeRun = async (name: string, identity: Awaited<ReturnType<typeof gitIdentity>>) => {
+    const runDir = path.join(repo, ".ui-verify", "runs", name);
+    await fs.mkdir(runDir, { recursive: true });
+    const video = Buffer.from("synthetic mp4");
+    await fs.writeFile(path.join(runDir, "review.mp4"), video);
+    await writeJSON(path.join(runDir, "review.json"), {
+      sha256: hash(video),
+      bytes: video.length,
+      duration: 1,
+    });
+    await writeJSON(path.join(runDir, "result.json"), {
+      id: name,
+      identity,
+      executionStatus: "passed",
+      evidenceStatus: "complete-per-page",
+      planned: 1,
+      counts: { passed: 1 },
+      cases: [{ id: "form-1", outcome: "passed", evidenceStatus: "complete-per-page" }],
+    });
+    return runDir;
+  };
+
+  // 1. Dirty worktree recorded in result.json is refused.
+  await fs.writeFile(path.join(repo, "app.txt"), "dirty-uncommitted\n");
+  const dirtyIdentity = await gitIdentity(repo);
+  assert.equal(dirtyIdentity.dirty, true);
+  const dirtyRun = await writeRun("run-dirty", dirtyIdentity);
+  await assert.rejects(
+    publish(dirtyRun, "https://github.com/owner/repo/pull/1"),
+    /not a clean verification/,
+  );
+
+  // 2. Clean run from PR head, later dirtied in repo, is also refused.
+  await command(["git", "checkout", "--", "app.txt"], { cwd: repo });
+  const cleanPrIdentity = await gitIdentity(repo);
+  assert.equal(cleanPrIdentity.dirty, false);
+  assert.equal(cleanPrIdentity.head, prHead);
+  const cleanRun = await writeRun("run-clean-then-dirty", cleanPrIdentity);
+  await fs.writeFile(path.join(repo, "untracked.ts"), "export const x = 1;\n");
+  await assert.rejects(
+    publish(cleanRun, "https://github.com/owner/repo/pull/1"),
+    /not a clean verification/,
+  );
+  await fs.rm(path.join(repo, "untracked.ts"));
+
+  // 3. Clean run from an older commit (HEAD !== prHead) is refused.
+  await command(["git", "checkout", firstHead], { cwd: repo });
+  const oldIdentity = await gitIdentity(repo);
+  assert.equal(oldIdentity.dirty, false);
+  assert.equal(oldIdentity.head, firstHead);
+  const staleRun = await writeRun("run-stale-head", oldIdentity);
+  await assert.rejects(
+    publish(staleRun, "https://github.com/owner/repo/pull/1"),
+    /not a clean verification/,
+  );
 });

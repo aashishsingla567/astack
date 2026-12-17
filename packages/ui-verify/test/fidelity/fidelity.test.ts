@@ -2,7 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { command, readJSON, writeJSON } from "../../src/core.ts";
+import { command, readJSON, writeJSON } from "../../src/proc.ts";
 import { launchChromium } from "../../src/render-video.ts";
 import { replayPlayerHTML } from "../../src/replay-player.ts";
 import { EventType } from "../../src/rrweb-events.ts";

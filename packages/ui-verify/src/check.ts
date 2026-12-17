@@ -224,6 +224,7 @@ export async function withApp<T>(
   try {
     const deadline = Date.now() + target.serverTimeoutMs;
     let ready = false;
+    let lastProbeError = "";
     while (Date.now() < deadline) {
       if (target.signal?.aborted) {
         throw new Error("Aborted before server readiness");
@@ -252,18 +253,21 @@ export async function withApp<T>(
           ready = true;
           break;
         }
+        lastProbeError = `HTTP ${response.status}`;
       } catch (error) {
         const msg = errorMessage(error);
         if (msg.startsWith("Server run identity mismatch")) {
           throw error;
         }
+        lastProbeError = msg;
       }
       await sleep(150);
     }
     if (!ready) {
       const tail = server.tail();
+      const reason = lastProbeError ? ` (${lastProbeError})` : "";
       throw new Error(
-        `Server did not answer at ${readyURL} within ${Math.round(target.serverTimeoutMs / 1000)}s${tail ? `:\n${tail}` : ""}`,
+        `Server did not answer at ${readyURL} within ${Math.round(target.serverTimeoutMs / 1000)}s${reason}${tail ? `:\n${tail}` : ""}`,
       );
     }
     return await work(baseURL, server.pid);
@@ -354,6 +358,8 @@ async function hashFiles(root: string, files: readonly string[]): Promise<Record
     const rel = path.relative(root, resolved);
     if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
     try {
+      const stat = await fs.stat(resolved);
+      if (!stat.isFile()) continue;
       const bytes = await fs.readFile(resolved);
       out[rel] = hash(bytes);
     } catch (error) {
@@ -438,6 +444,7 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
 
   const errors: string[] = [];
   let runnerOutput = "";
+  let runnerExitCode: number | null = null;
   let capped = false;
 
   const execute = async (signal?: AbortSignal) => {
@@ -494,6 +501,7 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
         });
         try {
           const exit = await runner.wait();
+          runnerExitCode = exit.code;
           runnerOutput = runner.tail();
           if (exit.code !== 0 && exit.code !== 1) {
             errors.push(
@@ -527,6 +535,13 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     );
   } else if (parsedVerdicts.missing && runnerOutput && errors.length > 0) {
     errors.push(runnerOutput);
+  } else if (runnerExitCode === 1 && !capped && errors.length === 0) {
+    const hasProblemVerdict = parsedVerdicts.records.some(
+      (record) => record.kind === "error" || record.status !== "passed",
+    );
+    if (!hasProblemVerdict) {
+      errors.push(runnerOutput || "Playwright runner exited with status 1");
+    }
   }
 
   const bundles = new Map<string, CheckBundleInfo>();

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { writeBundleFromRecording } from "../../src/bundle.ts";
-import { command, hash, readJSON, writeJSON } from "../../src/core.ts";
+import { command, hash, readJSON, writeJSON } from "../../src/proc.ts";
 import { packageVideo } from "../../src/media.ts";
 import { launchChromium, renderReplayFrames, renderVideo } from "../../src/render-video.ts";
 import { writeReplay } from "../../src/replay.ts";

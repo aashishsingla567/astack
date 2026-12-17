@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { command } from "./core.ts";
+import { command } from "./proc.ts";
 import { cardPNG } from "./cards.ts";
 import { isRecord, type ReviewMappingEntry } from "./types.ts";
 

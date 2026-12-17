@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { hash, writeJSON } from "../../src/core.ts";
+import { hash, writeJSON } from "../../src/proc.ts";
 import { stageReplayArtifact, replayArtifactComment } from "../../src/replay-artifact.ts";
 import { gzipSync } from "node:zlib";
 
