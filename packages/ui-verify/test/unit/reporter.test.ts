@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Reporter } from "@playwright/test/reporter";
+import type { FullProject, Reporter, Suite } from "@playwright/test/reporter";
 import { caseIdForTest, displayTitleForTest } from "../../src/capture/identity.ts";
 import UiVerifyReporter, {
+  trimErrorDetail,
   type VerdictTestCase,
   type VerdictTestResult,
 } from "../../src/capture/reporter.ts";
@@ -20,25 +21,57 @@ afterEach(async () => {
   }
 });
 
+function makeProject(name: string): FullProject {
+  return {
+    name,
+    use: {},
+    dependencies: [],
+    grep: [],
+    grepInvert: null,
+    ignoreSnapshots: false,
+    metadata: {},
+    outputDir: "/project/test-results",
+    repeatEach: 1,
+    retries: 0,
+    snapshotDir: "/project/snapshots",
+    testDir: "/project/tests",
+    testIgnore: [],
+    testMatch: [],
+    timeout: 30_000,
+  };
+}
+
+function makeSuite(projectName?: string): Suite {
+  const project = projectName ? makeProject(projectName) : undefined;
+  return {
+    allTests: () => [],
+    entries: () => [],
+    project: () => project,
+    titlePath: () => (projectName ? ["", projectName] : [""]),
+    suites: [],
+    tests: [],
+    title: projectName ?? "",
+    type: "project",
+  };
+}
+
 function makeTestCase(options: {
   id: string;
   titlePath: string[];
   projectName?: string;
   file?: string;
-  annotations?: Array<{ type: string; description?: string }>;
+  annotations?: VerdictTestCase["annotations"];
   expectedStatus?: VerdictTestCase["expectedStatus"];
   outcome?: ReturnType<VerdictTestCase["outcome"]>;
 }): VerdictTestCase {
   return {
     id: options.id,
     titlePath: () => options.titlePath,
-    ...(options.file !== undefined ? { location: { file: options.file, line: 1, column: 1 } } : {}),
+    location: { file: options.file ?? "", line: 1, column: 1 },
     annotations: options.annotations ?? [],
     expectedStatus: options.expectedStatus ?? "passed",
     outcome: () => options.outcome ?? "expected",
-    parent: {
-      project: () => (options.projectName ? { name: options.projectName } : undefined),
-    },
+    parent: makeSuite(options.projectName),
   };
 }
 
@@ -164,7 +197,7 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
     }),
   );
 
-  // 4. Locator FAIL from call log (without attachment) gets "Named things here"
+  // 4. Locator FAIL without ui-verify-named attachment does not fabricate names from the call log
   reporter.onTestEnd(
     makeTestCase({
       id: "test-4",
@@ -177,11 +210,9 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
       errors: [
         {
           message: [
-            "Error: strict mode violation: getByRole('button') resolved to 2 elements:",
-            "    1) <button>Save</button> aka getByRole('button', { name: 'Save' })",
-            "    2) <button>Cancel</button> aka getByRole('button', { name: 'Cancel' })",
+            "Error: expect(getByRole('button', { name: 'Missing' })).toBeVisible() failed",
             "Call log:",
-            "  - waiting for getByRole('button')",
+            "  - waiting for getByRole('button', { name: 'Missing' })",
             "    at /project/tests/form.spec.ts:22:3",
           ].join("\n"),
         },
@@ -221,7 +252,7 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
     .map((line): VerdictRecord => parse(verdictRecordSchema, JSON.parse(line), "verdict line"));
 
   assert.equal(lines.length, 5);
-  const [passLine, failLine, skipLine, locatorCallLogLine, locatorAttachLine] = lines;
+  const [passLine, failLine, skipLine, locatorNoAttachLine, locatorAttachLine] = lines;
   assert.ok(passLine?.kind === "test");
   assert.equal(passLine.status, "passed");
   assert.equal(passLine.title, "form > saves the amount");
@@ -240,9 +271,9 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
   assert.ok(skipLine?.kind === "test");
   assert.equal(skipLine.status, "skipped");
 
-  assert.ok(locatorCallLogLine?.kind === "test");
-  assert.equal(locatorCallLogLine.status, "failed");
-  assert.match(locatorCallLogLine.error ?? "", /Named things here:.*button "Save".*button "Cancel"/);
+  assert.ok(locatorNoAttachLine?.kind === "test");
+  assert.equal(locatorNoAttachLine.status, "failed");
+  assert.equal((locatorNoAttachLine.error ?? "").includes("Named things here:"), false);
 
   assert.ok(locatorAttachLine?.kind === "test");
   assert.equal(locatorAttachLine.status, "timedOut");
@@ -270,6 +301,49 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
       ],
     }),
   );
+
+  // 7. Unavailable ARIA snapshot preserves the failure reason in Named things here
+  reporter.onTestEnd(
+    makeTestCase({
+      id: "test-7",
+      titlePath: ["", "chromium", "form.spec.ts", "snapshot unavailable"],
+      projectName: "chromium",
+    }),
+    makeTestResult({
+      status: "timedOut",
+      duration: 1000,
+      errors: [{ message: "Test timeout of 1000ms exceeded." }],
+      attachments: [
+        {
+          name: "ui-verify-named",
+          contentType: "text/plain",
+          body: Buffer.from("unavailable (page closed)", "utf8"),
+        },
+      ],
+    }),
+  );
+
+  // 8. Unreadable ui-verify-named attachment path reports unavailable (<reason>)
+  reporter.onTestEnd(
+    makeTestCase({
+      id: "test-8",
+      titlePath: ["", "chromium", "form.spec.ts", "snapshot attachment missing"],
+      projectName: "chromium",
+    }),
+    makeTestResult({
+      status: "failed",
+      duration: 500,
+      errors: [{ message: "Call log:\n  - waiting for getByRole('button', { name: 'Missing' })" }],
+      attachments: [
+        {
+          name: "ui-verify-named",
+          contentType: "text/plain",
+          path: path.join(root, "does-not-exist.txt"),
+        },
+      ],
+    }),
+  );
+
   const allLines = (await fs.readFile(verdictsPath, "utf8"))
     .trim()
     .split("\n")
@@ -277,4 +351,25 @@ test("reporter writes typed verdicts.jsonl lines for pass, fail, skip, and locat
   const bodyLine = allLines[5];
   assert.ok(bodyLine?.kind === "test");
   assert.equal(bodyLine.bundlePath, path.join(root, "cases/case-body"));
+
+  const unavailBodyLine = allLines[6];
+  assert.ok(unavailBodyLine?.kind === "test");
+  assert.match(unavailBodyLine.error ?? "", /Named things here: unavailable \(page closed\)/);
+
+  const unavailPathLine = allLines[7];
+  assert.ok(unavailPathLine?.kind === "test");
+  assert.match(unavailPathLine.error ?? "", /Named things here: unavailable \(.*ENOENT/);
+});
+
+test("trimErrorDetail prints unavailable snapshot reason and ignores missing locator call logs", () => {
+  const withoutSnapshot = trimErrorDetail(
+    "TimeoutError: locator.click\nCall log:\n  - waiting for getByRole('button', { name: 'Missing' })",
+  );
+  assert.equal(withoutSnapshot.includes("Named things here:"), false);
+
+  const withUnavailable = trimErrorDetail(
+    "TimeoutError: locator.click\nCall log:\n  - waiting for getByRole('button', { name: 'Missing' })",
+    { attachedNamed: "unavailable (snapshot timed out)" },
+  );
+  assert.match(withUnavailable, /Named things here: unavailable \(snapshot timed out\)/);
 });

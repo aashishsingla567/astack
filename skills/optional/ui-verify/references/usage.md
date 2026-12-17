@@ -39,7 +39,7 @@ Pass `--json` to any verb to print one JSON object instead of line-oriented text
 
 Text output uses fixed line prefixes: `PASS`, `FAIL`, `SKIP`, `ERROR`, `NOTE`, `RUN`, `FILE`, `PAGE`, `GRID`, plus indented 4-space detail lines and ARIA lines under `look`. Every verb prints `RESULT` as its final line.
 
-Error details under `FAIL`, `SKIP`, and `ERROR` strip ANSI escape sequences and stack frames and cap output at 8 lines. When a test fails on a locator, `capture/reporter.ts` appends `Named things here:` with interactive names extracted from the call log or captured page snapshot.
+Error details under `FAIL`, `SKIP`, and `ERROR` strip ANSI escape sequences and stack frames and cap output at 8 lines. When a test fails on a locator or times out, `capture/fixture.ts` snapshots the active page and `capture/reporter.ts` appends `Named things here:` with interactive names from that snapshot (or `unavailable (<reason>)` if the snapshot could not be read).
 
 Exit codes:
 

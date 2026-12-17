@@ -3,7 +3,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { isRecord, parseIdentity, type Identity } from "../types.ts";
 import { attachCapture } from "./attach.ts";
 import { caseIdForTest } from "./identity.ts";
-import { isLocatorErrorText } from "./reporter.ts";
+import { isLocatorErrorText, stripAnsi } from "./reporter.ts";
 
 const INTERACTIVE_ARIA_RE =
   /- (textbox|spinbutton|searchbox|combobox|slider|switch|checkbox|radio|radiogroup|button|link|tab|menuitem|option|group|region|grid|table|status) "([^"]+)"/g;
@@ -85,12 +85,18 @@ export const test = base.extend<{}>({
               });
             }
           } catch (snapError) {
-            const msg = snapError instanceof Error ? snapError.message : String(snapError);
+            const raw = snapError instanceof Error ? snapError.message : String(snapError);
+            const firstLine = stripAnsi(raw).split(/\r?\n/)[0]?.trim() || "snapshot failed";
             await testInfo.attach("ui-verify-named", {
-              body: Buffer.from(`unavailable (${msg})`, "utf8"),
+              body: Buffer.from(`unavailable (${firstLine})`, "utf8"),
               contentType: "text/plain",
             });
           }
+        } else {
+          await testInfo.attach("ui-verify-named", {
+            body: Buffer.from("unavailable (no open page)", "utf8"),
+            contentType: "text/plain",
+          });
         }
       }
 

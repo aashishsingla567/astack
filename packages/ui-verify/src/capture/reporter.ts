@@ -6,20 +6,12 @@ import { caseIdForTest, displayTitleForTest } from "./identity.ts";
 
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const STACK_LINE_RE = /^\s+at\s|^at\s+\S+\s+\(/;
-const CALL_LOG_GETBY_RE =
-  /getBy(Role|Label|Placeholder|Text|TestId)\(\s*['"]([^'"]+)['"](?:\s*,\s*\{[^}]*?name:\s*['"]([^'"]+)['"][^}]*\})?/gi;
 const MAX_DETAIL_LINES = 8;
-const MAX_NAMED_ITEMS = 25;
 
 export type VerdictTestCase = Pick<
   TestCase,
-  "id" | "titlePath" | "annotations" | "expectedStatus" | "outcome"
-> &
-  Partial<Pick<TestCase, "location">> & {
-    parent: {
-      project(): Pick<NonNullable<ReturnType<TestCase["parent"]["project"]>>, "name"> | undefined;
-    };
-  };
+  "id" | "titlePath" | "annotations" | "expectedStatus" | "outcome" | "location" | "parent"
+>;
 
 export type VerdictTestResult = Pick<
   TestResult,
@@ -40,23 +32,6 @@ export function isLocatorErrorText(text: string): boolean {
   );
 }
 
-function extractNamedThingsFromText(message: string): string[] {
-  const names = new Set<string>();
-  for (const match of message.matchAll(CALL_LOG_GETBY_RE)) {
-    const kind = match[1]?.toLowerCase();
-    const arg = match[2];
-    const roleName = match[3];
-    if (!kind || !arg) continue;
-    if (kind === "role") {
-      names.add(roleName ? `${arg} "${roleName}"` : arg);
-    } else {
-      names.add(`${kind} "${arg}"`);
-    }
-    if (names.size >= MAX_NAMED_ITEMS) break;
-  }
-  return [...names];
-}
-
 function readAttachmentText(
   attachment: VerdictTestResult["attachments"][number] | undefined,
 ): string {
@@ -73,7 +48,7 @@ function readAttachmentText(
   return "";
 }
 
-/** Strips ANSI and stack lines, caps at 8 lines, and appends Named things here for locator failures. */
+/** Strips ANSI and stack lines, caps at 8 lines, and appends Named things here from captured ARIA snapshots. */
 export function trimErrorDetail(
   rawMessage: string,
   options: { attachedNamed?: string } = {},
@@ -84,19 +59,16 @@ export function trimErrorDetail(
     .map((line) => line.trimEnd())
     .filter((line) => line.trim().length > 0 && !STACK_LINE_RE.test(line));
 
-  const namedFromAttachment = options.attachedNamed?.trim() ?? "";
+  const namedFromAttachment = stripAnsi(options.attachedNamed ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   const isLocator = isLocatorErrorText(clean) || namedFromAttachment.length > 0;
-  let namedLine = "";
-  if (isLocator && !lines.some((line) => line.includes("Named things here:"))) {
-    if (namedFromAttachment.length > 0 && !namedFromAttachment.startsWith("unavailable")) {
-      namedLine = `Named things here: ${namedFromAttachment}`;
-    } else {
-      const fromError = extractNamedThingsFromText(clean);
-      if (fromError.length > 0) {
-        namedLine = `Named things here: ${fromError.join(", ")}`;
-      }
-    }
-  }
+  const namedLine =
+    isLocator &&
+    namedFromAttachment.length > 0 &&
+    !lines.some((line) => line.includes("Named things here:"))
+      ? `Named things here: ${namedFromAttachment}`
+      : "";
 
   if (namedLine) {
     const capped = lines.slice(0, MAX_DETAIL_LINES - 1);
@@ -140,9 +112,9 @@ export function buildTestVerdict(test: VerdictTestCase, result: VerdictTestResul
       rawMessages.length > 0
         ? rawMessages.join("\n")
         : `Test ended with status ${result.status}`;
-    const attachedNamed = isLocatorErrorText(combined)
-      ? readAttachmentText(result.attachments.find((a) => a.name === "ui-verify-named"))
-      : "";
+    const attachedNamed = readAttachmentText(
+      result.attachments.find((a) => a.name === "ui-verify-named"),
+    );
     errorDetail = trimErrorDetail(combined, { attachedNamed });
   }
 
@@ -152,7 +124,7 @@ export function buildTestVerdict(test: VerdictTestCase, result: VerdictTestResul
     testId: test.id,
     titlePath,
     title,
-    ...(test.location?.file ? { file: test.location.file } : {}),
+    ...(test.location.file ? { file: test.location.file } : {}),
     status: failed && result.status === "passed" ? "failed" : result.status,
     expectedStatus: test.expectedStatus,
     durationMs: Math.round(result.duration),
