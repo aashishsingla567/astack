@@ -9,7 +9,7 @@ import { attachCapture } from "./capture/attach.ts";
 import { trimErrorDetail } from "./capture/reporter.ts";
 import {
   CapError,
-  capForVerb,
+  VERB_CAPS_MS,
   freePort,
   hash,
   isErrnoCode,
@@ -425,7 +425,7 @@ export default {
 
 /** Runs Playwright checks against an owned app server and formats the verdict contract. */
 export async function runCheck(options: CheckOptions = {}): Promise<CheckResult> {
-  const capMs = options.capMs === undefined ? capForVerb("check") : options.capMs;
+  const capMs = options.capMs === undefined ? VERB_CAPS_MS.check : options.capMs;
   const { root, config } = await resolveTargetConfig(options);
   const pw = resolvePlaywright(root);
   const assets = rrwebAssets();
@@ -713,7 +713,7 @@ export interface LookResult {
 
 /** Opens `targetPath` against the owned app server and prints its ARIA snapshot and grid summary. */
 export async function runLook(options: LookOptions): Promise<LookResult> {
-  const capMs = options.capMs === undefined ? capForVerb("look") : options.capMs;
+  const capMs = options.capMs === undefined ? VERB_CAPS_MS.look : options.capMs;
   const maxLines = options.maxLines ?? 120;
   const { root, config } = await resolveTargetConfig(options);
   const runId = formatRunId();
@@ -816,7 +816,7 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
     throw new Error("record --url requires an http:// or https:// URL");
   }
   const root = await fs.realpath(path.resolve(options.root ?? process.cwd()));
-  const capMs = options.capMs === undefined ? capForVerb("record") : options.capMs;
+  const capMs = options.capMs === undefined ? VERB_CAPS_MS.record : options.capMs;
   const runId = formatRunId();
   const runDir = options.outDir ? undefined : path.join(root, ".ui-verify/runs", runId);
   const bundleDir = options.outDir

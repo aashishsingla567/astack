@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { trimErrorDetail } from "./capture/reporter.ts";
 import { runCheck, runLook, runRecord } from "./check.ts";
 import { packageVideo } from "./media.ts";
-import { capForVerb, command, isErrnoCode, withCap } from "./proc.ts";
+import { VERB_CAPS_MS, command, isErrnoCode, withCap } from "./proc.ts";
 import {
   initProjectConfig,
   loadProjectConfig,
@@ -119,7 +119,7 @@ async function runDoctor(args: string[]): Promise<VerbResult> {
   const target: DoctorTarget = targetRaw;
   const root = path.resolve(values.root ?? process.cwd());
 
-  return withCap(capForVerb("doctor"), async () => {
+  return withCap(VERB_CAPS_MS.doctor, async () => {
     const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
     const node = await probeBinary("node", ["--version"]);
     checks.push({
@@ -207,7 +207,7 @@ async function runInit(args: string[]): Promise<VerbResult> {
     strict: true,
   });
   const root = path.resolve(values.root ?? positionals[0] ?? process.cwd());
-  return withCap(capForVerb("init"), async () => {
+  return withCap(VERB_CAPS_MS.init, async () => {
     const created = await initProjectConfig(root);
     const lines = [
       `FILE ${created.configPath}`,
@@ -373,11 +373,12 @@ async function runVideoVerb(args: string[]): Promise<VerbResult> {
       ? parsePositiveInt(values["max-bytes"], "max-bytes", 100_000, 100_000_000)
       : 8_000_000;
 
-  return withCap(capForVerb("video"), async () => {
+  return withCap(VERB_CAPS_MS.video, async (signal) => {
     const review = await packageVideo(runDir, maxBytes, {
       keepDebug: values["keep-debug"] === true,
       ...(fps !== undefined ? { fps } : {}),
       ...(timing !== undefined ? { timing } : {}),
+      signal,
     });
     const videoFile = path.join(runDir, review.path);
     const lines = [
@@ -473,7 +474,7 @@ async function runPublishVerb(args: string[]): Promise<VerbResult> {
       ? parsePositiveInt(values["max-upload-bytes"], "max-upload-bytes", 100_000, 100_000_000)
       : undefined;
 
-  return withCap(capForVerb("publish"), async () => {
+  return withCap(VERB_CAPS_MS.publish, async () => {
     const receipt = await publish(runDir, prUrl, {
       allowCandidate: values["allow-candidate"] === true,
       allowIncomplete: values["allow-incomplete"] === true,
@@ -559,7 +560,7 @@ async function runCleanVerb(args: string[]): Promise<VerbResult> {
   });
   const bundles = values.bundles === true;
 
-  return withCap(capForVerb("clean"), async () => {
+  return withCap(VERB_CAPS_MS.clean, async () => {
     const removed: string[] = [];
     const explicitRun = values.run ?? positionals[0];
     if (explicitRun && !values.root) {

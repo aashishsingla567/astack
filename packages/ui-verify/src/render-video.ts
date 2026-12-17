@@ -141,13 +141,16 @@ export async function renderReplayFrames(
     timing = "skip-idle",
     sha256,
     within,
+    signal,
   }: {
     fps?: number;
     timing?: "skip-idle" | "real";
     sha256?: string;
     within?: string;
+    signal?: AbortSignal;
   } = {},
 ): Promise<RenderedClip[]> {
+  signal?.throwIfAborted();
   const docs = await openDocumentSource(source, { sha256, within });
   const html = await replayPlayerHTML();
   const context = await browser.newContext({
@@ -199,6 +202,7 @@ export async function renderReplayFrames(
     };
 
     for (let index = 0; index < docs.count; index++) {
+      signal?.throwIfAborted();
       const { doc, bundleDocPath } = await docs.at(index);
       const snapshot = doc.events.find((e) => e.type === 2);
       if (!snapshot) continue;
@@ -250,6 +254,7 @@ export async function renderReplayFrames(
       await fs.mkdir(dir, { recursive: true });
       const frame = page.locator(".rr-player__frame");
       for (const [n, offset] of offsets.entries()) {
+        signal?.throwIfAborted();
         await page.evaluate(async (targetOffset) => {
           const player = window.uiVerifyFilePlayer?.player;
           if (!player) throw new Error("Player not initialized");

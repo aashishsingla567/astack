@@ -28,8 +28,10 @@ export async function encodeClips(
     width,
     height,
     maxBytes,
-  }: { tempDir: string; width: number; height: number; maxBytes: number },
+    signal,
+  }: { tempDir: string; width: number; height: number; maxBytes: number; signal?: AbortSignal },
 ) {
+  signal?.throwIfAborted();
   if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
   const inputs: string[] = [];
   const filters: string[] = [];
@@ -72,6 +74,7 @@ export async function encodeClips(
   }
   filters.push(`${clips.map((_, i) => `[v${i}]`).join("")}concat=n=${clips.length}:v=1:a=0[out]`);
   const candidate = path.join(tempDir, "candidate.mp4");
+  signal?.throwIfAborted();
   await command([
     "ffmpeg",
     "-hide_banner",
@@ -104,6 +107,7 @@ export async function encodeClips(
   if (bytes > maxBytes) {
     throw new Error("Video exceeds budget; adjust scope/budget rather than repeatedly encoding");
   }
+  signal?.throwIfAborted();
   const probeRaw: unknown = JSON.parse(
     (
       await command([

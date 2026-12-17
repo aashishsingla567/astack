@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { hash, isErrnoCode, readJSON, writeJSON } from "./proc.ts";
+import { hash, readJSON, writeJSON } from "./proc.ts";
 import { launchChromium } from "./project.ts";
 import { encodeClips, type Clip } from "./encode.ts";
 import {
@@ -30,15 +30,11 @@ interface PackageCaseRecord {
 interface PackageResultRecord {
   id: string;
   runDir: string;
+  root?: string;
   cases: PackageCaseRecord[];
   retention?: RetentionMode;
   review?: { path: string; bytes: number; sha256: string };
   raw: Record<string, unknown>;
-}
-
-interface PackageContractRecord {
-  root?: string;
-  viewport: { width: number; height: number };
 }
 
 function parsePackageResult(raw: unknown): PackageResultRecord {
@@ -92,40 +88,10 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
   return {
     id: raw.id,
     runDir: raw.runDir,
+    ...(typeof raw.root === "string" ? { root: raw.root } : {}),
     cases,
     raw,
   };
-}
-
-async function inferProjectRoot(runDir: string): Promise<string> {
-  let dir = path.resolve(runDir);
-  for (let i = 0; i < 6; i++) {
-    for (const marker of ["ui-verify.json", "package.json"]) {
-      try {
-        await fs.access(path.join(dir, marker));
-        return dir;
-      } catch (error) {
-        if (!isErrnoCode(error, "ENOENT")) throw error;
-      }
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return process.cwd();
-}
-
-async function readOptionalContract(runDir: string): Promise<PackageContractRecord> {
-  let raw: unknown;
-  try {
-    raw = await readJSON(path.join(runDir, "contract.json"));
-  } catch (error) {
-    if (isErrnoCode(error, "ENOENT")) {
-      return { root: await inferProjectRoot(runDir), viewport: { width: 1280, height: 800 } };
-    }
-    throw error;
-  }
-  return parsePackageContract(raw);
 }
 
 const mappingListSchema = array(reviewMappingEntrySchema);
@@ -168,26 +134,16 @@ function parsePriorReview(raw: unknown): PackagedReviewMetadata | null {
   };
 }
 
-function parsePackageContract(raw: unknown): PackageContractRecord {
-  if (!isRecord(raw) || !isRecord(raw.profile)) {
-    throw new Error("Invalid contract.json");
-  }
-  const vp = isRecord(raw.profile.viewport) ? raw.profile.viewport : undefined;
-  const viewport =
-    vp && typeof vp.width === "number" && typeof vp.height === "number"
-      ? { width: vp.width, height: vp.height }
-      : { width: 1280, height: 800 };
-  return {
-    root: typeof raw.root === "string" ? raw.root : undefined,
-    viewport,
-  };
-}
-
 /** Packages recorded replay evidence into one review MP4 and updates retention state. */
 export async function packageVideo(
   runDir: string,
   maxBytes = 8_000_000,
-  options: { keepDebug?: boolean; fps?: number; timing?: "skip-idle" | "real" } = {},
+  options: {
+    keepDebug?: boolean;
+    fps?: number;
+    timing?: "skip-idle" | "real";
+    signal?: AbortSignal;
+  } = {},
 ): Promise<PackagedReviewMetadata> {
   runDir = path.resolve(runDir);
   const lockPath = path.join(runDir, ".packaging.lock");
@@ -238,8 +194,10 @@ async function assemble(
     keepDebug = false,
     fps,
     timing,
-  }: { keepDebug?: boolean; fps?: number; timing?: "skip-idle" | "real" } = {},
+    signal,
+  }: { keepDebug?: boolean; fps?: number; timing?: "skip-idle" | "real"; signal?: AbortSignal } = {},
 ): Promise<PackagedReviewMetadata> {
+  signal?.throwIfAborted();
   runDir = path.resolve(runDir);
   if (!Number.isInteger(maxBytes) || maxBytes < 100_000 || maxBytes > 100_000_000) {
     throw new Error("Video size budget must be 100KB-100MB");
@@ -252,7 +210,6 @@ async function assemble(
   ) {
     throw new Error("Bundle identity mismatch; refusing packaging or cleanup");
   }
-  const contract = await readOptionalContract(runDir);
   const prior = parsePriorReview(
     await readJSON(path.join(runDir, "review.json")).catch(() => null),
   );
@@ -279,8 +236,8 @@ async function assemble(
     }
     return prior;
   }
-  const { width, height } = contract.viewport;
-  if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
+  const width = 1280;
+  const height = 800;
   const tempDir = path.join(runDir, "review");
   await fs.mkdir(tempDir, { recursive: true });
   const clips: Clip[] = [];
@@ -288,6 +245,7 @@ async function assemble(
   let renderMs = 0;
   try {
     for (const c of result.cases) {
+      signal?.throwIfAborted();
       const sources: Clip[] = [];
       const replayPath = c.replay?.files?.bundle ?? c.replay?.files?.events;
       const replaySha = c.replay?.files?.bundle
@@ -296,7 +254,7 @@ async function assemble(
       if (replayPath) {
         const began = Date.now();
         const source = { path: replayPath, sha256: replaySha };
-        browser ??= await launchChromium(contract.root);
+        browser ??= await launchChromium(result.root);
         const rendered = await renderReplayFrames(
           browser,
           path.resolve(runDir, source.path),
@@ -306,6 +264,7 @@ async function assemble(
             ...(timing !== undefined ? { timing } : {}),
             sha256: source.sha256,
             within: runDir,
+            ...(signal !== undefined ? { signal } : {}),
           },
         );
         sources.push(...rendered.map((clip) => frameClip(c.id, clip, source)));
@@ -328,6 +287,7 @@ async function assemble(
     width,
     height,
     maxBytes,
+    ...(signal !== undefined ? { signal } : {}),
   });
   await fs.rename(candidate, output);
   const retention: RetentionMode = keepDebug ? "debug" : "compact-pending-cleanup";

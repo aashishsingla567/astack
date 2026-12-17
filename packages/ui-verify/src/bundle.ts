@@ -3,7 +3,8 @@ import fsp from "node:fs/promises";
 import path from "node:path";
 import readline from "node:readline";
 import zlib from "node:zlib";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import { writeJSON } from "./fsutil.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
 import {
   array,
@@ -134,21 +135,6 @@ interface OpenDocState {
 
 const digest = (data: string | Uint8Array): string =>
   createHash("sha256").update(data).digest("hex");
-
-async function writeJSON(file: string, value: unknown): Promise<void> {
-  await fsp.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${randomUUID()}.tmp`;
-  let renamed = false;
-  try {
-    await fsp.writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-    await fsp.rename(temp, file);
-    renamed = true;
-  } finally {
-    if (!renamed) {
-      await fsp.rm(temp, { force: true });
-    }
-  }
-}
 
 async function digestFile(filePath: string): Promise<string> {
   const hasher = createHash("sha256");

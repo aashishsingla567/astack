@@ -1,10 +1,13 @@
-import { createHash, randomUUID } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import net from "node:net";
-import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { writeJSON } from "./fsutil.ts";
 import { errorMessage, isRecord } from "./schema.ts";
+
+export { writeJSON };
 
 export const VERB_CAPS_MS = {
   doctor: 60_000,
@@ -20,14 +23,14 @@ export const VERB_CAPS_MS = {
 
 export type VerbName = keyof typeof VERB_CAPS_MS;
 
-export function capForVerb(verb: VerbName): number | null {
-  return VERB_CAPS_MS[verb];
-}
-
 export class CapError extends Error {
   readonly capMs: number;
 
-  constructor(capMs: number, message = `Timed out after ${Math.round(capMs / 1000)}s cap`, options?: ErrorOptions) {
+  constructor(
+    capMs: number,
+    message = `Timed out after ${Math.round(capMs / 1000)}s cap`,
+    options?: ErrorOptions,
+  ) {
     super(message, options);
     this.name = "CapError";
     this.capMs = capMs;
@@ -43,21 +46,6 @@ export const hash = (data: string | Uint8Array): string =>
 
 export const readJSON = async (file: string): Promise<unknown> =>
   JSON.parse(await fs.readFile(file, "utf8"));
-
-export async function writeJSON(file: string, value: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${randomUUID()}.tmp`;
-  let renamed = false;
-  try {
-    await fs.writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-    await fs.rename(temp, file);
-    renamed = true;
-  } finally {
-    if (!renamed) {
-      await fs.rm(temp, { force: true });
-    }
-  }
-}
 
 export async function freePort(): Promise<number> {
   const server = net.createServer();
@@ -96,6 +84,7 @@ export interface OwnedProcess {
 }
 
 const DEFAULT_GRACE_MS = 2000;
+const TRAPPED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const ownedProcesses = new Set<OwnedProcess>();
 let signalHandlingInstalled = false;
 let shuttingDown = false;
@@ -104,6 +93,12 @@ const onSignal = () => {
   if (shuttingDown) return;
   shuttingDown = true;
   void stopAllOwned().finally(() => {
+    try {
+      fsSync.writeSync(process.stdout.fd, "RESULT interrupted\n");
+    } catch (error) {
+      if (!isErrnoCode(error, "EPIPE") && !isErrnoCode(error, "EBADF")) throw error;
+      process.stderr.write(`Interrupted (${errorMessage(error)})\n`);
+    }
     process.exit(2);
   });
 };
@@ -111,8 +106,9 @@ const onSignal = () => {
 function trackOwned(proc: OwnedProcess): void {
   if (!signalHandlingInstalled) {
     signalHandlingInstalled = true;
-    process.once("SIGINT", onSignal);
-    process.once("SIGTERM", onSignal);
+    for (const sig of TRAPPED_SIGNALS) {
+      process.on(sig, onSignal);
+    }
   }
   ownedProcesses.add(proc);
 }
@@ -121,18 +117,15 @@ function untrackOwned(proc: OwnedProcess): void {
   ownedProcesses.delete(proc);
   if (ownedProcesses.size === 0 && signalHandlingInstalled) {
     signalHandlingInstalled = false;
-    process.off("SIGINT", onSignal);
-    process.off("SIGTERM", onSignal);
+    for (const sig of TRAPPED_SIGNALS) {
+      process.off(sig, onSignal);
+    }
   }
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   try {
-    if (process.platform === "win32") {
-      process.kill(pid, signal);
-    } else {
-      process.kill(-pid, signal);
-    }
+    process.kill(-pid, signal);
     return true;
   } catch (error) {
     if (isErrnoCode(error, "ESRCH")) return false;
@@ -143,14 +136,6 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
 /** Returns true while any process in the owned group `pid` still exists. */
 export function isGroupAlive(pid: number): boolean {
   return signalGroup(pid, 0);
-}
-
-async function stopWindowsTree(pid: number): Promise<void> {
-  await new Promise<void>((resolve) => {
-    const killer = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore" });
-    killer.once("close", () => resolve());
-    killer.once("error", () => resolve());
-  });
 }
 
 export interface SpawnOwnedOptions {
@@ -164,31 +149,33 @@ export interface SpawnOwnedOptions {
 /** Spawns a process in its own detached process group so caps and signals stop the whole tree. */
 export function spawnOwned(options: SpawnOwnedOptions): OwnedProcess {
   const { command: cmd, cwd, env = process.env, stdio = "pipe", graceMs = DEFAULT_GRACE_MS } = options;
-  let child: ChildProcess;
+  let target: string;
+  let args: readonly string[];
+  let useShell: boolean;
   if (typeof cmd === "string") {
     if (!cmd.trim()) {
       throw new Error("Command string must not be empty");
     }
-    child = spawn(cmd, {
-      cwd,
-      env,
-      shell: true,
-      detached: process.platform !== "win32",
-      stdio: stdio === "inherit" ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"],
-    });
+    target = cmd;
+    args = [];
+    useShell = true;
   } else {
     const executable = cmd[0];
-    if (!Array.isArray(cmd) || !executable || cmd.some((arg) => typeof arg !== "string")) {
+    if (!executable) {
       throw new Error("Commands must be nonempty string arrays");
     }
-    child = spawn(executable, cmd.slice(1), {
-      cwd,
-      env,
-      shell: false,
-      detached: process.platform !== "win32",
-      stdio: stdio === "inherit" ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"],
-    });
+    target = executable;
+    args = cmd.slice(1);
+    useShell = false;
   }
+
+  const child = spawn(target, args, {
+    cwd,
+    env,
+    shell: useShell,
+    detached: true,
+    stdio: stdio === "inherit" ? ["ignore", "inherit", "inherit"] : ["ignore", "pipe", "pipe"],
+  });
 
   let stdout = "";
   let stderr = "";
@@ -261,11 +248,6 @@ export function spawnOwned(options: SpawnOwnedOptions): OwnedProcess {
           untrackOwned(handle);
           return;
         }
-        if (process.platform === "win32") {
-          await stopWindowsTree(pid);
-          untrackOwned(handle);
-          return;
-        }
         const sentTerm = signalGroup(pid, "SIGTERM");
         if (!sentTerm && closed) {
           untrackOwned(handle);
@@ -306,7 +288,6 @@ export interface CommandOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   allowFailure?: boolean;
-  timeoutMs?: number;
   graceMs?: number;
 }
 
@@ -315,7 +296,7 @@ export async function command(
   options: CommandOptions = {},
 ): Promise<ProcessExit> {
   const executable = argv[0];
-  if (!Array.isArray(argv) || !executable || argv.some((v) => typeof v !== "string")) {
+  if (!executable) {
     throw new Error("Commands must be nonempty string arrays");
   }
   const proc = spawnOwned({
@@ -325,97 +306,67 @@ export async function command(
     stdio: "pipe",
     graceMs: options.graceMs,
   });
-
-  const run = async (): Promise<ProcessExit> => {
-    const res = await proc.wait();
-    if (res.code !== 0 && !options.allowFailure) {
-      throw new Error(
-        `Command ${executable} failed (${res.code ?? res.signal}): ${res.stderr.slice(-1800)}`,
-      );
-    }
-    return res;
-  };
-
-  if (options.timeoutMs === undefined) {
-    return run();
+  const res = await proc.wait();
+  if (res.code !== 0 && !options.allowFailure) {
+    throw new Error(
+      `Command ${executable} failed (${res.code ?? res.signal}): ${res.stderr.slice(-1800)}`,
+    );
   }
-  return withCap(
-    options.timeoutMs,
-    async () => {
-      try {
-        return await run();
-      } finally {
-        await proc.stop({ graceMs: options.graceMs });
-      }
-    },
-    { graceMs: options.graceMs },
-  );
+  return res;
 }
 
-/** Runs `fn` under an optional millisecond cap, stopping all owned process groups on expiration. */
+/** Runs `fn` under an optional millisecond cap, rejecting at cap + grace even if work stalls. */
 export async function withCap<T>(
   capMs: number | null,
   fn: (signal: AbortSignal) => Promise<T>,
   options: { graceMs?: number } = {},
 ): Promise<T> {
-  const controller = new AbortController();
   if (capMs === null) {
-    return fn(controller.signal);
+    return fn(new AbortController().signal);
   }
+  const capError = new CapError(capMs);
+  const graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  let secondaryError: unknown;
+
+  const work = Promise.resolve().then(() => fn(controller.signal));
+  const settled = work.then(
+    () => undefined,
+    (error: unknown) => {
+      if (timedOut) secondaryError = error;
+    },
+  );
+
   return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    let timedOut = false;
-    let secondaryError: unknown;
-    let timer: NodeJS.Timeout | undefined;
-
-    const work = fn(controller.signal);
-    const cleanup = () => {
-      if (timer !== undefined) clearTimeout(timer);
-    };
-
-    timer = setTimeout(() => {
-      if (settled) return;
+    const capTimer = setTimeout(() => {
       timedOut = true;
-      const err = new CapError(capMs);
-      controller.abort(err);
-      void stopAllOwned(options.graceMs)
-        .then(() => Promise.allSettled([work]))
+      controller.abort(capError);
+      const grace = AbortSignal.timeout(graceMs);
+      const graceDone = new Promise<void>((done) => {
+        grace.addEventListener("abort", () => done(), { once: true });
+      });
+      void stopAllOwned(graceMs)
+        .then(() => Promise.race([settled, graceDone]))
         .then(
-          () => {
-            if (settled) return;
-            settled = true;
-            cleanup();
+          () =>
             reject(
               secondaryError !== undefined
-                ? new CapError(capMs, err.message, { cause: secondaryError })
-                : err,
-            );
-          },
-          (stopError: unknown) => {
-            if (settled) return;
-            settled = true;
-            cleanup();
-            reject(stopError);
-          },
+                ? new CapError(capMs, capError.message, { cause: secondaryError })
+                : capError,
+            ),
+          reject,
         );
     }, capMs);
 
     work.then(
       (value) => {
-        if (settled || timedOut) return;
-        settled = true;
-        cleanup();
-        resolve(value);
+        clearTimeout(capTimer);
+        if (!timedOut) resolve(value);
       },
       (error: unknown) => {
-        if (timedOut) {
-          secondaryError = error;
-          return;
-        }
-        if (settled) return;
-        settled = true;
-        cleanup();
-        reject(error);
+        clearTimeout(capTimer);
+        if (!timedOut) reject(error);
       },
     );
   });
