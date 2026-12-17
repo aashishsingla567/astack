@@ -472,50 +472,10 @@ async function runStepsVerb(args: string[]): Promise<VerbResult> {
   };
 }
 
-async function resolveOptionalVideoPath(resolved: string): Promise<string | null> {
-  for (const candidate of [
-    path.join(resolved, "media", "review.mp4"),
-    path.join(resolved, "review.mp4"),
-  ]) {
-    try {
-      await fs.access(candidate);
-      return candidate;
-    } catch (error) {
-      if (!isErrnoCode(error, "ENOENT")) throw error;
-    }
-  }
-  return null;
-}
-
-async function openVideoWithSystemPlayer(videoPath: string): Promise<VerbResult> {
-  const opener =
-    process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
-  let opened = false;
-  if (opener) {
-    await command([opener, videoPath]);
-    opened = true;
-  }
-  const lines = [
-    `FILE ${videoPath}`,
-    ...(opened ? [] : ["NOTE Open this video with your local player."]),
-    `RESULT ${opened ? "1 video opened" : "1 video ready"}`,
-  ];
-  return {
-    exitCode: 0,
-    lines,
-    json: {
-      exitCode: 0,
-      file: videoPath,
-      opened,
-    },
-  };
-}
-
 async function runOpenVerb(args: string[]): Promise<VerbResult> {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      headless: { type: "boolean" },
       root: { type: "string" },
       ...GLOBAL_OPTIONS,
     },
@@ -524,24 +484,8 @@ async function runOpenVerb(args: string[]): Promise<VerbResult> {
   });
   const target = positionals[0];
   if (!target) throw new Error("open requires a <case> bundle or recording path");
-  const resolved = path.resolve(target);
-  const stat = await fs.stat(resolved);
-  if (stat.isFile() && resolved.toLowerCase().endsWith(".mp4")) {
-    return openVideoWithSystemPlayer(resolved);
-  }
-  if (stat.isDirectory()) {
-    const hasMeta = await exists(path.join(resolved, "meta.json"));
-    if (!hasMeta) {
-      const videoPath = await resolveOptionalVideoPath(resolved);
-      if (videoPath) {
-        return openVideoWithSystemPlayer(videoPath);
-      }
-      throw new Error(`No case bundle (meta.json) or review.mp4 found at ${resolved}`);
-    }
-  }
   const result = await runOpenCase({
-    casePath: resolved,
-    headless: values.headless === true,
+    casePath: path.resolve(target),
     ...(values.root !== undefined ? { root: values.root } : {}),
   });
   return {

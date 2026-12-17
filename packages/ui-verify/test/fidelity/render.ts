@@ -5,39 +5,10 @@ import type { Recording, RrwebEvent } from "../../src/schemas.ts";
 import type { Point } from "./capture.ts";
 
 /**
- * Every setting the exact-offset renderer uses. These match the production render page and
- * session (`src/render/page.ts`, `src/render/session.ts`) because `openRenderer` drives
- * them directly. The gate hides rrweb's fake cursor in pixel shots so cursor position is
- * checked separately from content pixels.
+ * Settings the exact-offset renderer uses (`src/render/page.ts`, `src/render/session.ts`).
+ * Recorded http(s) assets abort during offline replay; the fake cursor is hidden in pixel shots
+ * so its position is checked separately from content pixels. Stored in `fidelity-report.json`.
  */
-export interface RenderOptions {
-  /** "abort": every request outside the render origin and `/events/*` fails (`src/render/session.ts`). */
-  network: "abort";
-  /** Nonce CSP header from `renderPageDocument().csp` (`src/render/page.ts`). */
-  csp: "production";
-  /** rrweb `UNSAFE_replayCanvas: true`, guarded by nonce CSP, `stripHandlers`, and sealed routes. */
-  replayCanvas: boolean;
-  /** Production replay plugins (`src/render/plugins.ts`). */
-  plugins: readonly ["stripHandlers", "canvasTouched"];
-  /** No asset store exists yet, so recorded http(s) assets abort during offline replay. */
-  assets: "none";
-  /** "fixed-1": `prepareCaseRender` defaults DPR to 1 until capture emits `device` markers. "recorded" renders at the probe's DPR. */
-  dpr: "fixed-1" | "recorded";
-  /** Recorded viewport is used unclamped (`src/render/session.ts`). */
-  viewportClamp: boolean;
-  /** Settle wait from `src/render/page.ts`: `fonts.ready`, image decode, video `seeked`, and canvas rAF hash. */
-  settle: "render-settle";
-  /** Screenshot animation mode of the production render session (`src/render/session.ts`). */
-  screenshotAnimations: "disabled" | "allow";
-  /** The production render page hides rrweb's mouse tail (`src/render/page.ts`). */
-  mouseTail: boolean;
-  /**
-   * The fake cursor is hidden in pixel shots, so it cannot count as a content difference.
-   * Its position is compared with the real pointer as a separate row instead.
-   */
-  cursorInPixels: "hidden";
-}
-
 export const productionRenderOptions = {
   network: "abort",
   csp: "production",
@@ -50,7 +21,7 @@ export const productionRenderOptions = {
   screenshotAnimations: "allow",
   mouseTail: false,
   cursorInPixels: "hidden",
-} as const satisfies RenderOptions;
+} as const;
 
 /** A change made inside the replayed document, for the negative controls only. */
 export type ReplayEdit =
@@ -78,23 +49,23 @@ export interface Renderer {
   close: () => Promise<void>;
 }
 
-/** The DPR a renderer with these options draws a recording made at `recordedDpr` at. */
-export const renderDpr = (options: RenderOptions, recordedDpr: number): number =>
-  options.dpr === "recorded" ? recordedDpr : 1;
+/** The DPR a renderer with this mode draws a recording made at `recordedDpr` at. */
+export const renderDpr = (dpr: "fixed-1" | "recorded", recordedDpr: number): number =>
+  dpr === "recorded" ? recordedDpr : 1;
 
 /** Opens the production render page and session for one recorded document at exact offsets. */
 export async function openRenderer({
   browser,
   events,
   recordedDpr,
-  options = productionRenderOptions,
+  dpr = "fixed-1",
   settleTimeoutMs,
   installAssetRoutes,
 }: {
   browser: Browser;
   events: RrwebEvent[];
   recordedDpr: number;
-  options?: RenderOptions;
+  dpr?: "fixed-1" | "recorded";
   settleTimeoutMs?: number;
   installAssetRoutes?: (context: BrowserContext) => Promise<void>;
 }): Promise<Renderer> {
@@ -107,8 +78,8 @@ export async function openRenderer({
   const prepared = await prepareCaseRender([
     { caseId, outcome: "recorded", source: recording },
   ]);
-  const dpr = renderDpr(options, recordedDpr);
-  prepared.dpr = dpr;
+  const effectiveDpr = renderDpr(dpr, recordedDpr);
+  prepared.dpr = effectiveDpr;
 
   const docKey = docStreamKey(0, caseId, 0);
   const session = await openRenderSession(browser, prepared, {
@@ -126,7 +97,7 @@ export async function openRenderer({
     }
 
     return {
-      dpr,
+      dpr: effectiveDpr,
       csp: session.responseCsp,
       async shotAt(timestamp) {
         const offsetMs = Math.max(0, timestamp - meta.startTime);

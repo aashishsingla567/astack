@@ -5,24 +5,24 @@ import {
   bundleDigest,
   bundleMetaSchema,
   readBundleAsRecording,
-  readBundleMeta,
   readBundleRecordingFromMeta,
   resolveBundleSource,
+  type BundleMeta,
 } from "./bundle.ts";
 import { writeJSON } from "./fsutil.ts";
 import { VERB_CAPS_MS, hash, withCap } from "./proc.ts";
-import { launchChromium, rrwebAssets } from "./project.ts";
+import { rrwebAssets, withBrowser } from "./project.ts";
 import {
   DEFAULT_END_HOLD_MS,
   DEFAULT_FPS,
   docStreamKey,
   type PlannedReplayStep,
 } from "./render/frames.ts";
-import type { RenderViewerDocOption } from "./render/page.ts";
 import {
   openRenderSession,
   prepareCaseRender,
   renderFrameStream,
+  renderNotes,
   type PreparedCaseRender,
   type PreparedRenderPlan,
   type RenderSession,
@@ -44,7 +44,6 @@ import {
   type StepFrame,
   type StepUnsettledItem,
 } from "./schemas.ts";
-import { errorMessage } from "./util.ts";
 
 export type { ReplayStep, ReplayStepPlan, StepFrame };
 
@@ -319,61 +318,6 @@ function defaultCaseArtifactDir(
   return path.join(path.dirname(resolved.filePath), `${stem}-${suffix}`);
 }
 
-function renderNotes(
-  assetMisses: readonly string[],
-  unsettled: readonly (RenderUnsettledItem | StepUnsettledItem)[],
-): string[] {
-  const notes: string[] = [];
-  if (assetMisses.length > 0) {
-    notes.push(
-      `NOTE ${assetMisses.length} off-route asset ${assetMisses.length === 1 ? "request" : "requests"} aborted`,
-    );
-  }
-  for (const item of unsettled.slice(0, 5)) {
-    notes.push(
-      "frame" in item
-        ? `NOTE frame ${item.frame} unsettled: ${item.reason}`
-        : `NOTE ${item.stepId} ${item.phase} unsettled: ${item.reason}`,
-    );
-  }
-  if (unsettled.length > 5) {
-    notes.push(`NOTE ${unsettled.length - 5} more unsettled frames`);
-  }
-  return notes;
-}
-
-async function renderStepsWithBrowser(
-  renderPlan: PreparedRenderPlan,
-  onFrame: (png: Buffer, frameIndex: number) => Promise<void> | void,
-  options: {
-    browser?: Browser;
-    root?: string;
-    settleTimeoutMs?: number;
-    signal?: AbortSignal;
-    installAssetRoutes?: (context: BrowserContext) => Promise<void>;
-  },
-) {
-  const ownBrowser = options.browser === undefined;
-  const browser = options.browser ?? (await launchChromium(options.root));
-  let completed = false;
-  try {
-    const res = await renderFrameStream(browser, renderPlan, onFrame, {
-      settleTimeoutMs: options.settleTimeoutMs,
-      signal: options.signal,
-      installAssetRoutes: options.installAssetRoutes,
-    });
-    completed = true;
-    return res;
-  } finally {
-    if (ownBrowser) {
-      await browser.close().catch((closeErr: unknown) => {
-        if (completed) throw closeErr;
-        process.stderr.write(`Chromium close warning: ${errorMessage(closeErr)}\n`);
-      });
-    }
-  }
-}
-
 interface OffsetRenderResult {
   png(doc: number, offsetMs: number): Buffer | undefined;
   unsettledAt(doc: number, offsetMs: number): string | undefined;
@@ -431,15 +375,24 @@ async function renderOffsets(
     },
   };
   const pngByKey = new Map<string, Buffer>();
-  const sessionResult = await renderStepsWithBrowser(
-    renderPlan,
-    (png, frameIndex) => {
-      const target = orderedTargets[frameIndex];
-      if (target) {
-        pngByKey.set(targetKey(target.doc, target.offsetMs), png);
-      }
-    },
-    options,
+  const sessionResult = await withBrowser(
+    { root: options.root, browser: options.browser },
+    (browser) =>
+      renderFrameStream(
+        browser,
+        renderPlan,
+        (png, frameIndex) => {
+          const target = orderedTargets[frameIndex];
+          if (target) {
+            pngByKey.set(targetKey(target.doc, target.offsetMs), png);
+          }
+        },
+        {
+          settleTimeoutMs: options.settleTimeoutMs,
+          signal: options.signal,
+          installAssetRoutes: options.installAssetRoutes,
+        },
+      ),
   );
   const unsettledByKey = new Map<string, string>();
   for (const item of sessionResult.unsettled) {
@@ -455,17 +408,42 @@ async function renderOffsets(
   };
 }
 
-async function resolveCaseIdentity(casePath: string): Promise<{
-  caseId: string;
-  sourcePath: string;
-  resolved: Awaited<ReturnType<typeof resolveBundleSource>>;
-}> {
+type CaseIdentity =
+  | {
+      kind: "bundle";
+      caseId: string;
+      sourcePath: string;
+      metaBytes: Buffer;
+      meta: BundleMeta;
+      resolved: Extract<Awaited<ReturnType<typeof resolveBundleSource>>, { kind: "bundle" }>;
+    }
+  | {
+      kind: "file";
+      caseId: string;
+      sourcePath: string;
+      resolved: Extract<Awaited<ReturnType<typeof resolveBundleSource>>, { kind: "file" }>;
+    };
+
+async function resolveCaseIdentity(casePath: string): Promise<CaseIdentity> {
   const resolved = await resolveBundleSource(casePath);
   if (resolved.kind === "bundle") {
-    const meta = await readBundleMeta(resolved.metaPath);
-    return { caseId: meta.case, sourcePath: resolved.dir, resolved };
+    const metaBytes = await fs.readFile(resolved.metaPath);
+    const meta = parse(
+      bundleMetaSchema,
+      JSON.parse(metaBytes.toString("utf8")),
+      "bundle meta.json",
+    );
+    return {
+      kind: "bundle",
+      caseId: meta.case,
+      sourcePath: resolved.dir,
+      metaBytes,
+      meta,
+      resolved,
+    };
   }
   return {
+    kind: "file",
     caseId: path.basename(resolved.filePath).replace(/\.json(\.gz)?$/i, ""),
     sourcePath: resolved.filePath,
     resolved,
@@ -503,25 +481,7 @@ export interface RunFramesResult {
  * render page and writes PNG files to `outDir`.
  */
 export async function runFrames(options: RunFramesOptions): Promise<RunFramesResult> {
-  if (options.offsets.length === 0) {
-    throw new Error("--at requires at least one millisecond offset");
-  }
-  for (const offsetMs of options.offsets) {
-    if (!Number.isFinite(offsetMs) || offsetMs < 0) {
-      throw new Error(`Offset must be a non-negative finite number, got ${offsetMs}`);
-    }
-  }
   const docIndex = options.doc ?? 0;
-  if (!Number.isInteger(docIndex) || docIndex < 0) {
-    throw new Error(`--doc must be a non-negative integer, got ${docIndex}`);
-  }
-  if (
-    options.dpr !== undefined &&
-    (!Number.isFinite(options.dpr) || options.dpr <= 0 || options.dpr > 8)
-  ) {
-    throw new Error(`--dpr must be a positive number (<= 8), got ${options.dpr}`);
-  }
-
   const capMs = options.capMs === undefined ? VERB_CAPS_MS.frames : options.capMs;
   const { caseId, sourcePath, resolved } = await resolveCaseIdentity(options.casePath);
   const outDir = path.resolve(
@@ -692,43 +652,33 @@ function buildStepsMarkdown(report: ReplayStepPlan): string {
  */
 export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult> {
   const capMs = options.capMs === undefined ? VERB_CAPS_MS.steps : options.capMs;
-  const resolved = await resolveBundleSource(options.casePath);
-  const outDir = path.resolve(options.outDir ?? defaultCaseArtifactDir(resolved, "steps"));
+  const identity = await resolveCaseIdentity(options.casePath);
+  const outDir = path.resolve(options.outDir ?? defaultCaseArtifactDir(identity.resolved, "steps"));
 
   return withCap(capMs, async (signal) => {
-    let recording: Recording;
-    let recordingSha256: string;
-    let sourcePath: string;
-    if (resolved.kind === "bundle") {
-      const metaBytes = await fs.readFile(resolved.metaPath);
-      const meta = parse(
-        bundleMetaSchema,
-        JSON.parse(metaBytes.toString("utf8")),
-        "bundle meta.json",
-      );
-      recording = await readBundleRecordingFromMeta(resolved.dir, meta);
-      recordingSha256 = bundleDigest(metaBytes, meta);
-      sourcePath = resolved.dir;
-    } else {
-      recording = await readBundleAsRecording(resolved.filePath);
-      recordingSha256 = hash(await fs.readFile(resolved.filePath));
-      sourcePath = resolved.filePath;
-    }
+    const recording =
+      identity.kind === "bundle"
+        ? await readBundleRecordingFromMeta(identity.resolved.dir, identity.meta)
+        : await readBundleAsRecording(identity.resolved.filePath);
+    const recordingSha256 =
+      identity.kind === "bundle"
+        ? bundleDigest(identity.metaBytes, identity.meta)
+        : hash(await fs.readFile(identity.resolved.filePath));
 
     const report: ReplayStepPlan = {
       ...planReplaySteps(recording, { maxSteps: options.maxSteps }),
       recordingSha256,
     };
 
-    const docStartTimes = recording.documents.map((doc) =>
-      doc.events.reduce(
-        (min, ev) => (ev.timestamp < min ? ev.timestamp : min),
-        doc.events[0]?.timestamp ?? 0,
-      ),
+    const caseId = report.caseId ?? identity.caseId;
+    const preparedCase = await prepareCaseRender(
+      [{ caseId, outcome: "recorded", source: recording }],
+      { signal },
     );
+    const preparedDocs = preparedCase.cases[0]?.documents ?? [];
     const jobs: StepShotJob[] = [];
     for (const step of report.steps) {
-      const docStart = docStartTimes[step.documentIndex] ?? 0;
+      const docStart = preparedDocs[step.documentIndex]?.summary.startTime ?? 0;
       for (const phase of ["before", "after"] as const) {
         const frame = step[phase];
         if (!frame.available) continue;
@@ -745,11 +695,6 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
     const unsettled: StepUnsettledItem[] = [];
 
     if (jobs.length > 0) {
-      const caseId = report.caseId ?? path.basename(sourcePath);
-      const preparedCase = await prepareCaseRender(
-        [{ caseId, outcome: "recorded", source: sourcePath }],
-        { signal },
-      );
       const rendered = await renderOffsets(
         preparedCase,
         jobs.map((job) => ({ doc: job.docIndex, offsetMs: job.offsetMs })),
@@ -831,16 +776,11 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
 
 export interface OpenRenderViewerOptions {
   source: Recording | string;
-  caseId?: string;
-  headless?: boolean;
-  root?: string;
-  browser?: Browser;
-  signal?: AbortSignal;
+  browser: Browser;
 }
 
 export interface OpenedRenderViewer {
   readonly session: RenderSession;
-  readonly docs: RenderViewerDocOption[];
   readonly sourcePath: string;
   waitUntilClosed(): Promise<void>;
   close(): Promise<void>;
@@ -856,55 +796,29 @@ export async function openRenderViewer(
   const sourcePath =
     typeof options.source === "string" ? path.resolve(options.source) : "in-memory";
   const caseId =
-    options.caseId ??
-    (typeof options.source === "string"
+    typeof options.source === "string"
       ? (await resolveCaseIdentity(options.source)).caseId
-      : (options.source.caseId ?? "REPLAY"));
+      : (options.source.caseId ?? "REPLAY");
 
-  const prepared = await prepareCaseRender(
-    [{ caseId, outcome: "recorded", source: options.source }],
-    { signal: options.signal },
-  );
-  const renderable = (prepared.cases[0]?.documents ?? []).filter(
+  const prepared = await prepareCaseRender([{ caseId, outcome: "recorded", source: options.source }]);
+  const firstDoc = (prepared.cases[0]?.documents ?? []).find(
     (d) => d.summary.snapshotTimestamp !== null,
   );
-  if (renderable.length === 0) {
+  if (!firstDoc) {
     throw new Error(`Case "${caseId}" has no document with a full DOM snapshot`);
   }
 
-  const docs: RenderViewerDocOption[] = renderable.map((doc) => ({
-    key: docStreamKey(0, caseId, doc.documentIndex),
-    label: `Document ${doc.documentIndex + 1}`,
-  }));
-
-  const ownBrowser = options.browser === undefined;
-  const browser =
-    options.browser ??
-    (await launchChromium(options.root, {
-      headless: options.headless ?? false,
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    }));
-
-  let session: RenderSession;
+  const docKey = docStreamKey(0, caseId, firstDoc.documentIndex);
+  const session = await openRenderSession(options.browser, prepared, { controls: true });
   try {
-    session = await openRenderSession(browser, prepared, {
-      controls: true,
-      signal: options.signal,
-    });
-    await session.initViewer(docs);
+    await session.initViewer(docKey);
   } catch (err) {
-    if (ownBrowser && browser.isConnected()) {
-      await browser.close().catch((closeErr: unknown) => {
-        process.stderr.write(`Chromium close warning: ${errorMessage(closeErr)}\n`);
-      });
-    }
+    await session.close();
     throw err;
   }
 
   const { promise: closedPromise, resolve: markClosed } = Promise.withResolvers<void>();
-  browser.once("disconnected", () => markClosed());
+  options.browser.once("disconnected", () => markClosed());
   session.page.once("close", () => {
     if (session.context.pages().length === 0) markClosed();
   });
@@ -914,23 +828,11 @@ export async function openRenderViewer(
     });
   });
 
-  const close = async () => {
-    await session.close();
-    if (ownBrowser && browser.isConnected()) {
-      await browser.close().catch((closeErr: unknown) => {
-        if (!options.signal?.aborted) {
-          process.stderr.write(`Chromium close warning: ${errorMessage(closeErr)}\n`);
-        }
-      });
-    }
-  };
-
   return {
     session,
-    docs,
     sourcePath,
     waitUntilClosed: () => closedPromise,
-    close,
+    close: () => session.close(),
   };
 }
 
@@ -945,37 +847,43 @@ export interface RunOpenCaseResult {
 /** Launches headed Chromium on the render page with scrubber controls until closed or signalled. */
 export async function runOpenCase(options: {
   casePath: string;
-  headless?: boolean;
   root?: string;
 }): Promise<RunOpenCaseResult> {
-  const controller = new AbortController();
-  const viewer = await openRenderViewer({
-    source: options.casePath,
-    headless: options.headless ?? false,
-    root: options.root,
-    signal: controller.signal,
-  });
+  const sourcePath = await withBrowser(
+    {
+      root: options.root,
+      launch: {
+        headless: false,
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      },
+    },
+    async (browser) => {
+      const viewer = await openRenderViewer({ source: options.casePath, browser });
+      const { promise: interruptedPromise, resolve: markInterrupted } =
+        Promise.withResolvers<void>();
+      const onSignal = () => markInterrupted();
+      const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+      for (const sig of signals) {
+        process.on(sig, onSignal);
+      }
+      try {
+        await Promise.race([viewer.waitUntilClosed(), interruptedPromise]);
+      } finally {
+        for (const sig of signals) {
+          process.off(sig, onSignal);
+        }
+        await viewer.close();
+      }
+      return viewer.sourcePath;
+    },
+  );
 
-  const { promise: interruptedPromise, resolve: markInterrupted } = Promise.withResolvers<void>();
-  const onSignal = () => markInterrupted();
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  for (const sig of signals) {
-    process.on(sig, onSignal);
-  }
-
-  try {
-    await Promise.race([viewer.waitUntilClosed(), interruptedPromise]);
-  } finally {
-    for (const sig of signals) {
-      process.off(sig, onSignal);
-    }
-    await viewer.close();
-  }
-
-  const lines = [`FILE ${viewer.sourcePath}`, "RESULT 1 case opened"];
+  const lines = [`FILE ${sourcePath}`, "RESULT 1 case opened"];
   return {
     exitCode: 0,
-    file: viewer.sourcePath,
+    file: sourcePath,
     opened: true,
     lines,
     text: lines.join("\n"),

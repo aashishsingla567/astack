@@ -12,6 +12,7 @@ import {
 export const RENDER_ORIGIN = "http://uv-render.invalid";
 export const RENDER_PAGE_URL = `${RENDER_ORIGIN}/`;
 export const DEFAULT_SETTLE_TIMEOUT_MS = 2000;
+export const VIEWER_BAR_HEIGHT = 52;
 
 export interface RenderRrwebEvent {
   type: number;
@@ -55,11 +56,6 @@ export interface RenderSettleResult {
   reason?: string;
 }
 
-export interface RenderViewerDocOption {
-  key: string;
-  label: string;
-}
-
 export interface RenderPageApi {
   loadDocument(docKey: string): Promise<RenderDocMeta>;
   seek(offsetMs: number): RenderSeekResult;
@@ -67,7 +63,7 @@ export interface RenderPageApi {
   showCard(card: RenderCardPayload | null): void;
   setSkipBadge(text: string | null): void;
   awaitPaint(): Promise<void>;
-  initViewer(docs: RenderViewerDocOption[]): Promise<RenderDocMeta>;
+  initViewer(docKey: string): Promise<RenderDocMeta>;
 }
 
 export interface RenderPageBundle {
@@ -132,11 +128,9 @@ function installRenderPageRuntime(
   let playing = false;
   let tickerRaf: number | null = null;
 
-  const docSelectEl = document.getElementById("viewer-doc");
   const toggleBtnEl = document.getElementById("viewer-toggle");
   const scrubEl = document.getElementById("viewer-scrub");
   const timeOutputEl = document.getElementById("viewer-time");
-  const docSelect = docSelectEl instanceof HTMLSelectElement ? docSelectEl : null;
   const toggleBtn = toggleBtnEl instanceof HTMLButtonElement ? toggleBtnEl : null;
   const scrubInput = scrubEl instanceof HTMLInputElement ? scrubEl : null;
   const timeOutput = timeOutputEl instanceof HTMLOutputElement ? timeOutputEl : null;
@@ -505,22 +499,8 @@ function installRenderPageRuntime(
       await nextAnimationFrame();
     },
 
-    async initViewer(docs: RenderViewerDocOption[]): Promise<RenderDocMeta> {
-      const firstDoc = docs[0];
-      if (!firstDoc) {
-        throw new Error("No renderable documents for viewer");
-      }
-      if (docSelect) {
-        docSelect.replaceChildren();
-        for (const doc of docs) {
-          const opt = document.createElement("option");
-          opt.value = doc.key;
-          opt.textContent = doc.label;
-          docSelect.append(opt);
-        }
-        docSelect.hidden = docs.length <= 1;
-      }
-      const meta = await api.loadDocument(firstDoc.key);
+    async initViewer(docKey: string): Promise<RenderDocMeta> {
+      const meta = await api.loadDocument(docKey);
       if (meta.hasSnapshot) {
         api.seek(0);
         syncViewerTime(0);
@@ -562,19 +542,6 @@ function installRenderPageRuntime(
     });
   }
 
-  if (docSelect) {
-    docSelect.addEventListener("change", () => {
-      const key = docSelect.value;
-      if (!key) return;
-      void api.loadDocument(key).then((meta) => {
-        if (meta.hasSnapshot) {
-          api.seek(0);
-          syncViewerTime(0);
-        }
-      });
-    });
-  }
-
   window.uiVerifyRender = api;
 }
 
@@ -597,7 +564,7 @@ export async function renderPageDocument({
   const nonce = randomBytes(16).toString("base64url");
   const csp = buildRenderPageCsp(nonce);
   const viewerCss = controls
-    ? `\nhtml,body{overflow:auto;background:#0f172a}\n#viewer-controls{display:flex;align-items:center;gap:10px;width:${width}px;height:52px;padding:8px 12px;box-sizing:border-box;background:#111827;color:#f8fafc;font:13px/1.2 system-ui,-apple-system,sans-serif}\n#viewer-controls button,#viewer-controls select{background:#1f2937;color:#f8fafc;border:1px solid #374151;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}\n#viewer-doc[hidden]{display:none}\n#viewer-scrub{flex:1;min-width:120px;cursor:pointer}\n#viewer-time{font-variant-numeric:tabular-nums;color:#cbd5e1;white-space:nowrap}`
+    ? `\nhtml,body{overflow:auto;background:#0f172a}\n#viewer-controls{display:flex;align-items:center;gap:10px;width:${width}px;height:${VIEWER_BAR_HEIGHT}px;padding:8px 12px;box-sizing:border-box;background:#111827;color:#f8fafc;font:13px/1.2 system-ui,-apple-system,sans-serif}\n#viewer-controls button{background:#1f2937;color:#f8fafc;border:1px solid #374151;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}\n#viewer-scrub{flex:1;min-width:120px;cursor:pointer}\n#viewer-time{font-variant-numeric:tabular-nums;color:#cbd5e1;white-space:nowrap}`
     : "";
   const shellCss = `
 html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
@@ -616,7 +583,7 @@ html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
 #case-card-note{font-size:14px;color:#cbd5e1}${viewerCss}
 `.trim();
   const controlsHtml = controls
-    ? `<div id="viewer-controls"><select id="viewer-doc" aria-label="Document"></select><button id="viewer-toggle" type="button">Play</button><input id="viewer-scrub" type="range" min="0" max="0" value="0" step="10" aria-label="Seek replay"><output id="viewer-time">0.00s / 0.00s</output></div>`
+    ? `<div id="viewer-controls"><button id="viewer-toggle" type="button">Play</button><input id="viewer-scrub" type="range" min="0" max="0" value="0" step="10" aria-label="Seek replay"><output id="viewer-time">0.00s / 0.00s</output></div>`
     : "";
 
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>ui-verify render</title><style>${rrwebCss}

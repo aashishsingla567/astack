@@ -465,7 +465,7 @@ async function judge(
       const pointerCell = spec.cells.find((c) => c.class === "pointer");
       // The production renderer's DPR, so a probe without a frame gets the same rows,
       // blur included, as one with a frame.
-      const rendererDpr = renderDpr(productionRenderOptions, dpr);
+      const rendererDpr = renderDpr(productionRenderOptions.dpr, dpr);
       const fail = (kind: RowKind, reason: string) => {
         for (const { cell } of measured) {
           if (!applies(cell, dpr)) {

@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Browser } from "@playwright/test";
 import { writeJSON } from "../fsutil.ts";
 import { command, formatBytes, hash, isErrnoCode, readJSON, spawnOwned, VERB_CAPS_MS, withCap } from "../proc.ts";
-import { launchChromium } from "../project.ts";
+import { withBrowser } from "../project.ts";
 import {
   ffprobeVideoSchema,
   packageResultSchema,
@@ -15,7 +15,6 @@ import {
   type RenderReport,
   type RetentionMode,
 } from "../schemas.ts";
-import { errorMessage } from "../util.ts";
 import {
   DEFAULT_FPS,
   DEFAULT_END_HOLD_MS,
@@ -27,6 +26,7 @@ import {
 import {
   prepareRenderPlan,
   renderFrameStream,
+  renderNotes,
   type RenderCaseInput,
   type RenderSessionOptions,
 } from "./session.ts";
@@ -523,37 +523,27 @@ async function assembleRunVideo(
     signal,
   });
 
-  const ownBrowser = options.browser === undefined;
-  const browser = options.browser ?? (await launchChromium(result.root));
   let sessionResult: Awaited<ReturnType<typeof renderFrameStream>> | undefined;
-  let encoded: Awaited<ReturnType<typeof encodePngPipe>> | undefined;
-
-  try {
-    encoded = await encodePngPipe(
-      {
-        outPath: output,
-        fps: effectiveFps,
-        plannedFrames: prepared.plan.steps.length,
-        maxBytes,
-        signal,
-      },
-      async (writeFrame) => {
-        sessionResult = await renderFrameStream(browser, prepared, writeFrame, {
-          settleTimeoutMs,
+  const encoded = await withBrowser(
+    { root: result.root, browser: options.browser },
+    (browser) =>
+      encodePngPipe(
+        {
+          outPath: output,
+          fps: effectiveFps,
+          plannedFrames: prepared.plan.steps.length,
+          maxBytes,
           signal,
-          installAssetRoutes,
-        });
-      },
-    );
-  } finally {
-    if (ownBrowser) {
-      await browser.close().catch((closeErr: unknown) => {
-        // Only suppress browser teardown errors if we already failed; otherwise surface.
-        if (encoded) throw closeErr;
-        process.stderr.write(`Chromium close warning: ${errorMessage(closeErr)}\n`);
-      });
-    }
-  }
+        },
+        async (writeFrame) => {
+          sessionResult = await renderFrameStream(browser, prepared, writeFrame, {
+            settleTimeoutMs,
+            signal,
+            installAssetRoutes,
+          });
+        },
+      ),
+  );
 
   if (!sessionResult) {
     throw new Error("Render session produced no summary");
@@ -651,18 +641,7 @@ export async function runVideo(options: RunVideoOptions): Promise<RunVideoResult
       signal,
     });
     const videoFile = path.join(runDir, review.path);
-    const notes: string[] = [];
-    if (render.assetMisses.length > 0) {
-      notes.push(
-        `NOTE ${render.assetMisses.length} off-route asset ${render.assetMisses.length === 1 ? "request" : "requests"} aborted (recorded in render.json)`,
-      );
-    }
-    for (const item of render.unsettled.slice(0, 5)) {
-      notes.push(`NOTE frame ${item.frame} unsettled: ${item.reason}`);
-    }
-    if (render.unsettled.length > 5) {
-      notes.push(`NOTE ${render.unsettled.length - 5} more unsettled frames in render.json`);
-    }
+    const notes = renderNotes(render.assetMisses, render.unsettled, { reportFile: "render.json" });
     const exitCode: 0 | 2 = render.unsettled.length > 0 ? 2 : 0;
     const lines = [
       `FILE ${videoFile}`,

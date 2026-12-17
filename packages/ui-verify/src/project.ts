@@ -146,6 +146,32 @@ export async function launchChromium(
   });
 }
 
+/** Runs `fn` with a supplied or newly launched Chromium browser, closing owned instances in `finally`. */
+export async function withBrowser<T>(
+  options: {
+    root?: string;
+    browser?: Browser;
+    launch?: LaunchChromiumOptions;
+  },
+  fn: (browser: Browser) => Promise<T>,
+): Promise<T> {
+  const ownBrowser = options.browser === undefined;
+  const browser = options.browser ?? (await launchChromium(options.root, options.launch));
+  let completed = false;
+  try {
+    const result = await fn(browser);
+    completed = true;
+    return result;
+  } finally {
+    if (ownBrowser && browser.isConnected()) {
+      await browser.close().catch((closeErr: unknown) => {
+        if (completed) throw closeErr;
+        process.stderr.write(`Chromium close warning: ${errorMessage(closeErr)}\n`);
+      });
+    }
+  }
+}
+
 export function parseProjectConfig(raw: unknown, root: string): ProjectConfig {
   const parsed = parse(projectConfigSchema, raw, PROJECT_CONFIG_FILE);
   inside(root, parsed.testsDir);

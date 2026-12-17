@@ -148,6 +148,7 @@ test("cli rejects unknown verbs and unknown flags with ERROR and RESULT", async 
     ["video", "/tmp/unused-run", "--fps", "61"],
     ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--allow-candidate"],
     ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--max-upload-bytes", "10000001"],
+    ["open", "/tmp/unused-case", "--headless"],
   ]) {
     const res = await command([process.execPath, "run", cliPath, ...removedFlag], {
       cwd: packageDir,

@@ -11,7 +11,6 @@ import {
   cliErrorJsonSchema,
   doctorJsonSchema,
   initJsonSchema,
-  openJsonSchema,
   parse,
   publishJsonSchema,
   schemaJsonSchema,
@@ -63,15 +62,11 @@ test("contract: non-browser verbs end with RESULT and validate --json against zo
     fs.mkdir(binDir, { recursive: true }),
   ]);
 
-  const openerName = process.platform === "darwin" ? "open" : "xdg-open";
-  const videoFile = path.join(root, "sample.mp4");
   const ghStatePath = path.join(root, "gh-state.json");
   const pubRun = path.join(root, "pub-run");
   const pubVideo = Buffer.from("synthetic-mp4");
   await fs.mkdir(pubRun, { recursive: true });
   await Promise.all([
-    fs.writeFile(path.join(binDir, openerName), "#!/bin/sh\nexit 0\n", { mode: 0o755 }),
-    fs.writeFile(videoFile, "synthetic-mp4"),
     writeJSON(ghStatePath, {
       comments: [],
       nextId: 1,
@@ -116,7 +111,7 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
     UI_VERIFY_MOCK_GH: ghStatePath,
   };
 
-  const [doctorText, doctorJson, initText, initJson, cleanText, cleanJson, openText, openJson] =
+  const [doctorText, doctorJson, initText, initJson, cleanText, cleanJson] =
     await Promise.all([
       command([process.execPath, "run", cliPath, "doctor", "--for", "check"], {
         cwd: packageDir,
@@ -134,14 +129,6 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
       command([process.execPath, "run", cliPath, "clean", "--root", cleanDir, "--json"], {
         cwd: packageDir,
       }),
-      command([process.execPath, "run", cliPath, "open", videoFile], {
-        cwd: packageDir,
-        env: stubEnv,
-      }),
-      command([process.execPath, "run", cliPath, "open", videoFile, "--json"], {
-        cwd: packageDir,
-        env: stubEnv,
-      }),
     ]);
 
   assert.ok(doctorText.code === 0 || doctorText.code === 2);
@@ -158,11 +145,6 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   assert.match(cleanText.stdout.trimEnd().split("\n").at(-1) ?? "", /^RESULT /);
   assert.equal(cleanJson.code, 0);
   parse(cleanJsonSchema, JSON.parse(cleanJson.stdout), "clean --json");
-
-  assert.equal(openText.code, 0);
-  assert.match(openText.stdout.trimEnd().split("\n").at(-1) ?? "", /^RESULT /);
-  assert.equal(openJson.code, 0);
-  parse(openJsonSchema, JSON.parse(openJson.stdout), "open --json");
 
   const pubText = await command(
     [process.execPath, "run", cliPath, "publish", "--run", pubRun, "--pr", "https://github.com/o/r/pull/1"],

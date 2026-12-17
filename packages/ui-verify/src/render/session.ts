@@ -16,6 +16,7 @@ import {
   type Recording,
   type ReplayDocument,
   type RrwebEvent,
+  type StepUnsettledItem,
 } from "../schemas.ts";
 import { errorMessage, isRecord } from "../util.ts";
 import {
@@ -34,12 +35,12 @@ import {
   DEFAULT_SETTLE_TIMEOUT_MS,
   RENDER_ORIGIN,
   RENDER_PAGE_URL,
+  VIEWER_BAR_HEIGHT,
   renderPageDocument,
   type RenderCardPayload,
   type RenderDocMeta,
   type RenderSeekResult,
   type RenderSettleResult,
-  type RenderViewerDocOption,
 } from "./page.ts";
 
 export interface RenderCaseInput {
@@ -88,7 +89,6 @@ export interface RenderSessionOptions {
 export interface RenderSession {
   readonly page: Page;
   readonly context: BrowserContext;
-  readonly csp: string;
   readonly responseCsp: string | null;
   readonly assetMisses: string[];
   loadDocument(docKey: string): Promise<RenderDocMeta>;
@@ -98,7 +98,7 @@ export interface RenderSession {
     offsetMs: number,
     options?: { badge?: string | null; settleTimeoutMs?: number },
   ): Promise<{ seekRes: RenderSeekResult; settleRes: RenderSettleResult }>;
-  initViewer(docs: RenderViewerDocOption[]): Promise<RenderDocMeta>;
+  initViewer(docKey: string): Promise<RenderDocMeta>;
   awaitPaint(): Promise<void>;
   shoot(): Promise<Buffer>;
   close(): Promise<void>;
@@ -326,10 +326,34 @@ export async function prepareCaseRender(
   return { width, height, dpr, contextOptions, cases: plannedCases, docLoaders, docEventOffsets };
 }
 
-/**
- * Inspects case sources, verifies bundle/recording digests, computes the largest recorded
- * viewport and DPR (with no artificial clamps), and returns the frame plan plus document loaders.
- */
+/** Formats off-route asset and unsettled-frame `NOTE` lines for CLI output. */
+export function renderNotes(
+  assetMisses: readonly string[],
+  unsettled: readonly (RenderUnsettledItem | StepUnsettledItem)[],
+  options: { reportFile?: string } = {},
+): string[] {
+  const notes: string[] = [];
+  if (assetMisses.length > 0) {
+    const suffix = options.reportFile ? ` (recorded in ${options.reportFile})` : "";
+    notes.push(
+      `NOTE ${assetMisses.length} off-route asset ${assetMisses.length === 1 ? "request" : "requests"} aborted${suffix}`,
+    );
+  }
+  for (const item of unsettled.slice(0, 5)) {
+    notes.push(
+      "frame" in item
+        ? `NOTE frame ${item.frame} unsettled: ${item.reason}`
+        : `NOTE ${item.stepId} ${item.phase} unsettled: ${item.reason}`,
+    );
+  }
+  if (unsettled.length > 5) {
+    const suffix = options.reportFile ? ` in ${options.reportFile}` : "";
+    notes.push(`NOTE ${unsettled.length - 5} more unsettled frames${suffix}`);
+  }
+  return notes;
+}
+
+/** Plans replay and case-card frames on top of `prepareCaseRender`. */
 export async function prepareRenderPlan(
   cases: readonly RenderCaseInput[],
   {
@@ -381,8 +405,6 @@ function hasEventInWindow(sortedOffsets: readonly number[], prevMs: number, next
   const candidate = sortedOffsets[low];
   return candidate !== undefined && candidate < maxExclusive;
 }
-
-const VIEWER_BAR_HEIGHT = 52;
 
 /**
  * Opens an isolated render context on the production render page with nonce CSP and sealed
@@ -501,7 +523,6 @@ export async function openRenderSession(
     return {
       page,
       context,
-      csp: pageDoc.csp,
       responseCsp,
       assetMisses,
       loadDocument: (docKey) => apiHandle.evaluate((render, key) => render.loadDocument(key), docKey),
@@ -530,7 +551,7 @@ export async function openRenderSession(
             timeoutMs: seekOpts.settleTimeoutMs ?? settleTimeoutMs,
           },
         ),
-      initViewer: (docs) => apiHandle.evaluate((render, list) => render.initViewer(list), docs),
+      initViewer: (docKey) => apiHandle.evaluate((render, key) => render.initViewer(key), docKey),
       awaitPaint: () => apiHandle.evaluate((render) => render.awaitPaint()),
       shoot,
       close: async () => {
