@@ -79,7 +79,7 @@ test("frames renders distinct PNGs per offset, matches byte-for-byte on repeat, 
   const outB = path.join(root, "out-b");
   const first = await runFrames({
     casePath: bundleDir,
-    offsets: [0, 600],
+    offsets: [10, 600],
     outDir: outA,
     browser,
   });
@@ -87,9 +87,9 @@ test("frames renders distinct PNGs per offset, matches byte-for-byte on repeat, 
   assert.equal(first.frames.length, 2);
   assert.equal(first.lines.at(-1), "RESULT 2 frames rendered");
 
-  const png0 = await fs.readFile(first.frames[0]?.path ?? "");
+  const png10 = await fs.readFile(first.frames[0]?.path ?? "");
   const png600 = await fs.readFile(first.frames[1]?.path ?? "");
-  assert.notEqual(hash(png0), hash(png600));
+  assert.notEqual(hash(png10), hash(png600));
 
   const second = await runFrames({
     casePath: bundleDir,
@@ -105,7 +105,7 @@ test("frames renders distinct PNGs per offset, matches byte-for-byte on repeat, 
 
   const hiDpr = await runFrames({
     casePath: bundleDir,
-    offsets: [0],
+    offsets: [10],
     dpr: 2,
     outDir: path.join(root, "out-dpr2"),
     browser,
@@ -113,6 +113,16 @@ test("frames renders distinct PNGs per offset, matches byte-for-byte on repeat, 
   const decodedHi = PNG.sync.read(await fs.readFile(hiDpr.frames[0]?.path ?? ""));
   assert.equal(decodedHi.width, 1280);
   assert.equal(decodedHi.height, 800);
+
+  await assert.rejects(
+    runFrames({
+      casePath: bundleDir,
+      offsets: [0],
+      outDir: path.join(root, "out-early"),
+      browser,
+    }),
+    /before the first snapshot of document 0/,
+  );
 
   await assert.rejects(
     runFrames({
@@ -127,13 +137,13 @@ test("frames renders distinct PNGs per offset, matches byte-for-byte on repeat, 
   // CLI --json contract via built dist/cli.js under Node.
   const cliOut = path.join(root, "out-cli");
   const cliRes = await command(
-    ["node", distCliPath, "frames", bundleDir, "--at", "0,600", "--out", cliOut, "--json"],
+    ["node", distCliPath, "frames", bundleDir, "--at", "10,600", "--out", cliOut, "--json"],
     { cwd: packageDir },
   );
   assert.equal(cliRes.code, 0);
   const parsedCli = parse(framesJsonSchema, JSON.parse(cliRes.stdout), "frames --json");
   assert.equal(parsedCli.frames.length, 2);
-  assert.equal(Buffer.compare(await fs.readFile(parsedCli.frames[0]?.path ?? ""), png0), 0);
+  assert.equal(Buffer.compare(await fs.readFile(parsedCli.frames[0]?.path ?? ""), png10), 0);
 }, 60_000);
 
 function slowImageRecording(withAction = false): Recording {

@@ -505,9 +505,18 @@ export async function runFrames(options: RunFramesOptions): Promise<RunFramesRes
       throw new Error(`Document ${docIndex} in case "${caseId}" missing full DOM snapshot`);
     }
 
+    const minOffsetMs = Math.max(
+      0,
+      targetDoc.summary.snapshotTimestamp - targetDoc.summary.startTime,
+    );
     const totalMs = Math.max(0, targetDoc.summary.endTime - targetDoc.summary.startTime);
     const maxOffsetMs = totalMs + DEFAULT_END_HOLD_MS;
     for (const offsetMs of options.offsets) {
+      if (offsetMs < minOffsetMs) {
+        throw new Error(
+          `Offset ${offsetMs}ms is before the first snapshot of document ${docIndex} (min ${minOffsetMs}ms)`,
+        );
+      }
       if (offsetMs > maxOffsetMs) {
         throw new Error(
           `Offset ${offsetMs}ms is past the end of document ${docIndex} (max ${maxOffsetMs}ms)`,

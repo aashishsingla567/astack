@@ -354,8 +354,7 @@ function installRenderPageRuntime(
       if (!replayer) {
         throw new Error("No document loaded in render page");
       }
-      const targetMs = Math.max(offsetMs, firstSnapshotOffsetMs);
-      replayer.pause(targetMs + 1);
+      replayer.pause(offsetMs + 1);
       return {
         touchedCanvases: canvasTouched.consume(),
       };
@@ -502,8 +501,8 @@ function installRenderPageRuntime(
     async initViewer(docKey: string): Promise<RenderDocMeta> {
       const meta = await api.loadDocument(docKey);
       if (meta.hasSnapshot) {
-        api.seek(0);
-        syncViewerTime(0);
+        api.seek(firstSnapshotOffsetMs);
+        syncViewerTime(firstSnapshotOffsetMs);
       }
       return meta;
     },
@@ -517,8 +516,9 @@ function installRenderPageRuntime(
       }
       const offsetMs = Number(scrubInput.value);
       if (Number.isFinite(offsetMs) && replayer) {
-        api.seek(offsetMs);
-        syncViewerTime(offsetMs);
+        const clamped = Math.max(offsetMs, firstSnapshotOffsetMs);
+        api.seek(clamped);
+        syncViewerTime(clamped);
       }
     });
   }

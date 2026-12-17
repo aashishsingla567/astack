@@ -317,6 +317,7 @@ async function judge(
     dir,
     reference,
     seenCsps,
+    seenApis,
     settleTimeoutMs,
     installAssetRoutes,
   }: {
@@ -325,6 +326,7 @@ async function judge(
     dir: string;
     reference: Reference | null;
     seenCsps: Array<string | null>;
+    seenApis: boolean[];
     settleTimeoutMs?: number;
     installAssetRoutes?: (context: BrowserContext) => Promise<void>;
   },
@@ -421,6 +423,7 @@ async function judge(
   const renderers = new Map<number, Renderer>();
   const trackRenderer = (renderer: Renderer): Renderer => {
     seenCsps.push(renderer.csp);
+    seenApis.push(renderer.hasRenderApi);
     return renderer;
   };
   const scratchAt = async (event: ProbeEvent, doc: ReplayDocument): Promise<Renderer> => {
@@ -826,6 +829,7 @@ async function checkUnsettledProbeControl(
     dir,
     reference: null,
     seenCsps: [],
+    seenApis: [],
     settleTimeoutMs: 50,
     installAssetRoutes: async (context) => {
       let closed = false;
@@ -901,6 +905,7 @@ async function runCorpus(label: string): Promise<Run> {
   const browser = await launchChromium(packageRoot);
   const run: Run = { rows: [], controls: [], truncated: new Set(), recordings: new Map() };
   const seenCsps: Array<string | null> = [];
+  const seenApis: boolean[] = [];
   try {
     for (const spec of corpus) {
       let reference: Reference | null = null;
@@ -923,6 +928,7 @@ async function runCorpus(label: string): Promise<Run> {
           dir: path.join(runDir, `${spec.name}-dpr${dpr}`),
           reference: dpr === 1 ? null : reference,
           seenCsps,
+          seenApis,
         });
         if (dpr === 1) {
           reference = new Map(capture.shots.map((shot) => [shot.id, { image: decodePng(shot.png), cells: shot.payload.cells }]));
@@ -946,14 +952,16 @@ async function runCorpus(label: string): Promise<Run> {
         /'nonce-[A-Za-z0-9_-]{16,}'/.test(csp) &&
         normalizeCsp(csp) === expectedCspPattern,
     );
+  const apiPresent = seenApis.length === seenCsps.length && seenApis.every(Boolean);
+  const matchesProduction = cspMatches && apiPresent;
   run.controls.push({
     name: "gate-uses-production-render-page",
     page: "-",
     dpr: 0,
-    verdict: cspMatches ? "pass" : "fail",
-    detail: cspMatches
-      ? `gate route served the production render-page CSP header across ${seenCsps.length} renderer session(s)`
-      : `gate CSP header mismatch or meta CSP present (sessions: ${seenCsps.length}, first: ${seenCsps[0] ?? "none"})`,
+    verdict: matchesProduction ? "pass" : "fail",
+    detail: matchesProduction
+      ? `gate route served the production render-page CSP header and exposed window.uiVerifyRender across ${seenCsps.length} renderer session(s)`
+      : `gate render-page check failed (sessions: ${seenCsps.length}, cspOk: ${cspMatches}, apiPresent: ${apiPresent}, firstCsp: ${seenCsps[0] ?? "none"})`,
   });
   // A cell no probe measured cannot have a verdict. Only a pixel row (a cursor row for the
   // pointer cell) counts: a stream row exists even when the cell is missing from the page.

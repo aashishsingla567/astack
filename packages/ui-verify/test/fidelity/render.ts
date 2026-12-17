@@ -40,6 +40,8 @@ export interface Renderer {
   dpr: number;
   /** Content-Security-Policy HTTP header served by the gate's render-page route. */
   csp: string | null;
+  /** True when the production `window.uiVerifyRender` API was exposed on the page. */
+  hasRenderApi: boolean;
   /** Renders the replay at an absolute recording timestamp and returns a PNG plus any settle failure. */
   shotAt: (timestamp: number) => Promise<RenderShot>;
   /** Where rrweb's fake cursor is, in CSS pixels of the replay viewport, or null when it has none. */
@@ -95,10 +97,12 @@ export async function openRenderer({
     if (!meta.hasSnapshot) {
       throw new Error("Fidelity document missing full DOM snapshot");
     }
+    const hasRenderApi = await session.page.evaluate(() => Boolean(window.uiVerifyRender));
 
     return {
       dpr: effectiveDpr,
       csp: session.responseCsp,
+      hasRenderApi,
       async shotAt(timestamp) {
         const offsetMs = Math.max(0, timestamp - meta.startTime);
         const { settleRes } = await session.seekAndSettle(offsetMs);
