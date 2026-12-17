@@ -4,121 +4,121 @@
     "canvas": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 7465
+        "bytes": 7910
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 7465
+        "bytes": 7910
       }
     },
     "charts": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 205335
+        "bytes": 207830
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 206100
+        "bytes": 206263
       }
     },
     "motion": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 43192
+        "bytes": 43334
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 42995
+        "bytes": 43274
       }
     },
     "stream": {
       "dpr1": {
-        "earliestCut": 1,
-        "bytes": 1932789
+        "earliestCut": null,
+        "bytes": 4957922
       },
       "dpr2": {
-        "earliestCut": 1,
-        "bytes": 1930677
+        "earliestCut": null,
+        "bytes": 4938411
       }
     },
     "media": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 5910
+        "bytes": 6354
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 5908
+        "bytes": 6554
       }
     },
     "assets": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 9887
+        "bytes": 10478
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 9887
+        "bytes": 10478
       }
     },
     "structure": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 9755
+        "bytes": 10022
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 9755
+        "bytes": 10022
       }
     },
     "state": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 14054
+        "bytes": 14560
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 14054
+        "bytes": 14560
       }
     },
     "toplayer": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 4954
+        "bytes": 5340
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 4954
+        "bytes": 5340
       }
     },
     "device": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 6537
+        "bytes": 6917
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 6537
+        "bytes": 6917
       }
     },
     "data": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 35262
+        "bytes": 37326
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 35615
+        "bytes": 37326
       }
     },
     "navigation": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 8072
+        "bytes": 8454
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 8072
+        "bytes": 8454
       }
     }
   },
@@ -1303,106 +1303,106 @@
     "charts/lottie-svg": {
       "class": "temporal",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: diff 4.89% > 0.50%",
-        "maxLagMs": null,
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": 0,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p4/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p5/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: diff 4.89% > 0.50%",
-        "maxLagMs": null,
+        "verdict": "pass",
+        "reason": "",
+        "maxLagMs": 0,
         "rows": {
           "p1/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.05229
+            "value": 0.00306
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.05229
+            "value": 0.00306
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.05286
+            "value": 0.00363
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p4/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.05017
+            "value": 0.00093
           },
           "p4/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           },
           "p5/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.0526
+            "value": 0.00337
           },
           "p5/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04893
+            "value": 0
           }
         }
       }
@@ -2159,109 +2159,106 @@
     "stream/static": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: kind differs between runs (ok, truncated)",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "ok",
-              "truncated"
+              "ok"
             ],
             "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p4/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p5/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: kind differs between runs (ok, truncated)",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
-              "ok",
-              "truncated"
+              "ok"
             ],
             "value": 0.00242
           },
           "p1/pixels": {
             "kinds": [
-              "ok",
-              "truncated"
+              "ok"
             ],
             "value": 0.00132
           },
           "p2/blur": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00242
           },
           "p2/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00132
           },
           "p3/blur": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00242
           },
           "p3/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00132
           },
           "p4/blur": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00242
           },
           "p4/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00132
           },
           "p5/blur": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00242
           },
           "p5/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0.00132
           }
         }
       }
@@ -2269,109 +2266,106 @@
     "stream/svg-stream": {
       "class": "temporal",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: kind differs between runs (ok, truncated)",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": 0,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "ok",
-              "truncated"
+              "ok"
             ],
             "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p4/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p5/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: kind differs between runs (ok, truncated)",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": 0,
         "rows": {
           "p1/blur": {
             "kinds": [
-              "blur",
-              "truncated"
+              "blur"
             ],
             "value": 0.16216
           },
           "p1/pixels": {
             "kinds": [
-              "ok",
-              "truncated"
+              "ok"
             ],
             "value": 0
           },
           "p2/blur": {
             "kinds": [
-              "truncated"
+              "blur"
             ],
-            "value": null
+            "value": 0.16216
           },
           "p2/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
-              "truncated"
+              "blur"
             ],
-            "value": null
+            "value": 0.16216
           },
           "p3/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p4/blur": {
             "kinds": [
-              "truncated"
+              "blur"
             ],
-            "value": null
+            "value": 0.16216
           },
           "p4/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           },
           "p5/blur": {
             "kinds": [
-              "truncated"
+              "blur"
             ],
-            "value": null
+            "value": 0.16216
           },
           "p5/pixels": {
             "kinds": [
-              "truncated"
+              "ok"
             ],
-            "value": null
+            "value": 0
           }
         }
       }
@@ -2487,7 +2481,7 @@
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: diff 88.03% > 0.50%",
+        "reason": "5/5 rows fail; p1/pixels: diff 88.04% > 0.50%",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
@@ -2500,25 +2494,25 @@
             "kinds": [
               "diff"
             ],
-            "value": 0.86757
+            "value": 0.86885
           },
           "p3/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.88938
+            "value": 0.8877
           },
           "p4/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.88195
+            "value": 0.88102
           },
           "p5/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.87951
+            "value": 0.87761
           }
         }
       },
@@ -2549,19 +2543,19 @@
             "kinds": [
               "diff"
             ],
-            "value": 0.87381
+            "value": 0.87319
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.91048
+            "value": 0.91046
           },
           "p3/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.89124
+            "value": 0.89111
           },
           "p4/blur": {
             "kinds": [
@@ -2573,7 +2567,7 @@
             "kinds": [
               "diff"
             ],
-            "value": 0.87571
+            "value": 0.87646
           },
           "p5/blur": {
             "kinds": [
@@ -2585,7 +2579,7 @@
             "kinds": [
               "diff"
             ],
-            "value": 0.8792
+            "value": 0.87854
           }
         }
       }
@@ -3090,70 +3084,70 @@
     "assets/img-data": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 71.51% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.71512
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.71512
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.71512
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 71.42% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.74873
+            "value": 0.00625
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.7142
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.74873
+            "value": 0.00625
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.7142
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.74873
+            "value": 0.00625
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.7142
+            "value": 0
           }
         }
       }
@@ -5643,8 +5637,8 @@
     "data/input-text": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "5/6 rows fail; p2-text/pixels: diff 16.96% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
@@ -5655,39 +5649,39 @@
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "5/6 rows fail; p2-text/pixels: diff 16.96% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
@@ -5706,53 +5700,53 @@
             "kinds": [
               "blur"
             ],
-            "value": 0.1404
+            "value": 0.1346
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "p3-choices/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.1404
+            "value": 0.1346
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "p4-free-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.1404
+            "value": 0.1346
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.1404
+            "value": 0.1346
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1696
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -5762,8 +5756,8 @@
     "data/input-password": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "1/6 rows fail; stream/stream: rrweb data under the cell lacks input \"hunter2-secret\"",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
@@ -5798,15 +5792,15 @@
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "1/6 rows fail; stream/stream: rrweb data under the cell lacks input \"hunter2-secret\"",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
@@ -5871,7 +5865,7 @@
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6000,8 +5994,8 @@
     "data/select": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "4/6 rows fail; p3-choices/pixels: diff 8.86% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
@@ -6018,33 +6012,33 @@
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.08864
+            "value": 0
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.08864
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.08864
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "4/6 rows fail; p3-choices/pixels: diff 8.86% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
@@ -6075,41 +6069,41 @@
             "kinds": [
               "blur"
             ],
-            "value": 0.0725
+            "value": 0.09699
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.08864
+            "value": 0
           },
           "p4-free-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.0725
+            "value": 0.09699
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.08864
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.0725
+            "value": 0.09699
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.08864
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6119,8 +6113,8 @@
     "data/textarea": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/6 rows fail; p4-free-text/pixels: diff 4.35% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
@@ -6143,27 +6137,27 @@
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04352
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04352
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/6 rows fail; p4-free-text/pixels: diff 4.35% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
@@ -6206,29 +6200,29 @@
             "kinds": [
               "blur"
             ],
-            "value": 0.03629
+            "value": 0.03424
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04352
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.03629
+            "value": 0.03424
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.04352
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6358,7 +6352,7 @@
       "class": "data",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 86.15% > 0.50%",
+        "reason": "5/6 rows fail; p1-empty/pixels: diff 86.15% > 0.50%",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
@@ -6393,7 +6387,7 @@
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6401,7 +6395,7 @@
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 86.15% > 0.50%",
+        "reason": "5/6 rows fail; p1-empty/pixels: diff 86.15% > 0.50%",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
@@ -6466,7 +6460,7 @@
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6476,116 +6470,116 @@
     "data/rr-mask": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 27.64% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 27.64% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.23339
+            "value": 0.17361
           },
           "p1-empty/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p2-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.23339
+            "value": 0.17361
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p3-choices/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.23339
+            "value": 0.17361
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p4-free-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.23339
+            "value": 0.17361
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.23339
+            "value": 0.17361
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.27644
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6595,8 +6589,8 @@
     "data/rr-ignore": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/6 rows fail; p4-free-text/pixels: diff 14.78% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
@@ -6619,27 +6613,27 @@
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1478
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1478
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/6 rows fail; p4-free-text/pixels: diff 14.78% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
@@ -6682,29 +6676,29 @@
             "kinds": [
               "blur"
             ],
-            "value": 0.1123
+            "value": 0.1523
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1478
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.10895
+            "value": 0.14895
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.1478
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6714,116 +6708,116 @@
     "data/data-replay-private": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 30.81% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.28053
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 30.81% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.25511
+            "value": 0.19053
           },
           "p1-empty/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "p2-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.24796
+            "value": 0.20152
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "p3-choices/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.25511
+            "value": 0.19053
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "p4-free-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.23729
+            "value": 0.16856
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.28053
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.25511
+            "value": 0.19053
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.30812
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
@@ -6833,116 +6827,116 @@
     "data/data-replay-block": {
       "class": "data",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 23.02% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "6/6 rows fail; p1-empty/pixels: diff 23.02% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1-empty/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.18977
+            "value": 0.16965
           },
           "p1-empty/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p2-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.18977
+            "value": 0.16965
           },
           "p2-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p3-choices/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.18977
+            "value": 0.16965
           },
           "p3-choices/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p4-free-text/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.18977
+            "value": 0.16965
           },
           "p4-free-text/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "p5-blurred/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.18977
+            "value": 0.16965
           },
           "p5-blurred/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.2302
+            "value": 0
           },
           "stream/stream": {
             "kinds": [
-              "stream"
+              "ok"
             ],
             "value": null
           }
