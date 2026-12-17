@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>State cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+<style>
+  body { min-height: 2000px; }
+  #hoverCard { height: 100px; background: #dde3ee; }
+  #hoverCard:hover { background: #d7263d; }
+  #focusButton, #activeButton { font: 16px sans-serif; padding: 12px 18px; border: 2px solid #13151a; background: #ffffff; }
+  #focusButton:focus-visible { outline: 5px solid #ff8800; outline-offset: 3px; }
+  #activeButton:active { background: #1a7f37; color: #ffffff; }
+  #selectText { font: 18px sans-serif; }
+  #selectText::selection { background: #0b5cad; color: #ffffff; }
+  #scroller { height: 110px; overflow: auto; border: 1px solid #9aa3b5; }
+  #scroller div { height: 30px; font: 14px monospace; }
+  #scroller div:nth-child(odd) { background: #ffd23f; }
+  .sticky-wrap { height: 150px; overflow: visible; }
+  #sticky { position: sticky; top: 0; padding: 10px; background: #5a189a; color: #fff; font: bold 16px sans-serif; z-index: 2; }
+  #fixed { position: fixed; right: 12px; bottom: 12px; width: 220px; height: 60px; padding: 8px; background: #13151a; color: #ffd23f; font: bold 16px sans-serif; z-index: 3; }
+</style>
+</head>
+<body>
+<div id="sticky" data-fid-cell="sticky">Sticky header</div>
+<h1>State</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="hover"><span class="label">hover</span><div id="hoverCard"></div></section>
+  <section class="cell" data-fid-cell="focus-visible"><span class="label">focus-visible</span><button id="focusButton">Focus me</button></section>
+  <section class="cell" data-fid-cell="active"><span class="label">active</span><button id="activeButton">Hold me</button></section>
+  <section class="cell" data-fid-cell="selection"><span class="label">selection</span><p id="selectText">Selected words appear highlighted here.</p></section>
+  <section class="cell" data-fid-cell="element-scroll"><span class="label">element-scroll</span><div id="scroller"></div></section>
+</div>
+<section class="cell" data-fid-cell="page-scroll" style="margin-top:640px"><span class="label">page-scroll</span><div class="static-control" style="height:100px;transform:rotate(90deg)"></div></section>
+<div id="fixed" data-fid-cell="fixed">Fixed badge</div>
+<script>
+  const scroller = document.getElementById("scroller");
+  for (let i = 0; i < 40; i++) {
+    const row = document.createElement("div");
+    row.textContent = `row ${i}`;
+    scroller.append(row);
+  }
+</script>
+</body>
+</html>

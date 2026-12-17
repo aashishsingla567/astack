@@ -25,6 +25,10 @@
     "@playwright/test": "1.60.0",
     "@types/bun": "^1.3.10",
     "@types/node": "^22.15.3",
+    "echarts": "6.1.0",
+    "lottie-web": "5.13.0",
+    "pixelmatch": "8.0.0",
+    "pngjs": "7.0.0",
     "typescript": "^5.9.3"
   }
 }

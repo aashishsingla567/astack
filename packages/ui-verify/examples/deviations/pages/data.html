@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Data cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+<style>
+  input, select, textarea { font: 16px sans-serif; width: 200px; }
+  .content { font: bold 16px sans-serif; color: #0b5cad; }
+  [contenteditable] { min-height: 40px; border: 1px dashed #9aa3b5; font: 16px sans-serif; background: #ffffff; }
+</style>
+</head>
+<body>
+<h1>Data</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="input-text"><span class="label">input-text</span><input id="text" type="text" aria-label="Name"></section>
+  <section class="cell" data-fid-cell="input-password"><span class="label">input-password</span><input id="password" type="password" aria-label="Password"></section>
+  <section class="cell" data-fid-cell="input-checkbox"><span class="label">input-checkbox</span><input id="checkbox" type="checkbox" aria-label="Agree" style="width:40px;height:40px"></section>
+  <section class="cell" data-fid-cell="select"><span class="label">select</span><select id="select" aria-label="Fruit"><option>Apple</option><option>Mango</option><option>Pear</option></select></section>
+  <section class="cell" data-fid-cell="textarea"><span class="label">textarea</span><textarea id="textarea" rows="3" aria-label="Notes"></textarea></section>
+  <section class="cell" data-fid-cell="contenteditable"><span class="label">contenteditable</span><div id="editable" contenteditable="true" aria-label="Editor"></div></section>
+  <section class="cell" data-fid-cell="rr-block"><span class="label">rr-block</span><div class="rr-block content">Block content 41</div></section>
+  <section class="cell" data-fid-cell="rr-mask"><span class="label">rr-mask</span><div class="rr-mask content">Mask content 42</div></section>
+  <section class="cell" data-fid-cell="rr-ignore"><span class="label">rr-ignore</span><input id="ignored" class="rr-ignore" type="text" aria-label="Ignored"></section>
+  <section class="cell" data-fid-cell="data-replay-private"><span class="label">data-replay-private</span><div data-replay-private class="content">Private content 44</div></section>
+  <section class="cell" data-fid-cell="ph-no-capture"><span class="label">ph-no-capture</span><div class="ph-no-capture content">Nocapture content 45</div></section>
+</div>
+</body>
+</html>

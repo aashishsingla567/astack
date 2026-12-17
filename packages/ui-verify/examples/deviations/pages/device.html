@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Device cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+<style>
+  #scheme { height: 100px; padding: 12px; font: bold 18px sans-serif; background: #ffffff; color: #13151a; }
+  #scheme::after { content: "light scheme"; }
+  @media (prefers-color-scheme: dark) {
+    #scheme { background: #13151a; color: #ffd23f; }
+    #scheme::after { content: "dark scheme"; }
+  }
+  #width { height: 100px; padding: 12px; font: bold 18px sans-serif; background: #1a7f37; color: #fff; }
+  #width::after { content: "wide viewport"; }
+  @media (max-width: 900px) {
+    #width { background: #d7263d; }
+    #width::after { content: "narrow viewport"; }
+  }
+  #density { height: 100px; padding: 12px; font: bold 18px sans-serif; background: #0b5cad; color: #fff; }
+  #density::after { content: "1x density"; }
+  @media (min-resolution: 2dppx) {
+    #density { background: #ff8800; color: #13151a; }
+    #density::after { content: "2x density"; }
+  }
+  .hairline { height: 40px; background: repeating-linear-gradient(90deg, #13151a 0 0.5px, #ffffff 0.5px 1px); }
+</style>
+</head>
+<body>
+<h1>Device</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="color-scheme-dark"><span class="label">color-scheme-dark</span><div id="scheme"></div></section>
+  <section class="cell" data-fid-cell="viewport-resize"><span class="label">viewport-resize</span><div id="width"></div></section>
+  <section class="cell" data-fid-cell="device-pixel-ratio"><span class="label">device-pixel-ratio</span><div id="density"></div></section>
+  <section class="cell" data-fid-cell="hairline"><span class="label">hairline</span><div class="hairline"></div><p style="margin:4px 0;font:11px sans-serif">Small 11px text renders sharper at 2x.</p></section>
+</div>
+</body>
+</html>

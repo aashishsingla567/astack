@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Motion cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+<style>
+  @keyframes slide { from { transform: translateX(0); } to { transform: translateX(160px); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #finite { animation: slide 1.5s linear forwards; }
+  #infinite { width: 100px; height: 16px; margin: 40px 50px; background: #0b5cad; animation: spin 2s linear infinite; }
+  #transition { width: 20px; height: 40px; background: #1a7f37; transition: width 3s linear; }
+  #transition.wide { width: 200px; }
+  #waapi, #rafStyle { background: #5a189a; }
+</style>
+</head>
+<body>
+<h1>Motion</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="css-finite"><span class="label">css-finite</span><div id="finite" class="box"></div></section>
+  <section class="cell" data-fid-cell="css-infinite"><span class="label">css-infinite</span><div id="infinite"></div></section>
+  <section class="cell" data-fid-cell="css-transition"><span class="label">css-transition</span><div id="transition"></div></section>
+  <section class="cell" data-fid-cell="waapi"><span class="label">waapi</span><div id="waapi" class="box"></div></section>
+  <section class="cell" data-fid-cell="raf-style"><span class="label">raf-style</span><div id="rafStyle" class="box"></div></section>
+</div>
+<script>
+  setTimeout(() => document.getElementById("transition").classList.add("wide"), 300);
+  document.getElementById("waapi").animate(
+    [{ transform: "translate(0, 0)" }, { transform: "translate(160px, 60px)" }],
+    { duration: 2500, iterations: Infinity, direction: "alternate" },
+  );
+  const rafStyle = document.getElementById("rafStyle");
+  function tick(now) {
+    const t = (now % 3000) / 3000;
+    rafStyle.style.transform = `translate(${Math.round(t * 160)}px, ${Math.round(Math.sin(t * Math.PI) * 60)}px)`;
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

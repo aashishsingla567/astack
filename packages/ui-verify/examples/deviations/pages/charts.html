@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chart and Lottie cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+<script src="/vendor/echarts.min.js"></script>
+<script src="/vendor/lottie.min.js"></script>
+</head>
+<body>
+<h1>Charts and Lottie</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="echarts-canvas-static"><span class="label">echarts-canvas-static</span><div id="cs" style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="echarts-canvas-animated"><span class="label">echarts-canvas-animated</span><div id="ca" style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="echarts-svg-static"><span class="label">echarts-svg-static</span><div id="ss" style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="echarts-svg-animated"><span class="label">echarts-svg-animated</span><div id="sa" style="width:200px;height:115px"></div></section>
+  <section class="cell" data-fid-cell="lottie-svg"><span class="label">lottie-svg</span><div id="lottieSvg" style="width:200px;height:120px"></div></section>
+  <section class="cell" data-fid-cell="lottie-canvas"><span class="label">lottie-canvas</span><div id="lottieCanvas" style="width:200px;height:120px"></div></section>
+</div>
+<script>
+  const data = [12, 30, 21, 44, 17];
+  function option(animated, values) {
+    return {
+      animation: animated,
+      animationDuration: 2500,
+      animationDurationUpdate: 2500,
+      animationEasingUpdate: "linear",
+      grid: { left: 24, right: 6, top: 8, bottom: 20 },
+      xAxis: { type: "category", data: ["A", "B", "C", "D", "E"] },
+      yAxis: { type: "value", max: 60 },
+      series: [{ type: "bar", data: values, itemStyle: { color: "#0b5cad" } }],
+    };
+  }
+  const charts = [
+    ["cs", "canvas", false],
+    ["ca", "canvas", true],
+    ["ss", "svg", false],
+    ["sa", "svg", true],
+  ].map(([id, renderer, animated]) => {
+    const chart = echarts.init(document.getElementById(id), null, { renderer });
+    chart.setOption(option(animated, data));
+    return { chart, animated };
+  });
+  let step = 0;
+  setInterval(() => {
+    step++;
+    const values = data.map((v, i) => ((v + step * 9 + i * 7) % 55) + 3);
+    for (const { chart, animated } of charts) if (animated) chart.setOption(option(true, values));
+  }, 1500);
+
+  for (const [id, renderer] of [["lottieSvg", "svg"], ["lottieCanvas", "canvas"]]) {
+    lottie.loadAnimation({
+      container: document.getElementById(id),
+      renderer,
+      loop: true,
+      autoplay: true,
+      path: "/assets/shape.lottie.json",
+    });
+  }
+</script>
+</body>
+</html>

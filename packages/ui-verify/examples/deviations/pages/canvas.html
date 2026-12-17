@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Canvas cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+</head>
+<body>
+<h1>Canvas</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="raf-2d"><span class="label">raf-2d</span><canvas id="raf2d" width="200" height="110"></canvas></section>
+  <section class="cell" data-fid-cell="webgl-preserve"><span class="label">webgl-preserve</span><canvas id="glPreserve" width="200" height="110"></canvas></section>
+  <section class="cell" data-fid-cell="webgl-default"><span class="label">webgl-default</span><canvas id="glDefault" width="200" height="110"></canvas></section>
+  <section class="cell" data-fid-cell="canvas-shadow"><span class="label">canvas-shadow</span><div id="shadowHost"></div></section>
+  <section class="cell" data-fid-cell="canvas-iframe"><span class="label">canvas-iframe</span><iframe src="/pages/frame-canvas.html" width="200" height="110" style="border:0"></iframe></section>
+</div>
+<script>
+  function drawStatic(canvas, hue) {
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = `hsl(${hue} 70% 45%)`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(60, 55, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#13151a";
+    ctx.fillRect(110, 25, 70, 60);
+  }
+
+  const raf = document.getElementById("raf2d");
+  const rafCtx = raf.getContext("2d");
+  function frame(now) {
+    const angle = (now / 1000) * Math.PI;
+    rafCtx.fillStyle = "#13151a";
+    rafCtx.fillRect(0, 0, raf.width, raf.height);
+    rafCtx.save();
+    rafCtx.translate(100, 55);
+    rafCtx.rotate(angle);
+    rafCtx.fillStyle = "#ffd23f";
+    rafCtx.fillRect(-60, -8, 120, 16);
+    rafCtx.restore();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  function gl(canvas, preserveDrawingBuffer) {
+    const context = canvas.getContext("webgl", { preserveDrawingBuffer });
+    function draw(now) {
+      const t = (now / 2000) % 1;
+      context.clearColor(t, 0.35, 1 - t, 1);
+      context.clear(context.COLOR_BUFFER_BIT);
+      context.enable(context.SCISSOR_TEST);
+      context.scissor(40 + Math.round(t * 100), 30, 40, 50);
+      context.clearColor(1, 1, 1, 1);
+      context.clear(context.COLOR_BUFFER_BIT);
+      context.disable(context.SCISSOR_TEST);
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
+  gl(document.getElementById("glPreserve"), true);
+  gl(document.getElementById("glDefault"), false);
+
+  const root = document.getElementById("shadowHost").attachShadow({ mode: "open" });
+  const shadowCanvas = document.createElement("canvas");
+  shadowCanvas.width = 200;
+  shadowCanvas.height = 110;
+  root.append(shadowCanvas);
+  drawStatic(shadowCanvas, 150);
+</script>
+</body>
+</html>

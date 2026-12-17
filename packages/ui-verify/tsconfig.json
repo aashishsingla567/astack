@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["bun", "node"]
   },
-  "include": ["src", "test", "examples/fixture"]
+  "include": ["src", "test", "examples/fixture", "examples/deviations"]
 }

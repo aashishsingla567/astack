@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Structure cells</title>
+<link rel="stylesheet" href="/assets/corpus.css">
+<style id="dynamic"></style>
+</head>
+<body>
+<h1>Structure</h1>
+<div class="grid">
+  <section class="cell" data-fid-cell="static"><span class="label">static</span><div class="static-control" style="height:100px"></div></section>
+  <section class="cell" data-fid-cell="iframe-same-origin"><span class="label">iframe-same-origin</span><iframe src="/pages/frame-text.html" width="200" height="100" style="border:0"></iframe></section>
+  <section class="cell" data-fid-cell="iframe-cross-origin"><span class="label">iframe-cross-origin</span><iframe src="__REMOTE__/pages/frame-text.html" width="200" height="100" style="border:0"></iframe></section>
+  <section class="cell" data-fid-cell="shadow-open"><span class="label">shadow-open</span><div id="openHost"></div></section>
+  <section class="cell" data-fid-cell="shadow-closed"><span class="label">shadow-closed</span><div id="closedHost"></div></section>
+  <section class="cell" data-fid-cell="adopted-stylesheet"><span class="label">adopted-stylesheet</span><div class="adopted">Adopted sheet</div></section>
+  <section class="cell" data-fid-cell="insert-rule"><span class="label">insert-rule</span><div class="inserted">Inserted rule</div></section>
+  <section class="cell" data-fid-cell="custom-element"><span class="label">custom-element</span><fixture-badge></fixture-badge></section>
+  <section class="cell" data-fid-cell="details-open"><span class="label">details-open</span><details open><summary>Summary</summary><p style="margin:4px 0;color:#1a7f37;font-weight:bold">Expanded body</p></details></section>
+</div>
+<script>
+  function fill(root, color) {
+    const style = document.createElement("style");
+    style.textContent = `p{margin:0;padding:16px;background:${color};color:#fff;font:bold 18px sans-serif}`;
+    const p = document.createElement("p");
+    p.textContent = "Shadow content";
+    root.append(style, p);
+  }
+  fill(document.getElementById("openHost").attachShadow({ mode: "open" }), "#0b5cad");
+  fill(document.getElementById("closedHost").attachShadow({ mode: "closed" }), "#5a189a");
+
+  const adopted = new CSSStyleSheet();
+  adopted.replaceSync(".adopted{padding:18px;background:#d7263d;color:#fff;font:bold 18px sans-serif}");
+  document.adoptedStyleSheets = [adopted];
+
+  setTimeout(() => {
+    document.getElementById("dynamic").sheet.insertRule(
+      ".inserted{padding:18px;background:#1a7f37;color:#fff;font:bold 18px sans-serif}",
+      0,
+    );
+  }, 200);
+
+  customElements.define("fixture-badge", class extends HTMLElement {
+    connectedCallback() {
+      this.innerHTML = '<span style="display:inline-block;padding:14px;border-radius:20px;background:#ff8800;color:#13151a;font:bold 18px sans-serif">Custom element</span>';
+    }
+  });
+</script>
+</body>
+</html>
