@@ -8,7 +8,13 @@ export interface Image {
   data: Buffer;
 }
 
-export const decodePng = (bytes: Buffer): Image => PNG.sync.read(bytes);
+export function decodePng(bytes: Buffer): Image {
+  const png = PNG.sync.read(bytes);
+  if (png.data.length !== png.width * png.height * 4) {
+    throw new Error(`PNG decoded to ${png.data.length} bytes for ${png.width}x${png.height} RGBA`);
+  }
+  return { width: png.width, height: png.height, data: png.data };
+}
 
 export function encodePng(image: Image): Buffer {
   const png = new PNG({ width: image.width, height: image.height });
