@@ -22,7 +22,16 @@ All output goes to `.ui-verify/fidelity/`, which git ignores:
 
 ## Update the baseline
 
-After a change to rendering or to the corpus, run:
+The committed baseline is recorded in CI, inside the pinned Playwright image (`mcr.microsoft.com/playwright:v1.60.0-noble`). Pixel values depend on fonts and the Chromium build, so a baseline recorded on another machine fails in CI.
+
+When the gate fails in CI, the same job records a candidate baseline and uploads it in the `replay-fidelity-report` artifact:
+
+- `candidate-thresholds.json` is the new baseline.
+- `candidate-update.log` lists every `change:` and `downgrade:` line.
+
+Review the log, copy the file over `examples/deviations/thresholds.json`, and commit it. A downgrade, a row that was passing and now fails, needs a stated reason in the commit message.
+
+To record a baseline locally, for example inside the same image, run:
 
 ```sh
 FIDELITY_UPDATE=1 bun run test:fidelity

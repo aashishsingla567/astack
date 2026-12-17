@@ -50,13 +50,23 @@ jobs:
 
   replay-fidelity:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    # The baseline in thresholds.json is recorded in this image, so pixel
+    # results do not depend on the runner's fonts or Chromium build.
+    container:
+      image: mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948
+      options: --ipc=host
     defaults:
       run:
         working-directory: packages/ui-verify
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install ffmpeg
+        run: |
+          apt-get update
+          apt-get install -y ffmpeg unzip
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -66,14 +76,22 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Install Chromium and ffmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          bunx playwright install --with-deps chromium
-
       - name: Run replay fidelity gate
+        id: gate
         run: bun run test:fidelity
+
+      # When the gate fails, record a candidate baseline in the same image so a
+      # reviewer can diff it against thresholds.json and commit it deliberately.
+      - name: Record candidate baseline
+        if: failure() && steps.gate.outcome == 'failure'
+        continue-on-error: true
+        env:
+          FIDELITY_UPDATE: "1"
+          FIDELITY_ALLOW_REGRESS: "1"
+        run: |
+          mkdir -p .ui-verify/fidelity
+          bun run test:fidelity 2>&1 | tee .ui-verify/fidelity/candidate-update.log
+          cp examples/deviations/thresholds.json .ui-verify/fidelity/candidate-thresholds.json
 
       - name: Upload fidelity report
         if: failure()
