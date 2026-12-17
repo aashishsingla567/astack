@@ -10,7 +10,7 @@ import { array, dictionary, literal, nullable, number, object, optional, parse, 
 import { isRecord, type ReplayDocument, type RrwebEvent } from "../../src/types.ts";
 import { corpus, type CellClass, type CellSpec, type PageSpec, type StreamCheck } from "../../examples/deviations/corpus.ts";
 import { startCorpusServers } from "../../examples/deviations/server.ts";
-import { capturePage, probeMarkerSchema, probeTag, type Capture, type CellRect } from "./capture.ts";
+import { capturePage, probeMarkerSchema, probeTag, seekMarkerSchema, seekTag, type Capture, type CellRect } from "./capture.ts";
 import {
   bytesTolerance,
   crop,
@@ -128,18 +128,34 @@ type Thresholds = Infer<typeof thresholdsSchema>;
 
 interface ProbeEvent {
   documentIndex: number;
+  /** Position of the marker in its document's events. */
+  eventIndex: number;
   timestamp: number;
   dpr: number;
+}
+
+/** Where each probe's seek marker sits: document and position in its events. */
+function seekEvents(docs: ReplayDocument[]): Map<string, { documentIndex: number; eventIndex: number }> {
+  const found = new Map<string, { documentIndex: number; eventIndex: number }>();
+  for (const [documentIndex, doc] of docs.entries()) {
+    for (const [eventIndex, event] of doc.events.entries()) {
+      if (event.type !== EventType.Custom || !isRecord(event.data)) continue;
+      if (event.data.tag !== seekTag) continue;
+      const marker = parse(seekMarkerSchema, event.data.payload, "seek marker");
+      found.set(marker.id, { documentIndex, eventIndex });
+    }
+  }
+  return found;
 }
 
 function probeEvents(docs: ReplayDocument[]): Map<string, ProbeEvent> {
   const found = new Map<string, ProbeEvent>();
   for (const [documentIndex, doc] of docs.entries()) {
-    for (const event of doc.events) {
+    for (const [eventIndex, event] of doc.events.entries()) {
       if (event.type !== EventType.Custom || !isRecord(event.data)) continue;
       if (event.data.tag !== probeTag) continue;
       const marker = parse(probeMarkerSchema, event.data.payload, "probe marker");
-      found.set(marker.id, { documentIndex, timestamp: event.timestamp, dpr: marker.dpr });
+      found.set(marker.id, { documentIndex, eventIndex, timestamp: event.timestamp, dpr: marker.dpr });
     }
   }
   return found;
@@ -338,17 +354,24 @@ async function judge(
     previous = { timestamp: event.timestamp, wall: shot.wallTime };
   }
   // Control: seeking CSS and Web Animations to the probe's scheduled time changes no DOM
-  // node, so rrweb records no event between the start of the seek and the probe marker.
+  // node, so rrweb records no event between the seek marker and the probe marker.
+  const seeks = seekEvents(docs);
   for (const shot of capture.shots) {
     const marker = probes.get(shot.id);
     if (shot.seek.animations === 0 || !marker) continue;
-    const doc = docs[marker.documentIndex];
-    const recorded = (doc?.events ?? []).filter(
-      (e) => e.type !== EventType.Custom && e.timestamp >= shot.seek.from && e.timestamp <= marker.timestamp,
-    );
-    const described = recorded.map(
-      (e) => `type ${e.type} at +${e.timestamp - shot.seek.from} ms ${JSON.stringify(e.data ?? null).slice(0, 300)}`,
-    );
+    const seek = seeks.get(shot.id);
+    if (!seek || seek.documentIndex !== marker.documentIndex || seek.eventIndex > marker.eventIndex) {
+      control(
+        "animation-seek-records-nothing",
+        false,
+        `${shot.id}: seek marker ${seek ? `in document ${seek.documentIndex} at ${seek.eventIndex}` : "missing"}; probe marker in document ${marker.documentIndex} at ${marker.eventIndex}`,
+      );
+      continue;
+    }
+    const recorded = (docs[marker.documentIndex]?.events ?? [])
+      .slice(seek.eventIndex + 1, marker.eventIndex)
+      .filter((e) => e.type !== EventType.Custom);
+    const described = recorded.map((e) => `type ${e.type} ${JSON.stringify(e.data ?? null).slice(0, 300)}`);
     control(
       "animation-seek-records-nothing",
       recorded.length === 0,

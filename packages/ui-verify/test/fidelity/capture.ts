@@ -8,6 +8,8 @@ import type { PageSpec } from "../../examples/deviations/corpus.ts";
 declare const rrweb: { record: { addCustomEvent: (tag: string, payload: unknown) => void } };
 
 export const probeTag = "fidelity-probe";
+/** Written into the recording right before a probe seeks the page's animations. */
+export const seekTag = "fidelity-seek";
 
 export const cellRectSchema = object({
   name: string,
@@ -38,6 +40,8 @@ export const probeMarkerSchema = object({
   dpr: number,
   viewport: object({ width: number, height: number }),
 });
+/** What the seek writes into the recording before it moves any animation. */
+export const seekMarkerSchema = object({ id: string });
 export type CellRect = Infer<typeof cellRectSchema>;
 export type ProbePayload = Infer<typeof probePayloadSchema>;
 export type Point = Infer<typeof pointSchema>;
@@ -56,11 +60,13 @@ export interface ProbeShot {
    */
   mediaFreeze: { from: number; to: number; videos: number };
   /**
-   * The seek of CSS and Web Animations to `atMs` (see `probeScheduleMs`): when it started
-   * in wall time and how many animations it set. The gate checks that rrweb recorded no
-   * event between `from` and the probe marker, so the seek itself changed nothing it records.
+   * The seek of CSS and Web Animations to `atMs` (see `probeScheduleMs`) and how many
+   * animations it set. The seek first writes a `seekTag` marker; the gate checks that rrweb
+   * recorded no event between that marker and the probe marker, so the seek itself changed
+   * nothing it records. Event order is used, not timestamps: the page runs on a paused fake
+   * clock, so its timestamps cannot be compared with wall time.
    */
-  seek: { from: number; atMs: number; animations: number };
+  seek: { atMs: number; animations: number };
 }
 
 export interface Capture {
@@ -131,9 +137,10 @@ async function probe(
     const freeze: unknown = Reflect.get(window, "fidelityFreeze");
     if (typeof freeze === "function") Reflect.apply(freeze, window, [ms]);
   }, seekMs);
-  // Seeking changes no DOM node, so rrweb must record nothing from here to the marker.
-  const seekFrom = Date.now();
-  const animations = await page.evaluate((ms) => {
+  // Seeking changes no DOM node, so rrweb must record nothing from the seek marker to the
+  // probe marker.
+  const animations = await page.evaluate(({ ms, id, tag }) => {
+    rrweb.record.addCustomEvent(tag, { id });
     // document.getAnimations() leaves out animations inside shadow trees.
     const found = new Set<Animation>(document.getAnimations());
     const visit = (root: Document | ShadowRoot): void => {
@@ -146,7 +153,7 @@ async function probe(
     visit(document);
     for (const animation of found) animation.currentTime = ms;
     return found.size;
-  }, seekMs);
+  }, { ms: seekMs, id, tag: seekTag });
   const mediaFrom = Date.now();
   const paused = await page.evaluateHandle(() => {
     const list: HTMLVideoElement[] = [];
@@ -283,7 +290,7 @@ async function probe(
     png: first,
     frozenIdentical: first.equals(second),
     mediaFreeze: { from: mediaFrom, to: mediaTo, videos },
-    seek: { from: seekFrom, atMs: seekMs, animations },
+    seek: { atMs: seekMs, animations },
   };
 }
 
