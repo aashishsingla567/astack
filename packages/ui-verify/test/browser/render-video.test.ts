@@ -360,15 +360,27 @@ test("CSP, stripHandlers, and sealed network block injection canaries and record
 
   const page = await context.newPage();
   await page.goto(RENDER_PAGE_URL, { waitUntil: "domcontentloaded" });
-  const attrs = await page.evaluate(async () => {
+  // Separate evaluate calls, as the session makes them, so rrweb's deferred snapshot rebuild runs first.
+  await page.evaluate(async () => {
     const api = window.uiVerifyRender;
     if (!api) throw new Error("missing render api");
     await api.loadDocument("doc-0");
+  });
+  await page.waitForFunction(() => {
+    const iframe = document.querySelector("#replayer-root iframe");
+    return iframe instanceof HTMLIFrameElement && iframe.contentDocument?.getElementById("canary-img") !== null;
+  });
+  const attrs = await page.evaluate(async () => {
+    const api = window.uiVerifyRender;
+    if (!api) throw new Error("missing render api");
     api.seek(150);
     const iframe = document.querySelector("#replayer-root iframe");
     const doc = iframe instanceof HTMLIFrameElement ? iframe.contentDocument : null;
     const img = doc?.getElementById("canary-img");
     const link = doc?.getElementById("canary-link");
+    if (!img || !link) {
+      throw new Error(`canary elements missing after seek: img=${Boolean(img)} link=${Boolean(link)}`);
+    }
     if (link && "click" in link && typeof link.click === "function") {
       link.click();
     }
