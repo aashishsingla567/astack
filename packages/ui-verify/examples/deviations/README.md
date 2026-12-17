@@ -28,22 +28,34 @@ After a change to rendering or to the corpus, run:
 FIDELITY_UPDATE=1 bun run test:fidelity
 ```
 
-An update run records the whole corpus three times. Two runs were not enough to catch the charts `p1` probe, which lands in echarts' fast initial animation. It writes `thresholds.json` only when:
+An update run records the whole corpus three times. Each row stores `kinds`, the set of kinds it showed across the three runs, and `value`, its highest value. A row with more than one kind is unstable: its kind differs between runs, or its values lie on both sides of the limit. Identical values close to the limit are one kind and stay stable.
 
-- every control passes in every run, and
-- no cell goes from `pass` to `known-gap`. To record such a downgrade on purpose, add `FIDELITY_ALLOW_REGRESS=1`. The run prints each downgrade as a `downgrade:` line; name them in the commit message.
+On a page and DPR where the recorder reported that it hit its cap in any run, every probe row also gets the kind `truncated`. Where the cap falls depends on host speed, so a faster host can cut off a probe that this host measured.
 
-A row is stored as `unstable` when its kind differs between runs, or when any value lies within 25% of its limit, because a later run can land on either side. An unstable row never makes its cell `pass`; the gate still holds its value to the ratchet bound. Review the `thresholds.json` diff before you commit it.
+`thresholds.json` also stores, under `pages`, each page and DPR's recording: `earliestCut`, the index of the earliest probe the cap cut off in any run (`null` when no run was cut), and `bytes`, the most event bytes any run recorded.
+
+The update run writes `thresholds.json` only when:
+
+- every control passes in every run,
+- every row was measured in every run, and
+- no cell goes from `pass` to `known-gap`, and no row leaves a stable `ok` (`kinds` exactly `ok`), also inside a cell that is already a known gap. To record such a downgrade on purpose, add `FIDELITY_ALLOW_REGRESS=1`. The run prints each downgrade as a `downgrade:` line; name them in the commit message.
+
+The run also prints a `change:` line for every row whose kinds or value changed in a cell that is a known gap before or after the update. Review these lines and the `thresholds.json` diff before you commit it.
 
 ## How the gate works
 
 1. Two loopback origins start. `127.0.0.1` serves the pages. `localhost` on a second port serves the same files with CORS headers and acts as a cross-origin host. Chart and animation libraries come from `node_modules`.
-2. Each page loads in Chromium at DPR 1 and again at DPR 2, with `observeReplay` and its default options attached. A page error, a failed request or a 4xx/5xx response during capture fails the run.
+2. Each page loads in Chromium at DPR 1 and again at DPR 2, with `observeReplay` and its default options attached. A page error, a failed request or a 4xx/5xx response during capture fails the run. Two `net::ERR_ABORTED` failures are expected and ignored: media requests, which Chromium aborts once it has buffered enough of a range, and requests of a document that a navigation replaced. No other failure is expected.
 3. The page script runs interactions between probes. After a mouse action the probe waits 700 ms, because production samples mousemove every 100 ms and rrweb flushes the batch 500 ms later.
-4. At each probe the gate freezes the page: the Playwright page clock stops timers and `requestAnimationFrame`, CDP `Animation.setPlaybackRate(0)` stops CSS and Web Animations, and videos pause. The probe keeps its list of paused videos in a page-scope handle, not in the DOM. It writes a `fidelity-probe` custom event, reads each cell's rectangle and readiness and the real pointer position, and takes two PNG screenshots at device scale.
-5. Both origins stop. The gate removes the play and pause events that the probe itself caused, then an rrweb `Replayer` renders the recording at each probe's timestamp. Its settings mirror the MP4 path and are listed in `productionRenderOptions` in `test/fidelity/render.ts`, with the source line each one copies. The render page sends the production player's Content-Security-Policy. Step screenshots (`src/replay-steps.ts`) use Playwright's default `animations: "allow"` instead of `"disabled"`, so the CSS animation verdicts here hold for the MP4, not for step screenshots.
-6. rrweb's fake cursor is hidden in the pixel shots. Its position is compared with the real pointer in a separate `cursor-position` cell.
-7. pixelmatch compares each cell over its content element: the `[data-fid-target]` inside the cell, or the whole cell when it has none. A label, border or background therefore cannot dilute a difference in the content.
+4. At each probe the gate freezes the page: the Playwright page clock stops timers and `requestAnimationFrame`, and videos pause. The probe keeps its list of paused videos in a page-scope handle, not in the DOM. It writes a `fidelity-probe` custom event, reads each cell's rectangle and readiness and the real pointer position, and takes two PNG screenshots at device scale.
+5. Every probe shows the same animation phase on any host. Each probe has a scheduled time: 300 ms plus the `settleMs` of every step up to and including it, counted from when the page clock was installed after load.
+   - CSS animations, CSS transitions and Web Animations: CDP `Animation.setPlaybackRate(0)` holds the document timeline still from page load on, so none advances or ends with wall time. Before the marker, the probe sets `currentTime` of every animation in the document and in open shadow roots to the scheduled time. Animations inside iframes are not sought. Setting `currentTime` changes no DOM node; the `animation-seek-records-nothing` control checks that rrweb recorded no event between the seek and the marker.
+   - Script animations: a page that animates on its own schedule defines page-scope `fidelityFreeze(ms)` and, if it needs one, `fidelityResume()`. The probe calls `fidelityFreeze` with the scheduled time after it pauses the clock and `fidelityResume` after the screenshots. Lottie stops on the frame the time falls on (`goToAndStop`), and the `raf-2d` canvas draws the frame for that time. Lottie's SVG renderer writes that frame into the DOM, so rrweb records it before the marker.
+   - ECharts: the animated charts change data only when a probe step calls `fidelityUpdateCharts()`, never on a timer. The update animation lasts 300 ms and the probe waits 900 ms; the initial animation lasts 1 s and the first probe waits 2 s. Every probe therefore sees settled bars.
+   - Videos play in real time, so `video-vp9` values still vary a little between runs.
+6. Both origins stop. The gate removes the play and pause events that the probe itself caused, then an rrweb `Replayer` renders the recording at each probe's timestamp. Its settings mirror the MP4 path and are listed in `productionRenderOptions` in `test/fidelity/render.ts`, with the source line each one copies. The render page sends the production player's Content-Security-Policy. Step screenshots (`src/replay-steps.ts`) use Playwright's default `animations: "allow"` instead of `"disabled"`, so the CSS animation verdicts here hold for the MP4, not for step screenshots.
+7. rrweb's fake cursor is hidden in the pixel shots. Its position is compared with the real pointer in a separate `cursor-position` cell.
+8. pixelmatch compares each cell over its content element: the `[data-fid-target]` inside the cell, or the whole cell when it has none. A label, border or background therefore cannot dilute a difference in the content.
 
 ### Limits
 
@@ -56,33 +68,42 @@ A row is stored as `unstable` when its kind differs between runs, or when any va
 
 pixelmatch runs with threshold 0.1 and anti-aliased pixels ignored (loose), or with threshold 0.05 and anti-aliased pixels counted (strict). Strict is used for data cells and for static cells marked `text`, because a wrong character differs mostly in anti-aliased edges.
 
-The renderer runs at DPR 1 as production does. At DPR 2 the verdict compares the real cell box-filtered down to DPR 1 with the replay. A separate `blur` row compares the DPR 2 page with the replay scaled up by two, which measures the sharpness the replay loses. Blur rows are ratcheted but do not decide the cell verdict. Cells that can only differ at DPR 2 (`device-pixel-ratio`, `hairline`) report `n/a` at DPR 1.
+The renderer runs at DPR 1 as production does. A DPR 2 glyph box-filtered down to DPR 1 never equals a DPR 1 glyph: even in loose mode the right text measures about 5% against the replay, as much as one wrong character. So the DPR 2 verdict works in two ways:
+
+- Text and data cells that also exist at DPR 1 compare the replay of the DPR 2 recording with the DPR 1 real capture of the same page and probe, with the strict settings. The `dpr2-real-matches-dpr1-reference` control checks that the DPR 2 real cell shows the same content as that reference.
+- Every other cell compares the replay with the DPR 2 real cell box-filtered down to DPR 1, with the loose settings.
+
+A separate `blur` row compares the DPR 2 page with the replay scaled up by two, which measures the sharpness the replay loses. Blur rows are ratcheted but do not decide the cell verdict. Cells that can only differ at DPR 2 (`device-pixel-ratio`, `hairline`) report `n/a` at DPR 1.
 
 ### What fails the gate
 
-A cell's verdict for one DPR is `pass` when every row except blur passes, `n/a` when the cell does not apply, and `known-gap` otherwise. The gate compares every row with `thresholds.json` and fails when:
+A cell's verdict for one DPR is `pass` when every row except blur is `ok` in every run, `n/a` when the cell does not apply, and `known-gap` otherwise. The gate compares every row with `thresholds.json` and fails when:
 
-- a row that passed now fails, except inside a known-gap temporal cell (see below),
-- a known-gap row of a static, data or pointer cell now passes (rerun the update so the gain is kept),
-- a row's failure kind changes, for example from `diff` to `marker-missing` or `stream`,
-- a known-gap or unstable row's value rises by more than the larger of 0.5 percentage points and 25% of its baseline (2 px or 25% for cursor rows). A temporal row is held to the highest baseline value of its cell for that metric, because its value depends on the animation phase at the freeze, which shifts with host speed,
-- a passing temporal cell's largest `lagMs` rises above its baseline,
-- a known-gap temporal cell passes in every row. In such a cell a single row can land on either side of the limit by animation phase alone, so single-row flips there do not fail the gate; their values are still held to the cell's ceiling,
+- a row shows a kind that is not in its stored `kinds`. A stable `ok` row that fails reads "regressed", a row that never passed in the baseline runs and now passes reads "known gap now passes" (rerun the update so the gain is kept), and any other new kind, such as `diff` to `marker-missing`, is named. There are two exceptions:
+  - A row the cap cut off in every baseline run (`kinds` is only `truncated`) has no baseline to hold a slower host's measurement to.
+  - In a temporal cell, a row that only ever failed with a measurement (`diff` or `blur`) and now passes is judged with its cell: the gate reads "known gap now passes" once the whole cell passes, unless a row of the cell passed in some baseline runs and failed in others, which lets the cell pass by chance.
+- a `diff`, `blur` or `cursor` value rises by more than the larger of 0.5 percentage points and 25% of its baseline (2 px or 25% for cursor rows). A stable `ok` row is held to its own value, and so to the limit. A failing row of a temporal cell, stable or not, is held to the highest baseline value of its cell for that metric, in case a page leaves some animation phase to host speed. Every other row is held to its own value,
+- a passing cell's largest `lagMs` rises more than one 60 Hz frame (17 ms) above its baseline,
+- the recorder's cap cuts a page off more than one probe earlier than the earliest cut in `pages`, or cuts a page that no baseline run cut,
+- a page records more than 50% more event bytes than its `bytes` in `pages`,
 - a row, cell or entry exists on only one side,
 - any control fails.
 
 ### Controls
 
 - `capture-clean`: no page error, failed request or 4xx/5xx response during capture.
-- `real-page-cells-rendered`: no cell sets `data-fid-error` (the WebGL cells do this when the context is missing, lost, or draws no frames), and every `data-fid-ready` check holds: images complete with a natural width, `document.fonts.check` for the named font, a page-scope ready signal (lottie `DOMLoaded`, the canvas iframe), video `readyState >= 2`, and canvases that are not one flat colour.
+- `real-page-cells-rendered`: no cell sets `data-fid-error` (the WebGL cells do this when the context is missing, lost, or draws no frames), and every `data-fid-ready` check holds: images complete with a natural width, a `FontFace` with the named family in `document.fonts` whose status is `loaded`, a page-scope ready signal (lottie `DOMLoaded`, the canvas iframe), video `readyState >= 2`, and canvases that are not one flat colour.
+- `recording-complete-or-reported-truncated`: every probe marker is in the recording, or the recorder reported that it hit its cap and only the probes after that point are missing. A missing marker without that report fails here and reads `marker-missing` in its rows; a reported cut reads `truncated`.
 - `real-video-advances`: the video's `currentTime` changes between probes.
 - `frozen-page-screenshots-identical`: two screenshots of a frozen page are byte-identical. If they differ, the freeze leaks and every comparison on that page is noise.
 - `probe-timestamps-track-wall-time`: each probe's recorded timestamp is later than the previous one and its gap stays within 250 ms of the wall-clock gap. This catches a recorder that read a faked `Date.now`.
 - `probe-media-events-removed`: the gate removed exactly one pause and one play event per video the probe paused, so the replay cannot match only because of the probe.
-- `cell-measured`: every corpus cell got at least one row at each DPR. A typo in `data-fid-cell` or a cell pushed off-screen fails here.
+- `cell-measured`: every corpus cell got at least one pixel row at each DPR (a cursor row for `cursor-position`). A stream row does not count, because it exists even when the cell is missing from the page. A typo in `data-fid-cell` or a cell pushed off-screen fails here.
 - `render-page-csp-matches-player`: the production player still sends the CSP the render page copies.
 - `negative-control-hidden-cell-fails`: on the first canvas probe, the `static` cell matches, and hiding it inside the replay makes it fail.
-- Small-change controls on the data page at DPR 1, probe `p5-blurred`. The replay is given the real values, which must match (`small-change-real-values-match`). Then each change below must fail at the data limit:
+- `animation-seek-records-nothing`: on every probe that sought at least one animation, rrweb recorded no event between the start of the seek and the probe marker. The motion page must run it at both DPRs.
+- `dpr2-real-matches-dpr1-reference`: for every text and data cell whose DPR 2 verdict uses the DPR 1 capture, the DPR 2 real cell box-filtered down matches the DPR 1 real cell in loose mode within 15%. The same text measures up to 10.9% this way, from rasterising at two scales, on the tight crop of bold 20 px text in `nav-first`, and under 5% on the other cells. Content that changes with DPR, such as another word or image, fails; a single changed glyph can stay inside the margin.
+- Small-change controls on the data page at DPR 1 and at DPR 2, probe `p5-blurred`, each measured the way that DPR's verdict is. The replay is given the real values, which must match (`small-change-real-values-match`). Then each change below must fail at the data limit:
   - `small-change-one-character-fails`: `Ada Lovelace` becomes `Ada Lovelacf` in `input-text`.
   - `small-change-2px-shift-fails`: the `input-text` value moves 2 px to the right.
   - `small-change-blank-select-fails`: the select shows no value.
@@ -98,7 +119,7 @@ Each row in `fidelity-report.json` has these fields:
 | `metric` | `pixels` (the verdict), `blur`, `stream` or `cursor`. |
 | `value` | Diff ratio for `pixels` and `blur`, cursor distance in CSS pixels for `cursor`, `null` otherwise. |
 | `lagMs` | For temporal cells, how far before the probe the best frame was. |
-| `kind` | `ok`, or why the row failed: `diff`, `blur`, `stream`, `cursor`, `marker-missing`, `no-snapshot`, `outside-frame`. `n/a` when the cell does not apply. |
+| `kind` | `ok`, or why the row failed: `diff`, `blur`, `stream`, `cursor`, `truncated`, `marker-missing`, `no-snapshot`, `outside-frame`. `n/a` when the cell does not apply. |
 | `reason` | A readable version of the failure. |
 
 `summary` counts cell verdicts per page and DPR, `cells` holds each cell's rows per DPR as stored in `thresholds.json`, and `controls` lists every control result. Start with `cells`, then open the PNG pair for any failing probe.
@@ -157,6 +178,8 @@ Each row in `fidelity-report.json` has these fields:
 | navigation | `nav-first`, `nav-second` | A link click that loads a second document. |
 
 Every page also has a `static` cell with plain CSS content. It is the positive control for that page.
+
+The `input-password`, `rr-block`, `rr-mask`, `rr-ignore`, `data-replay-private`, `data-replay-block` and `ph-no-capture` cells check the policy that recordings are fully unmasked: the value must be in the rrweb data and visible in the replay.
 
 ## What no DOM recorder can capture
 
