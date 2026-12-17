@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
 # Gate template. Usage: OUT_DIR="$(mktemp -d)" gate.sh <item> [<item>...]
 # Writes "$OUT_DIR/<item>.tsv" (LEVEL<TAB>check<TAB>where<TAB>message; "/" and other odd characters in <item> become "__")
-# and prints one line per item: <item>, errors=<n>, warns=<n>, <tsv path>.
-# Exit 1 if any item has an ERROR (or its check crashed), 2 on bad usage. Replace check_item; keep the rest.
+# and prints one tab-separated line per item: <item><TAB>errors=<n><TAB>warns=<n><TAB><tsv path>.
+# Exit 1 if any item has an ERROR (or its check crashed), 2 on bad usage or a missing tool.
+# Fill GATE_TOOLS and check_item; keep the rest.
 set -uo pipefail
 
 : "${OUT_DIR:?set OUT_DIR to a per-agent mktemp -d scratch dir}"
 [ $# -gt 0 ] || { echo "usage: OUT_DIR=<dir> gate.sh <item>..." >&2; exit 2; }
 mkdir -p "$OUT_DIR" || exit 2
 
-# check_item <item> <tsv>: append findings to <tsv>, e.g.
+# Every command check_item runs. A check that cannot run must fail the gate, never count 0.
+GATE_TOOLS="grep"
+for tool in $GATE_TOOLS; do
+  command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 2; }
+done
+
+# check_item <item> <tsv>: append findings to <tsv>. Report a missing input as an ERROR,
+# because a count pipeline over a missing file prints 0 and reads as a pass. Example line:
 #   printf 'ERROR\tcite\t%s:%s\t%s\n' "$file" "$line" "cited line missing" >>"$2"
 check_item() {
   local item="$1" tsv="$2"
