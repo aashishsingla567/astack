@@ -23,6 +23,7 @@ import {
   openRenderSession,
   prepareCaseRender,
   renderFrameStream,
+  type PreparedCaseRender,
   type PreparedRenderPlan,
   type RenderSession,
   type RenderUnsettledItem,
@@ -41,6 +42,7 @@ import {
   type ReplayStepPlan,
   type RrwebEvent,
   type StepFrame,
+  type StepUnsettledItem,
 } from "./schemas.ts";
 import { errorMessage } from "./util.ts";
 
@@ -317,7 +319,10 @@ function defaultCaseArtifactDir(
   return path.join(path.dirname(resolved.filePath), `${stem}-${suffix}`);
 }
 
-function renderNotes(assetMisses: readonly string[], unsettled: readonly RenderUnsettledItem[]): string[] {
+function renderNotes(
+  assetMisses: readonly string[],
+  unsettled: readonly (RenderUnsettledItem | StepUnsettledItem)[],
+): string[] {
   const notes: string[] = [];
   if (assetMisses.length > 0) {
     notes.push(
@@ -325,7 +330,11 @@ function renderNotes(assetMisses: readonly string[], unsettled: readonly RenderU
     );
   }
   for (const item of unsettled.slice(0, 5)) {
-    notes.push(`NOTE frame ${item.frame} unsettled: ${item.reason}`);
+    notes.push(
+      "frame" in item
+        ? `NOTE frame ${item.frame} unsettled: ${item.reason}`
+        : `NOTE ${item.stepId} ${item.phase} unsettled: ${item.reason}`,
+    );
   }
   if (unsettled.length > 5) {
     notes.push(`NOTE ${unsettled.length - 5} more unsettled frames`);
@@ -363,6 +372,87 @@ async function renderStepsWithBrowser(
       });
     }
   }
+}
+
+interface OffsetRenderResult {
+  png(doc: number, offsetMs: number): Buffer | undefined;
+  unsettledAt(doc: number, offsetMs: number): string | undefined;
+  assetMisses: string[];
+}
+
+async function renderOffsets(
+  prepared: PreparedCaseRender,
+  targets: ReadonlyArray<{ doc: number; offsetMs: number }>,
+  options: {
+    browser?: Browser;
+    root?: string;
+    settleTimeoutMs?: number;
+    signal?: AbortSignal;
+    installAssetRoutes?: (context: BrowserContext) => Promise<void>;
+  },
+): Promise<OffsetRenderResult> {
+  const caseId = prepared.cases[0]?.caseId;
+  if (!caseId) {
+    throw new Error("No case available to render");
+  }
+  const targetKey = (doc: number, offsetMs: number) => `${doc}:${offsetMs}`;
+  const uniqueTargets = new Map<string, { doc: number; offsetMs: number }>();
+  for (const target of targets) {
+    const key = targetKey(target.doc, target.offsetMs);
+    if (!uniqueTargets.has(key)) {
+      uniqueTargets.set(key, { doc: target.doc, offsetMs: target.offsetMs });
+    }
+  }
+  const orderedTargets = [...uniqueTargets.values()].sort(
+    (a, b) => a.doc - b.doc || a.offsetMs - b.offsetMs,
+  );
+  if (orderedTargets.length === 0) {
+    return {
+      png: () => undefined,
+      unsettledAt: () => undefined,
+      assetMisses: [],
+    };
+  }
+  const steps: PlannedReplayStep[] = orderedTargets.map((target, index) => ({
+    frame: index,
+    kind: "replay",
+    caseId,
+    doc: target.doc,
+    docKey: docStreamKey(0, caseId, target.doc),
+    replayMs: target.offsetMs,
+  }));
+  const renderPlan: PreparedRenderPlan = {
+    ...prepared,
+    plan: {
+      fps: DEFAULT_FPS,
+      timing: "real",
+      steps,
+      mapping: [],
+    },
+  };
+  const pngByKey = new Map<string, Buffer>();
+  const sessionResult = await renderStepsWithBrowser(
+    renderPlan,
+    (png, frameIndex) => {
+      const target = orderedTargets[frameIndex];
+      if (target) {
+        pngByKey.set(targetKey(target.doc, target.offsetMs), png);
+      }
+    },
+    options,
+  );
+  const unsettledByKey = new Map<string, string>();
+  for (const item of sessionResult.unsettled) {
+    const target = orderedTargets[item.frame];
+    if (target) {
+      unsettledByKey.set(targetKey(target.doc, target.offsetMs), item.reason);
+    }
+  }
+  return {
+    png: (doc, offsetMs) => pngByKey.get(targetKey(doc, offsetMs)),
+    unsettledAt: (doc, offsetMs) => unsettledByKey.get(targetKey(doc, offsetMs)),
+    assetMisses: sessionResult.assetMisses,
+  };
 }
 
 async function resolveCaseIdentity(casePath: string): Promise<{
@@ -466,37 +556,9 @@ export async function runFrames(options: RunFramesOptions): Promise<RunFramesRes
     }
 
     const effectiveDpr = options.dpr ?? preparedCase.dpr;
-    const uniqueSorted = [...new Set(options.offsets)].sort((a, b) => a - b);
-    const docKey = docStreamKey(0, caseId, docIndex);
-    const steps: PlannedReplayStep[] = uniqueSorted.map((replayMs, index) => ({
-      frame: index,
-      kind: "replay",
-      caseId,
-      doc: docIndex,
-      docKey,
-      replayMs,
-    }));
-
-    const renderPlan: PreparedRenderPlan = {
-      ...preparedCase,
-      dpr: effectiveDpr,
-      plan: {
-        fps: DEFAULT_FPS,
-        timing: "real",
-        steps,
-        mapping: [],
-      },
-    };
-
-    const pngByOffset = new Map<number, Buffer>();
-    const sessionResult = await renderStepsWithBrowser(
-      renderPlan,
-      (png, frameIndex) => {
-        const offsetMs = uniqueSorted[frameIndex];
-        if (offsetMs !== undefined) {
-          pngByOffset.set(offsetMs, png);
-        }
-      },
+    const rendered = await renderOffsets(
+      { ...preparedCase, dpr: effectiveDpr },
+      options.offsets.map((offsetMs) => ({ doc: docIndex, offsetMs })),
       {
         browser: options.browser,
         root: options.root,
@@ -506,27 +568,20 @@ export async function runFrames(options: RunFramesOptions): Promise<RunFramesRes
       },
     );
 
-    const unsettledByOffset = new Map<number, string>();
-    for (const item of sessionResult.unsettled) {
-      const offsetMs = uniqueSorted[item.frame];
-      if (offsetMs !== undefined) {
-        unsettledByOffset.set(offsetMs, item.reason);
-      }
-    }
-
     await fs.mkdir(outDir, { recursive: true });
     const frames: RenderedFrameItem[] = [];
     const unsettled: RenderUnsettledItem[] = [];
+    const writtenPaths = new Set<string>();
     for (const [index, offsetMs] of options.offsets.entries()) {
-      const png = pngByOffset.get(offsetMs);
+      const png = rendered.png(docIndex, offsetMs);
       if (!png) {
         throw new Error(`Missing rendered PNG for offset ${offsetMs}ms`);
       }
-      const filePath = path.join(
-        outDir,
-        `frame-${String(index).padStart(3, "0")}-${offsetMs}ms.png`,
-      );
-      await fs.writeFile(filePath, png, { mode: 0o600 });
+      const filePath = path.join(outDir, `doc${docIndex}-${offsetMs}ms.png`);
+      if (!writtenPaths.has(filePath)) {
+        await fs.writeFile(filePath, png, { mode: 0o600 });
+        writtenPaths.add(filePath);
+      }
       frames.push({
         index,
         offsetMs,
@@ -535,14 +590,14 @@ export async function runFrames(options: RunFramesOptions): Promise<RunFramesRes
         sha256: hash(png),
         bytes: png.length,
       });
-      const reason = unsettledByOffset.get(offsetMs);
+      const reason = rendered.unsettledAt(docIndex, offsetMs);
       if (reason !== undefined) {
         unsettled.push({ frame: index, reason });
       }
     }
 
     const exitCode: 0 | 2 = unsettled.length > 0 ? 2 : 0;
-    const notes = renderNotes(sessionResult.assetMisses, unsettled);
+    const notes = renderNotes(rendered.assetMisses, unsettled);
     const lines = [
       ...frames.map((f) => `FILE ${f.path}`),
       ...notes,
@@ -558,7 +613,7 @@ export async function runFrames(options: RunFramesOptions): Promise<RunFramesRes
       dpr: effectiveDpr,
       outDir,
       frames,
-      assetMisses: sessionResult.assetMisses,
+      assetMisses: rendered.assetMisses,
       unsettled,
       lines,
       text: lines.join("\n"),
@@ -586,7 +641,7 @@ export interface RunStepsResult {
   totalMarkers: number;
   recordingSha256: string;
   assetMisses: string[];
-  unsettled: RenderUnsettledItem[];
+  unsettled: StepUnsettledItem[];
   plan: ReplayStepPlan;
   lines: string[];
   text: string;
@@ -619,7 +674,7 @@ function buildStepsMarkdown(report: ReplayStepPlan): string {
       .map(([phase, frame]) => {
         const checkpointText = frame.checkpoint ? time(frame.checkpoint.timestamp) : "unavailable";
         const body = frame.image
-          ? `![${phase} reconstructed frame](${frame.image.path})`
+          ? `${frame.reason ? `Note: ${frame.reason}\n\n` : ""}![${phase} reconstructed frame](${frame.image.path})`
           : `Screenshot unavailable: ${frame.reason ?? "not rendered"}`;
         return `${phase}: ${time(frame.timestamp)}. Checkpoint: ${checkpointText}.\n\n${body}\n`;
       })
@@ -687,7 +742,7 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
     }
 
     let assetMisses: string[] = [];
-    let unsettled: RenderUnsettledItem[] = [];
+    const unsettled: StepUnsettledItem[] = [];
 
     if (jobs.length > 0) {
       const caseId = report.caseId ?? path.basename(sourcePath);
@@ -695,44 +750,9 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
         [{ caseId, outcome: "recorded", source: sourcePath }],
         { signal },
       );
-
-      const uniquePairs = new Map<string, { docIndex: number; offsetMs: number }>();
-      for (const job of jobs) {
-        const pairKey = `${job.docIndex}:${job.offsetMs}`;
-        if (!uniquePairs.has(pairKey)) {
-          uniquePairs.set(pairKey, { docIndex: job.docIndex, offsetMs: job.offsetMs });
-        }
-      }
-      const orderedTargets = [...uniquePairs.values()].sort(
-        (a, b) => a.docIndex - b.docIndex || a.offsetMs - b.offsetMs,
-      );
-      const renderSteps: PlannedReplayStep[] = orderedTargets.map((target, index) => ({
-        frame: index,
-        kind: "replay",
-        caseId,
-        doc: target.docIndex,
-        docKey: docStreamKey(0, caseId, target.docIndex),
-        replayMs: target.offsetMs,
-      }));
-      const renderPlan: PreparedRenderPlan = {
-        ...preparedCase,
-        plan: {
-          fps: DEFAULT_FPS,
-          timing: "real",
-          steps: renderSteps,
-          mapping: [],
-        },
-      };
-
-      const pngByTargetKey = new Map<string, Buffer>();
-      const sessionResult = await renderStepsWithBrowser(
-        renderPlan,
-        (png, frameIndex) => {
-          const target = orderedTargets[frameIndex];
-          if (target) {
-            pngByTargetKey.set(`${target.docIndex}:${target.offsetMs}`, png);
-          }
-        },
+      const rendered = await renderOffsets(
+        preparedCase,
+        jobs.map((job) => ({ doc: job.docIndex, offsetMs: job.offsetMs })),
         {
           browser: options.browser,
           root: options.root,
@@ -741,15 +761,13 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
           installAssetRoutes: options.installAssetRoutes,
         },
       );
-
-      assetMisses = sessionResult.assetMisses;
-      unsettled = sessionResult.unsettled;
+      assetMisses = rendered.assetMisses;
 
       await fs.mkdir(path.join(outDir, "screenshots"), { recursive: true });
       let imageBytes = 0;
       for (const job of jobs) {
         const frame = job.step[job.phase];
-        const png = pngByTargetKey.get(`${job.docIndex}:${job.offsetMs}`);
+        const png = rendered.png(job.docIndex, job.offsetMs);
         if (!png) {
           throw new Error(`Missing rendered screenshot for ${job.step.id} ${job.phase}`);
         }
@@ -763,6 +781,15 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
         await fs.writeFile(path.join(outDir, relative), png, { mode: 0o600 });
         frame.image = { path: relative, sha256: hash(png), bytes: png.length };
         frame.viewport = { width: preparedCase.width, height: preparedCase.height };
+        const unsettledReason = rendered.unsettledAt(job.docIndex, job.offsetMs);
+        if (unsettledReason !== undefined) {
+          frame.reason = `Frame did not settle: ${unsettledReason}`;
+          unsettled.push({
+            stepId: job.step.id,
+            phase: job.phase,
+            reason: unsettledReason,
+          });
+        }
       }
     } else {
       await fs.mkdir(outDir, { recursive: true });

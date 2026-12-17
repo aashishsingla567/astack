@@ -1,7 +1,9 @@
+import type { BrowserContext } from "@playwright/test";
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { PNG } from "pngjs";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, readJSON } from "../../src/proc.ts";
 import { launchChromium } from "../../src/project.ts";
@@ -57,7 +59,7 @@ type Metric = "pixels" | "blur" | "stream" | "cursor";
  * recorder stopped and reported that it hit its cap; `marker-missing` means the marker is
  * gone without such a report.
  */
-const rowKind = z.enum(["ok", "diff", "blur", "stream", "cursor", "truncated", "marker-missing", "no-snapshot", "outside-frame", "n/a"]);
+const rowKind = z.enum(["ok", "diff", "blur", "stream", "cursor", "truncated", "marker-missing", "no-snapshot", "outside-frame", "unsettled", "n/a"]);
 type RowKind = z.infer<typeof rowKind>;
 
 interface Row {
@@ -315,12 +317,16 @@ async function judge(
     dir,
     reference,
     seenCsps,
+    settleTimeoutMs,
+    installAssetRoutes,
   }: {
     rows: Row[];
     controls: Control[];
     dir: string;
     reference: Reference | null;
     seenCsps: Array<string | null>;
+    settleTimeoutMs?: number;
+    installAssetRoutes?: (context: BrowserContext) => Promise<void>;
   },
 ): Promise<void> {
   const { spec, dpr, recording } = capture;
@@ -421,8 +427,16 @@ async function judge(
     const scratch = trackRenderer(
       await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr }),
     );
-    await scratch.shotAt(event.timestamp);
-    return scratch;
+    try {
+      const shot = await scratch.shotAt(event.timestamp);
+      if (shot.unsettled !== null) {
+        throw new Error(`scratch renderer unsettled at ${event.timestamp}: ${shot.unsettled}`);
+      }
+      return scratch;
+    } catch (error) {
+      await scratch.close();
+      throw error;
+    }
   };
   try {
     for (const shot of capture.shots) {
@@ -473,11 +487,23 @@ async function judge(
       }
       const renderer =
         renderers.get(event.documentIndex) ??
-        trackRenderer(await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr }));
+        trackRenderer(
+          await openRenderer({
+            browser,
+            events: doc.events,
+            recordedDpr: event.dpr,
+            settleTimeoutMs,
+            installAssetRoutes,
+          }),
+        );
       renderers.set(event.documentIndex, renderer);
       const scale = dpr / renderer.dpr;
-      const renderedPng = await renderer.shotAt(event.timestamp);
-      await fs.writeFile(path.join(dir, `${shot.id}-replay.png`), renderedPng);
+      const rendered = await renderer.shotAt(event.timestamp);
+      await fs.writeFile(path.join(dir, `${shot.id}-replay.png`), rendered.png);
+      if (rendered.unsettled !== null) {
+        fail("unsettled", rendered.unsettled);
+        continue;
+      }
 
       if (pointerCell && shot.payload.pointer) {
         const real = shot.payload.pointer;
@@ -497,7 +523,7 @@ async function judge(
         });
       }
 
-      const probeFrame = decodePng(renderedPng);
+      const probeFrame = decodePng(rendered.png);
       const frames: Array<{ lagMs: number; image: Image }> = [{ lagMs: 0, image: probeFrame }];
       const candidates = (): number[] =>
         [...new Set(
@@ -508,6 +534,7 @@ async function judge(
           .sort((a, b) => b - a)
           .slice(0, maxCandidates);
       let windowRendered = false;
+      let candidateUnsettled: string | null = null;
 
       // The verdict compares at the replay's DPR: the real cell is brought down to it, or,
       // for text and data cells at DPR 2, taken from the DPR-1 capture (see `fromDpr1`).
@@ -545,9 +572,21 @@ async function judge(
         if (temporal && (!best || best.ratio > limit) && !windowRendered) {
           windowRendered = true;
           for (const timestamp of candidates()) {
-            frames.push({ lagMs: event.timestamp - timestamp, image: decodePng(await renderer.shotAt(timestamp)) });
+            const candidate = await renderer.shotAt(timestamp);
+            if (candidate.unsettled !== null) {
+              candidateUnsettled ??= candidate.unsettled;
+              continue;
+            }
+            frames.push({ lagMs: event.timestamp - timestamp, image: decodePng(candidate.png) });
           }
           best = bestOf(frames);
+        }
+        if (temporal && candidateUnsettled !== null) {
+          row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind: "unsettled", reason: candidateUnsettled });
+          if (scale !== 1) {
+            row(shot.id, cell, { metric: "blur", value: null, lagMs: null, kind: "unsettled", reason: candidateUnsettled });
+          }
+          continue;
         }
         if (!best) {
           row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind: "outside-frame", reason: "cell lies outside the replay frame" });
@@ -613,22 +652,26 @@ async function judge(
         const text = { cell: "input-text", selector: '[data-fid-cell="input-text"] input' };
         const select = { cell: "select", selector: '[data-fid-cell="select"] select' };
         const scratch = await scratchAt(event, doc);
-        const shots: Record<"right" | "oneChar" | "shift" | "blank", Image> = {
-          right: decodePng(await scratch.shotWithEdits([
-            { kind: "value", selector: text.selector, value: "Ada Lovelace" },
-            { kind: "value", selector: select.selector, value: "Mango" },
-          ])),
-          oneChar: decodePng(await scratch.shotWithEdits([{ kind: "value", selector: text.selector, value: "Ada Lovelacf" }])),
-          shift: decodePng(await scratch.shotWithEdits([
-            { kind: "value", selector: text.selector, value: "Ada Lovelace" },
-            { kind: "style", selector: text.selector, css: "text-indent:2px" },
-          ])),
-          blank: decodePng(await scratch.shotWithEdits([
-            { kind: "style", selector: text.selector, css: "" },
-            { kind: "select-index", selector: select.selector, index: -1 },
-          ])),
-        };
-        await scratch.close();
+        let shots: Record<"right" | "oneChar" | "shift" | "blank", Image>;
+        try {
+          shots = {
+            right: decodePng(await scratch.shotWithEdits([
+              { kind: "value", selector: text.selector, value: "Ada Lovelace" },
+              { kind: "value", selector: select.selector, value: "Mango" },
+            ])),
+            oneChar: decodePng(await scratch.shotWithEdits([{ kind: "value", selector: text.selector, value: "Ada Lovelacf" }])),
+            shift: decodePng(await scratch.shotWithEdits([
+              { kind: "value", selector: text.selector, value: "Ada Lovelace" },
+              { kind: "style", selector: text.selector, css: "text-indent:2px" },
+            ])),
+            blank: decodePng(await scratch.shotWithEdits([
+              { kind: "style", selector: text.selector, css: "" },
+              { kind: "select-index", selector: select.selector, index: -1 },
+            ])),
+          };
+        } finally {
+          await scratch.close();
+        }
         const ratioOf = (cell: string, image: Image) => measure(cellRect(cell), image, cellSpec(spec, cell));
         const limit = passRatio.data;
         const show = (ratio: number | null) => (ratio === null ? "n/a" : percent(ratio));
@@ -684,6 +727,174 @@ const recordedBytes = (capture: Capture): number =>
     0,
   );
 
+async function checkUnsettledProbeControl(
+  browser: Awaited<ReturnType<typeof launchChromium>>,
+  dir: string,
+): Promise<Control> {
+  const start = 1_000_000;
+  const controlSpec: PageSpec = {
+    name: "unsettled-control",
+    path: "/unsettled-control",
+    cells: [{ name: "static", class: "static" }],
+    probes: [{ id: "p1", settleMs: 10 }],
+  };
+  const controlCapture: Capture = {
+    spec: controlSpec,
+    dpr: 1,
+    problems: [],
+    recording: {
+      version: 1,
+      provider: "rrweb",
+      recorderVersion: "2.2.0",
+      documents: [
+        {
+          documentId: "doc-unsettled-control",
+          url: "http://fixture.test/",
+          events: [
+            { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
+            {
+              type: 2,
+              timestamp: start + 10,
+              data: {
+                node: {
+                  type: 0,
+                  id: 1,
+                  childNodes: [
+                    { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
+                    {
+                      type: 2,
+                      id: 3,
+                      tagName: "html",
+                      attributes: {},
+                      childNodes: [
+                        { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
+                        {
+                          type: 2,
+                          id: 5,
+                          tagName: "body",
+                          attributes: {},
+                          childNodes: [
+                            {
+                              type: 2,
+                              id: 6,
+                              tagName: "img",
+                              attributes: { src: "https://unsettled-control.invalid/hang.png" },
+                              childNodes: [],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                initialOffset: { left: 0, top: 0 },
+              },
+            },
+            {
+              type: 5,
+              timestamp: start + 20,
+              data: { tag: probeTag, payload: { id: "p1", dpr: 1, viewport: { width: 320, height: 240 } } },
+            },
+            { type: 5, timestamp: start + 100, data: { tag: "ui-verify", payload: { kind: "end" } } },
+          ],
+        },
+      ],
+    },
+    shots: [
+      {
+        id: "p1",
+        wallTime: 10,
+        png: PNG.sync.write(new PNG({ width: 320, height: 240 })),
+        frozenIdentical: true,
+        mediaFreeze: { from: 0, to: 0, videos: 0 },
+        seek: { atMs: 10, animations: 0 },
+        payload: {
+          id: "p1",
+          dpr: 1,
+          viewport: { width: 320, height: 240 },
+          cells: [{ name: "static", x: 0, y: 0, width: 10, height: 10, error: null, notReady: null, mediaTime: null }],
+          pointer: null,
+        },
+      },
+    ],
+  };
+
+  const controlRows: Row[] = [];
+  await judge(browser, controlCapture, {
+    rows: controlRows,
+    controls: [],
+    dir,
+    reference: null,
+    seenCsps: [],
+    settleTimeoutMs: 50,
+    installAssetRoutes: async (context) => {
+      let closed = false;
+      const timers = new Set<ReturnType<typeof setTimeout>>();
+      context.on("close", () => {
+        closed = true;
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+      });
+      await context.route("https://unsettled-control.invalid/**", (route) => {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          if (closed) return;
+          void route.abort("timedout");
+        }, 5000);
+        timers.add(timer);
+      });
+    },
+  });
+
+  const row = controlRows.find((r) => r.probe === "p1" && r.cell === "static" && r.metric === "pixels");
+  const syntheticObserved: Observed = new Map([
+    [
+      cellKey(controlSpec.name, "static"),
+      {
+        class: "static",
+        perDpr: new Map<DprKey, CellBaseline>([
+          [
+            "dpr1",
+            {
+              verdict: "known-gap",
+              reason: row?.reason ?? "",
+              maxLagMs: null,
+              rows: { "p1/pixels": { kinds: row ? [row.kind] : [], value: null } },
+            },
+          ],
+          ["dpr2", { verdict: "n/a", reason: "", maxLagMs: null, rows: {} }],
+        ]),
+      },
+    ],
+  ]);
+  const syntheticThresholds: Thresholds = {
+    version: 4,
+    pages: {},
+    cells: {
+      "unsettled-control/static": {
+        class: "static",
+        dpr1: { verdict: "pass", reason: "", maxLagMs: null, rows: { "p1/pixels": { kinds: ["ok"], value: 0 } } },
+        dpr2: { verdict: "n/a", reason: "", maxLagMs: null, rows: {} },
+      },
+    },
+  };
+  const gateFailures = compareWithBaseline(syntheticObserved, syntheticThresholds);
+  const ok =
+    row?.kind === "unsettled" &&
+    row.reason.length > 0 &&
+    gateFailures.some((failure) => failure.includes("unsettled"));
+
+  return {
+    name: "unsettled-probe-fails",
+    page: "-",
+    dpr: 0,
+    verdict: ok ? "pass" : "fail",
+    detail: row
+      ? `never-loading image probe produced kind=${row.kind} (${row.reason}); gateFailures=${gateFailures.length}`
+      : "never-loading image probe produced no row",
+  };
+}
+
 async function runCorpus(label: string): Promise<Run> {
   const runDir = path.join(outDir, label);
   const mediaDir = path.join(outDir, "media");
@@ -718,6 +929,7 @@ async function runCorpus(label: string): Promise<Run> {
         }
       }
     }
+    run.controls.push(await checkUnsettledProbeControl(browser, path.join(runDir, "_control-unsettled")));
   } finally {
     await browser.close();
   }

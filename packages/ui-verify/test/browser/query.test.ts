@@ -1,3 +1,4 @@
+import type { BrowserContext } from "@playwright/test";
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -135,12 +136,9 @@ test("frames renders distinct PNGs per offset, matches byte-for-byte on repeat, 
   assert.equal(Buffer.compare(await fs.readFile(parsedCli.frames[0]?.path ?? ""), png0), 0);
 }, 60_000);
 
-test("frames reports unsettled frames with NOTE lines and exits 2", async () => {
-  const browser = await browserForTest();
-  const root = await tmp("ui-verify-frames-unsettled-");
-  const bundleDir = path.join(root, "case-slow");
+function slowImageRecording(withAction = false): Recording {
   const start = 1_000_000;
-  const slowRec: Recording = {
+  return {
     version: 1,
     provider: "rrweb",
     recorderVersion: "2.2.0",
@@ -191,16 +189,50 @@ test("frames reports unsettled frames with NOTE lines and exits 2", async () => 
               initialOffset: { left: 0, top: 0 },
             },
           },
+          ...(withAction
+            ? [
+                {
+                  type: 5,
+                  timestamp: start + 50,
+                  data: { tag: "ui-verify", payload: { kind: "click", target: "Photo" } },
+                },
+              ]
+            : []),
           { type: 5, timestamp: start + 100, data: { tag: "ui-verify", payload: { kind: "end" } } },
         ],
       },
     ],
   };
-  await writeBundleFromRecording(slowRec, bundleDir, { caseId: "CASE-SLOW" });
-  const ONE_BY_ONE_PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-    "base64",
-  );
+}
+
+const ONE_BY_ONE_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function installSlowImageRoute(context: BrowserContext): Promise<void> {
+  let closed = false;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  context.on("close", () => {
+    closed = true;
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+  });
+  await context.route("https://slow-frame.invalid/**", (route) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (closed) return;
+      void route.fulfill({ status: 200, contentType: "image/png", body: ONE_BY_ONE_PNG });
+    }, 250);
+    timers.add(timer);
+  });
+}
+
+test("frames reports unsettled frames with NOTE lines and exits 2", async () => {
+  const browser = await browserForTest();
+  const root = await tmp("ui-verify-frames-unsettled-");
+  const bundleDir = path.join(root, "case-slow");
+  await writeBundleFromRecording(slowImageRecording(false), bundleDir, { caseId: "CASE-SLOW" });
 
   const res = await runFrames({
     casePath: bundleDir,
@@ -208,28 +240,139 @@ test("frames reports unsettled frames with NOTE lines and exits 2", async () => 
     outDir: path.join(root, "out"),
     browser,
     settleTimeoutMs: 1,
-    installAssetRoutes: async (context) => {
-      let closed = false;
-      const timers = new Set<ReturnType<typeof setTimeout>>();
-      context.on("close", () => {
-        closed = true;
-        for (const t of timers) clearTimeout(t);
-        timers.clear();
-      });
-      await context.route("https://slow-frame.invalid/**", (route) => {
-        const timer = setTimeout(() => {
-          timers.delete(timer);
-          if (closed) return;
-          void route.fulfill({ status: 200, contentType: "image/png", body: ONE_BY_ONE_PNG });
-        }, 150);
-        timers.add(timer);
-      });
-    },
+    installAssetRoutes: installSlowImageRoute,
   });
   assert.equal(res.exitCode, 2);
   assert.ok(res.unsettled.length > 0);
   assert.ok(res.lines.some((l) => /^NOTE frame 0 unsettled: /.test(l)));
   assert.match(res.lines.at(-1) ?? "", /^RESULT undecidable \(1 unsettled frame\)$/);
+}, 60_000);
+
+test("frames writes unique filenames per doc and offset so two --doc values do not overwrite", async () => {
+  const browser = await browserForTest();
+  const root = await tmp("ui-verify-frames-multidoc-");
+  const bundleDir = path.join(root, "case-multidoc");
+  const baseDoc = syntheticRecording([200]).documents[0];
+  assert.ok(baseDoc);
+  const start = baseDoc.events[0]?.timestamp ?? 1_000_000;
+  const makeDoc = (index: number, label: string) => ({
+    ...baseDoc,
+    documentId: `doc-${index}`,
+    events: [
+      { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
+      {
+        type: 2,
+        timestamp: start + 10,
+        data: {
+          node: {
+            type: 0,
+            id: 1,
+            childNodes: [
+              { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
+              {
+                type: 2,
+                id: 3,
+                tagName: "html",
+                attributes: {},
+                childNodes: [
+                  { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
+                  {
+                    type: 2,
+                    id: 5,
+                    tagName: "body",
+                    attributes: {},
+                    childNodes: [
+                      {
+                        type: 2,
+                        id: 6,
+                        tagName: "p",
+                        attributes: { style: "font:48px sans-serif" },
+                        childNodes: [{ type: 3, id: 7, textContent: label }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          initialOffset: { left: 0, top: 0 },
+        },
+      },
+      { type: 5, timestamp: start + 300, data: { tag: "ui-verify", payload: { kind: "end" } } },
+    ],
+  });
+  await writeBundleFromRecording(
+    {
+      version: 1,
+      provider: "rrweb",
+      recorderVersion: "2.2.0",
+      caseId: "CASE-MULTI",
+      documents: [makeDoc(0, "doc zero"), makeDoc(1, "doc one")],
+    },
+    bundleDir,
+    { caseId: "CASE-MULTI" },
+  );
+
+  const doc0 = await runFrames({ casePath: bundleDir, offsets: [100], doc: 0, browser });
+  const doc1 = await runFrames({ casePath: bundleDir, offsets: [100], doc: 1, browser });
+  const path0 = doc0.frames[0]?.path;
+  const path1 = doc1.frames[0]?.path;
+  assert.ok(path0 && path1);
+  assert.notEqual(path0, path1);
+  assert.equal(path.basename(path0), "doc0-100ms.png");
+  assert.equal(path.basename(path1), "doc1-100ms.png");
+  const bytes0 = await fs.readFile(path0);
+  const bytes1 = await fs.readFile(path1);
+  assert.notEqual(hash(bytes0), hash(bytes1));
+}, 60_000);
+
+test("steps maps unsettled frames to step id and phase, marks reason, emits NOTE naming step-001, and exits 2", async () => {
+  const browser = await browserForTest();
+  const root = await tmp("ui-verify-steps-unsettled-");
+  const bundleDir = path.join(root, "case-steps-slow");
+  await writeBundleFromRecording(slowImageRecording(true), bundleDir, { caseId: "CASE-SLOW" });
+
+  const outDir = path.join(root, "steps-slow-out");
+  const res = await runSteps({
+    casePath: bundleDir,
+    outDir,
+    browser,
+    settleTimeoutMs: 1,
+    installAssetRoutes: installSlowImageRoute,
+  });
+  assert.equal(res.exitCode, 2);
+  assert.ok(res.unsettled.length > 0);
+  assert.equal(res.unsettled[0]?.stepId, "step-001");
+  assert.equal(res.unsettled[0]?.phase, "before");
+  assert.ok(res.lines.some((l) => /^NOTE step-001 (before|after) unsettled: /.test(l)));
+  assert.match(res.lines.at(-1) ?? "", /^RESULT undecidable \(\d+ unsettled frames?\)$/);
+
+  const firstStep = res.plan.steps[0];
+  assert.ok(firstStep);
+  assert.ok(firstStep.before.image);
+  assert.match(firstStep.before.reason ?? "", /^Frame did not settle: /);
+  await fs.access(path.join(outDir, firstStep.before.image.path));
+
+  const md = await fs.readFile(res.stepsMd, "utf8");
+  assert.match(md, /Frame did not settle:/);
+
+  const parsed = parse(
+    stepsJsonSchema,
+    {
+      exitCode: res.exitCode,
+      outDir: res.outDir,
+      stepsJson: res.stepsJson,
+      stepsMd: res.stepsMd,
+      steps: res.steps,
+      totalMarkers: res.totalMarkers,
+      recordingSha256: res.recordingSha256,
+      assetMisses: res.assetMisses,
+      unsettled: res.unsettled,
+      plan: res.plan,
+    },
+    "steps unsettled result",
+  );
+  assert.equal(parsed.unsettled[0]?.stepId, "step-001");
 }, 60_000);
 
 test("steps writes steps.json, steps.md, and step PNGs from a bare bundle with no HTML", async () => {

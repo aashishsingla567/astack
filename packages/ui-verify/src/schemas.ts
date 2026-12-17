@@ -366,6 +366,13 @@ export const renderUnsettledSchema = z.strictObject({
   reason: z.string(),
 });
 
+export const stepUnsettledSchema = z.strictObject({
+  stepId: z.string(),
+  phase: z.enum(["before", "after"]),
+  reason: z.string(),
+});
+export type StepUnsettledItem = z.infer<typeof stepUnsettledSchema>;
+
 export const renderReportSchema = z.strictObject({
   version: z.literal(1),
   runId: z.string().optional(),
@@ -766,7 +773,7 @@ export const stepsJsonSchema = z.strictObject({
   totalMarkers: z.number().int().min(0),
   recordingSha256: z.string(),
   assetMisses: z.array(z.string()),
-  unsettled: z.array(renderUnsettledSchema),
+  unsettled: z.array(stepUnsettledSchema),
   plan: replayStepPlanSchema,
 });
 

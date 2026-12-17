@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { writeBundleFromRecording } from "../../src/bundle.ts";
 import { parseDprOption, parseOffsetsList, planReplaySteps, runSteps } from "../../src/query.ts";
-import { parse, replayStepPlanSchema, type Recording, type RrwebEvent } from "../../src/schemas.ts";
+import { parse, replayStepPlanSchema, stepsJsonSchema, type Recording, type RrwebEvent } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -163,4 +163,43 @@ test("runSteps works on a bare bundle with no HTML files and parseOffsetsList/pa
   const md = await fs.readFile(res.stepsMd, "utf8");
   assert.match(md, /^# Replay step evidence/m);
   assert.match(md, /recording SHA-256:/);
+
+  assert.doesNotThrow(() =>
+    parse(
+      stepsJsonSchema,
+      {
+        exitCode: 2,
+        outDir,
+        stepsJson: res.stepsJson,
+        stepsMd: res.stepsMd,
+        steps: 0,
+        totalMarkers: 0,
+        recordingSha256: res.recordingSha256,
+        assetMisses: [],
+        unsettled: [{ stepId: "step-001", phase: "before", reason: "image decode timed out" }],
+        plan: onDiskPlan,
+      },
+      "steps --json",
+    ),
+  );
+  assert.throws(
+    () =>
+      parse(
+        stepsJsonSchema,
+        {
+          exitCode: 2,
+          outDir,
+          stepsJson: res.stepsJson,
+          stepsMd: res.stepsMd,
+          steps: 0,
+          totalMarkers: 0,
+          recordingSha256: res.recordingSha256,
+          assetMisses: [],
+          unsettled: [{ frame: 0, reason: "image decode timed out" }],
+          plan: onDiskPlan,
+        },
+        "steps --json legacy frame",
+      ),
+    /stepId/,
+  );
 });

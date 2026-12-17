@@ -1,4 +1,4 @@
-import type { Browser } from "@playwright/test";
+import type { Browser, BrowserContext } from "@playwright/test";
 import { docStreamKey } from "../../src/render/frames.ts";
 import { openRenderSession, prepareCaseRender } from "../../src/render/session.ts";
 import type { Recording, RrwebEvent } from "../../src/schemas.ts";
@@ -59,13 +59,18 @@ export type ReplayEdit =
   | { kind: "select-index"; selector: string; index: number }
   | { kind: "style"; selector: string; css: string };
 
+export interface RenderShot {
+  png: Buffer;
+  unsettled: string | null;
+}
+
 export interface Renderer {
   /** DPR the frames are rendered at. */
   dpr: number;
   /** Content-Security-Policy HTTP header served by the gate's render-page route. */
   csp: string | null;
-  /** Renders the replay at an absolute recording timestamp and returns a PNG of the replay viewport. */
-  shotAt: (timestamp: number) => Promise<Buffer>;
+  /** Renders the replay at an absolute recording timestamp and returns a PNG plus any settle failure. */
+  shotAt: (timestamp: number) => Promise<RenderShot>;
   /** Where rrweb's fake cursor is, in CSS pixels of the replay viewport, or null when it has none. */
   cursor: () => Promise<Point | null>;
   /** Applies edits inside the replayed document and screenshots it without seeking (negative controls only). */
@@ -83,11 +88,15 @@ export async function openRenderer({
   events,
   recordedDpr,
   options = productionRenderOptions,
+  settleTimeoutMs,
+  installAssetRoutes,
 }: {
   browser: Browser;
   events: RrwebEvent[];
   recordedDpr: number;
   options?: RenderOptions;
+  settleTimeoutMs?: number;
+  installAssetRoutes?: (context: BrowserContext) => Promise<void>;
 }): Promise<Renderer> {
   const caseId = "FIDELITY";
   const recording: Recording = {
@@ -102,7 +111,10 @@ export async function openRenderer({
   prepared.dpr = dpr;
 
   const docKey = docStreamKey(0, caseId, 0);
-  const session = await openRenderSession(browser, prepared);
+  const session = await openRenderSession(browser, prepared, {
+    ...(settleTimeoutMs !== undefined ? { settleTimeoutMs } : {}),
+    ...(installAssetRoutes !== undefined ? { installAssetRoutes } : {}),
+  });
   try {
     // Hide the synthetic cursor so pixel diffs compare page content rather than pointer paint.
     await session.page.addStyleTag({
@@ -118,8 +130,11 @@ export async function openRenderer({
       csp: session.responseCsp,
       async shotAt(timestamp) {
         const offsetMs = Math.max(0, timestamp - meta.startTime);
-        await session.seekAndSettle(offsetMs);
-        return session.shoot();
+        const { settleRes } = await session.seekAndSettle(offsetMs);
+        return {
+          png: await session.shoot(),
+          unsettled: settleRes.settled ? null : (settleRes.reason ?? "settle timeout"),
+        };
       },
       cursor: () =>
         session.page.evaluate(() => {
