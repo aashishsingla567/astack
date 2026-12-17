@@ -105,6 +105,10 @@ export interface Renderer {
   close: () => Promise<void>;
 }
 
+/** The DPR a renderer with these options draws a recording made at `recordedDpr` at. */
+export const renderDpr = (options: RenderOptions, recordedDpr: number): number =>
+  options.dpr === "recorded" ? recordedDpr : 1;
+
 const renderURL = "https://fidelity-render.invalid/render.html";
 
 /** Opens an rrweb Replayer for one recorded document at exact offsets. */
@@ -126,7 +130,7 @@ export async function openRenderer({
         height: Math.max(240, Math.min(1080, recorded.height)),
       }
     : recorded;
-  const dpr = options.dpr === "recorded" ? recordedDpr : 1;
+  const dpr = renderDpr(options, recordedDpr);
   const script = await fs.readFile(path.join(assets.dist, "rrweb.umd.min.cjs"), "utf8");
   const css = await fs.readFile(path.join(assets.dist, "style.min.css"), "utf8");
   const html = `<!doctype html><html><head><meta charset="utf-8">

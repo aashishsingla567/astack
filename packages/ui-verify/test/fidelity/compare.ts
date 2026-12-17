@@ -104,14 +104,32 @@ export const pointerTolerancePx = 3;
 export const lagWindowMs = Math.round(1000 / renderFps);
 /** At most this many candidate offsets are rendered per temporal probe. */
 export const maxCandidates = 6;
+/**
+ * A passing cell's largest `lagMs` may exceed its baseline by one 60 Hz display frame, the
+ * spacing of requestAnimationFrame-driven events: on a slower host the probe frame can miss
+ * by one frame while the frame before it matches.
+ */
+export const lagToleranceMs = Math.ceil(1000 / 60);
+/**
+ * Highest loose-mode diff between a DPR-2 real cell box-filtered down to DPR 1 and the
+ * DPR-1 real cell of the same probe, for cells whose DPR-2 verdict uses the DPR-1 capture.
+ * The same text differs this way only from rasterising at two scales: under 5% on most
+ * cells, and up to 10.9% where the crop is tight around bold 20 px text (navigation
+ * nav-first). Content that changes with DPR, such as another word or image, measures more;
+ * a single changed glyph can stay inside the margin.
+ */
+export const dprReferenceMargin = 0.15;
+/**
+ * A page may record up to this share more bytes than the largest of its baseline runs.
+ * How many animation frames land between probes varies with host speed.
+ */
+export const bytesTolerance = 0.5;
 
 /**
  * Ratchet tolerance: a known-gap measurement may rise by the larger of an absolute step
  * (half a percentage point of diff, or 2 px of cursor distance) and 25% of its baseline.
- * When a baseline is written, a row whose value lies within 25% of its limit (`nearLimit`)
- * is stored as unstable: a third run can land on either side.
  */
-export const ratchet = { diffStep: 0.005, pointerStepPx: 2, relative: 0.25, nearLimit: 0.25 } as const;
+export const ratchet = { diffStep: 0.005, pointerStepPx: 2, relative: 0.25 } as const;
 export function ratchetBound(baseline: number, metric: "pixels" | "blur" | "cursor"): number {
   const step = metric === "cursor" ? ratchet.pointerStepPx : ratchet.diffStep;
   return baseline + Math.max(step, baseline * ratchet.relative);

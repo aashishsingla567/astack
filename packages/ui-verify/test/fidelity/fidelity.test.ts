@@ -6,16 +6,19 @@ import { command, readJSON, writeJSON } from "../../src/core.ts";
 import { launchChromium } from "../../src/render-video.ts";
 import { replayPlayerHTML } from "../../src/replay-player.ts";
 import { EventType } from "../../src/rrweb-events.ts";
-import { dictionary, literal, nullable, number, object, parse, string, type Infer } from "../../src/schema.ts";
+import { array, dictionary, literal, nullable, number, object, optional, parse, string, type Infer } from "../../src/schema.ts";
 import { isRecord, type ReplayDocument, type RrwebEvent } from "../../src/types.ts";
 import { corpus, type CellClass, type CellSpec, type PageSpec, type StreamCheck } from "../../examples/deviations/corpus.ts";
 import { startCorpusServers } from "../../examples/deviations/server.ts";
 import { capturePage, probeMarkerSchema, probeTag, type Capture, type CellRect } from "./capture.ts";
 import {
+  bytesTolerance,
   crop,
   decodePng,
   diffRatio,
   downsample,
+  dprReferenceMargin,
+  lagToleranceMs,
   lagWindowMs,
   matchSettings,
   maxCandidates,
@@ -27,7 +30,7 @@ import {
   type Image,
   type MatchMode,
 } from "./compare.ts";
-import { openRenderer, playerCSP, productionRenderOptions, type Renderer } from "./render.ts";
+import { openRenderer, playerCSP, productionRenderOptions, renderDpr, type Renderer } from "./render.ts";
 
 const packageRoot = path.resolve(import.meta.dir, "../..");
 const corpusDir = path.join(packageRoot, "examples/deviations");
@@ -48,7 +51,12 @@ const allowRegress = process.env.FIDELITY_ALLOW_REGRESS === "1";
  * - cursor: the replay cursor against the real pointer, in CSS pixels.
  */
 type Metric = "pixels" | "blur" | "stream" | "cursor";
-const rowKind = literal("ok", "diff", "blur", "stream", "cursor", "marker-missing", "no-snapshot", "outside-frame", "n/a");
+/**
+ * Why a row failed, or `ok`. `truncated` means the probe came after the point where the
+ * recorder stopped and reported that it hit its cap; `marker-missing` means the marker is
+ * gone without such a report.
+ */
+const rowKind = literal("ok", "diff", "blur", "stream", "cursor", "truncated", "marker-missing", "no-snapshot", "outside-frame", "n/a");
 type RowKind = Infer<typeof rowKind>;
 
 interface Row {
@@ -72,8 +80,12 @@ interface Control {
   detail: string;
 }
 
+/**
+ * Every kind the row showed across the baseline runs, sorted, and its highest value. A row
+ * with more than one kind is unstable.
+ */
 const rowBaselineSchema = object({
-  kind: literal("ok", "diff", "blur", "stream", "cursor", "marker-missing", "no-snapshot", "outside-frame", "n/a", "unstable"),
+  kinds: array(rowKind),
   value: nullable(number),
 });
 const cellBaselineSchema = object({
@@ -82,8 +94,17 @@ const cellBaselineSchema = object({
   maxLagMs: nullable(number),
   rows: dictionary(rowBaselineSchema),
 });
+/**
+ * Per page and DPR: the earliest probe, by index, that the recorder's cap cut off in any
+ * baseline run (null when no run was cut), and the most bytes any run recorded.
+ */
+const pageBaselineSchema = object({
+  earliestCut: nullable(number),
+  bytes: number,
+});
 const thresholdsSchema = object({
-  version: literal(2),
+  version: literal(4),
+  pages: dictionary(object({ dpr1: pageBaselineSchema, dpr2: pageBaselineSchema })),
   cells: dictionary(
     object({
       class: literal("static", "temporal", "data", "pointer"),
@@ -92,11 +113,16 @@ const thresholdsSchema = object({
     }),
   ),
 });
-/** Only the per-DPR verdicts, readable from this and the earlier format, to spot downgrades. */
-const verdictsSchema = object({
-  cells: dictionary(object({ dpr1: object({ verdict: string }), dpr2: object({ verdict: string }) })),
+/** The previous baseline, readable from this and the earlier format, to print what changed. */
+const previousCellSchema = object({
+  verdict: string,
+  rows: dictionary(object({ kind: optional(string), kinds: optional(array(string)), value: nullable(number) })),
+});
+const previousSchema = object({
+  cells: dictionary(object({ dpr1: previousCellSchema, dpr2: previousCellSchema })),
 });
 type RowBaseline = Infer<typeof rowBaselineSchema>;
+type PageBaseline = Infer<typeof pageBaselineSchema>;
 type CellBaseline = Infer<typeof cellBaselineSchema>;
 type Thresholds = Infer<typeof thresholdsSchema>;
 
@@ -130,7 +156,20 @@ function cellSpec(page: PageSpec, name: string): CellSpec {
 }
 
 const applies = (cell: CellSpec, dpr: number) => !cell.dprs || cell.dprs.includes(dpr);
-const modeOf = (cell: CellSpec): MatchMode => (cell.class === "data" || cell.text ? "strict" : "loose");
+const textual = (cell: CellSpec) => cell.class === "data" || cell.text === true;
+/**
+ * At DPR 2 the replay renders at DPR 1, and a DPR-2 glyph box-filtered down never equals a
+ * DPR-1 glyph: even in loose mode the right text measures about 5%, as much as one wrong
+ * character. So a text or data cell that also exists at DPR 1 takes its DPR-2 verdict
+ * against the DPR-1 real capture of the same page and probe, in strict mode. Every other
+ * cell compares with its DPR-2 real cell box-filtered down, in loose mode.
+ */
+const fromDpr1 = (cell: CellSpec, dpr: number) => dpr !== 1 && textual(cell) && applies(cell, 1);
+const modeOf = (cell: CellSpec, dpr: number): MatchMode =>
+  textual(cell) && (dpr === 1 || fromDpr1(cell, dpr)) ? "strict" : "loose";
+
+/** The DPR-1 real screenshot and cell rects of each probe, keyed by probe id. */
+type Reference = Map<string, { image: Image; cells: CellRect[] }>;
 const limitOf = (cell: CellSpec): number => (cell.class === "pointer" ? pointerTolerancePx : passRatio[cell.class]);
 
 async function generateVideo(dir: string): Promise<void> {
@@ -252,7 +291,7 @@ const describeCheck = (check: StreamCheck) =>
 async function judge(
   browser: Awaited<ReturnType<typeof launchChromium>>,
   capture: Capture,
-  { rows, controls, dir }: { rows: Row[]; controls: Control[]; dir: string },
+  { rows, controls, dir, reference }: { rows: Row[]; controls: Control[]; dir: string; reference: Reference | null },
 ): Promise<void> {
   const { spec, dpr, recording } = capture;
   await fs.mkdir(dir, { recursive: true });
@@ -272,6 +311,20 @@ async function judge(
   );
   const probes = probeEvents(docs);
 
+  // Control: every probe marker is in the recording, or the recorder reported that it hit
+  // its cap and only the probes after that point are missing. Where the cap falls depends
+  // on host speed; that it is reported and keeps a whole prefix does not.
+  const cutAt = capture.shots.findIndex((shot) => !probes.has(shot.id));
+  const reportedCut = Boolean(recording.truncated);
+  const cutIsSuffix = cutAt === -1 || capture.shots.slice(cutAt).every((shot) => !probes.has(shot.id));
+  control(
+    "recording-complete-or-reported-truncated",
+    cutAt === -1 || (reportedCut && cutIsSuffix),
+    cutAt === -1
+      ? "every probe marker recorded"
+      : `markers missing from ${capture.shots[cutAt]?.id ?? "?"} on; recorder reported truncation: ${reportedCut}; missing probes form a suffix: ${cutIsSuffix}`,
+  );
+
   // Control: probe markers must move forward with wall time.
   let previous: { timestamp: number; wall: number } | null = null;
   for (const shot of capture.shots) {
@@ -283,6 +336,21 @@ async function judge(
       control("probe-timestamps-track-wall-time", recorded > 0 && Math.abs(recorded - wall) <= 250, `${shot.id}: recorded +${recorded} ms, wall +${wall} ms`);
     }
     previous = { timestamp: event.timestamp, wall: shot.wallTime };
+  }
+  // Control: seeking CSS and Web Animations to the probe's scheduled time changes no DOM
+  // node, so rrweb records no event between the start of the seek and the probe marker.
+  for (const shot of capture.shots) {
+    const marker = probes.get(shot.id);
+    if (shot.seek.animations === 0 || !marker) continue;
+    const doc = docs[marker.documentIndex];
+    const recorded = (doc?.events ?? []).filter(
+      (e) => e.type !== EventType.Custom && e.timestamp >= shot.seek.from && e.timestamp <= marker.timestamp,
+    );
+    control(
+      "animation-seek-records-nothing",
+      recorded.length === 0,
+      `${shot.id}: ${shot.seek.animations} animation(s) sought to ${shot.seek.atMs} ms; rrweb recorded ${recorded.length} event(s) between the seek and the marker`,
+    );
   }
   const mediaTimes = new Map<string, number>();
   for (const shot of capture.shots) {
@@ -314,18 +382,43 @@ async function judge(
     for (const shot of capture.shots) {
       const real = decodePng(shot.png);
       await fs.writeFile(path.join(dir, `${shot.id}-real.png`), shot.png);
+      // Control: a cell whose DPR-2 verdict uses the DPR-1 capture (`fromDpr1`) must show
+      // the same content on the DPR-2 real page. Box-filtered down, it must match the DPR-1
+      // real cell in loose mode within `dprReferenceMargin`.
+      for (const rect of shot.payload.cells) {
+        const cell = cellSpec(spec, rect.name);
+        if (!fromDpr1(cell, dpr)) continue;
+        const dpr1Shot = reference?.get(shot.id);
+        const dpr1Rect = dpr1Shot?.cells.find((c) => c.name === rect.name);
+        const dpr1Cell = dpr1Shot && dpr1Rect ? crop(dpr1Shot.image, dpr1Rect, 1) : null;
+        const dpr2Cell = crop(real, rect, dpr);
+        const ratio = dpr1Cell && dpr2Cell ? diffRatio(dpr1Cell, downsample(dpr2Cell, dpr), "loose") : null;
+        control(
+          "dpr2-real-matches-dpr1-reference",
+          ratio !== null && ratio <= dprReferenceMargin,
+          `${shot.id} ${cell.name}: DPR-2 real cell box-filtered down vs DPR-1 real cell, loose: ${ratio === null ? "no DPR-1 reference" : percent(ratio)} (margin ${percent(dprReferenceMargin)})`,
+        );
+      }
       const event = probes.get(shot.id);
       const doc = event ? docs[event.documentIndex] : undefined;
       const measured = shot.payload.cells.map((rect) => ({ rect, cell: cellSpec(spec, rect.name) }));
       const pointerCell = spec.cells.find((c) => c.class === "pointer");
+      // The production renderer's DPR, so a probe without a frame gets the same rows,
+      // blur included, as one with a frame.
+      const rendererDpr = renderDpr(productionRenderOptions, dpr);
       const fail = (kind: RowKind, reason: string) => {
         for (const { cell } of measured) {
-          if (!applies(cell, dpr)) row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind: "n/a", reason: "" });
-          else row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind, reason });
+          if (!applies(cell, dpr)) {
+            row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind: "n/a", reason: "" });
+            continue;
+          }
+          row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind, reason });
+          if (rendererDpr !== dpr) row(shot.id, cell, { metric: "blur", value: null, lagMs: null, kind, reason });
         }
       };
       if (!event || !doc) {
-        fail("marker-missing", `probe marker missing from the recording (recording truncated: ${Boolean(recording.truncated)})`);
+        if (reportedCut) fail("truncated", "probe came after the recorder hit its cap and stopped");
+        else fail("marker-missing", "probe marker missing from the recording, and the recorder reported no truncation");
         continue;
       }
       if (!doc.events.some((e) => e.type === EventType.FullSnapshot)) {
@@ -370,12 +463,20 @@ async function judge(
           .slice(0, maxCandidates);
       let windowRendered = false;
 
-      // The verdict compares at the replay's DPR: the real cell is brought down to it.
-      const measure = (rect: CellRect, image: Image, mode: MatchMode): number | null => {
-        const realCell = crop(real, rect, dpr);
+      // The verdict compares at the replay's DPR: the real cell is brought down to it, or,
+      // for text and data cells at DPR 2, taken from the DPR-1 capture (see `fromDpr1`).
+      const dpr1Shot = reference?.get(shot.id);
+      const measure = (rect: CellRect, image: Image, cell: CellSpec): number | null => {
         const replayCell = crop(image, rect, renderer.dpr);
-        if (!realCell || !replayCell) return null;
-        return diffRatio(downsample(realCell, scale), replayCell, mode);
+        if (!replayCell) return null;
+        const mode = modeOf(cell, dpr);
+        if (fromDpr1(cell, dpr)) {
+          const dpr1Rect = dpr1Shot?.cells.find((c) => c.name === rect.name);
+          const realCell = dpr1Shot && dpr1Rect ? crop(dpr1Shot.image, dpr1Rect, 1) : null;
+          return realCell ? diffRatio(realCell, replayCell, mode) : null;
+        }
+        const realCell = crop(real, rect, dpr);
+        return realCell ? diffRatio(downsample(realCell, scale), replayCell, mode) : null;
       };
 
       for (const { rect, cell } of measured) {
@@ -384,12 +485,11 @@ async function judge(
           continue;
         }
         const limit = limitOf(cell);
-        const mode = modeOf(cell);
         // Static and data cells use the frame at the probe offset; temporal cells the best in the lag window.
         const bestOf = (pool: typeof frames) => {
           let found: { ratio: number; lagMs: number } | null = null;
           for (const frame of pool) {
-            const ratio = measure(rect, frame.image, mode);
+            const ratio = measure(rect, frame.image, cell);
             if (ratio !== null && (!found || ratio < found.ratio)) found = { ratio, lagMs: frame.lagMs };
           }
           return found;
@@ -419,7 +519,9 @@ async function judge(
           // Sharpness: the DPR-2 page against the DPR-1 replay scaled up, at the probe offset.
           const realCell = crop(real, rect, dpr);
           const replayCell = crop(probeFrame, rect, renderer.dpr);
-          const blur = realCell && replayCell ? diffRatio(realCell, upscale(replayCell, scale), mode) : null;
+          // Blur measures sharpness, which shows in anti-aliased edges, so text cells keep the
+          // strict settings here; the row does not decide the verdict.
+          const blur = realCell && replayCell ? diffRatio(realCell, upscale(replayCell, scale), modeOf(cell, 1)) : null;
           row(shot.id, cell, {
             metric: "blur",
             value: blur === null ? null : Number(blur.toFixed(5)),
@@ -448,7 +550,7 @@ async function judge(
         } finally {
           await scratch.close();
         }
-        const ratio = measure(target, hidden, "loose");
+        const ratio = measure(target, hidden, cellSpec(spec, "static"));
         const baseline = pixelRow("static");
         control(
           "negative-control-hidden-cell-fails",
@@ -457,9 +559,11 @@ async function judge(
         );
       }
 
-      if (spec.name === "data" && dpr === 1 && shot.id === "p5-blurred") {
-        // Small-change controls: the replay is given the real values, which must match, and
-        // then one small change, which must fail at the data limit.
+      if (spec.name === "data" && shot.id === "p5-blurred") {
+        // Small-change controls, at each DPR with that DPR's verdict mode: the replay is
+        // given the real values, which must match, and then one small change, which must
+        // fail at the data limit.
+        const dataMode = modeOf(cellSpec(spec, "input-text"), dpr);
         const text = { cell: "input-text", selector: '[data-fid-cell="input-text"] input' };
         const select = { cell: "select", selector: '[data-fid-cell="select"] select' };
         const scratch = await scratchAt(event, doc);
@@ -479,7 +583,7 @@ async function judge(
           ])),
         };
         await scratch.close();
-        const ratioOf = (cell: string, image: Image) => measure(cellRect(cell), image, "strict");
+        const ratioOf = (cell: string, image: Image) => measure(cellRect(cell), image, cellSpec(spec, cell));
         const limit = passRatio.data;
         const show = (ratio: number | null) => (ratio === null ? "n/a" : percent(ratio));
         const rightText = ratioOf(text.cell, shots.right);
@@ -487,7 +591,7 @@ async function judge(
         control(
           "small-change-real-values-match",
           rightText !== null && rightText <= limit && rightSelect !== null && rightSelect <= limit,
-          `replay given the real values: input-text ${show(rightText)}, select ${show(rightSelect)} (limit ${percent(limit)})`,
+          `${dataMode} mode; replay given the real values: input-text ${show(rightText)}, select ${show(rightSelect)} (limit ${percent(limit)})`,
         );
         for (const [name, cell, image] of [
           ["small-change-one-character-fails", text.cell, shots.oneChar],
@@ -495,7 +599,7 @@ async function judge(
           ["small-change-blank-select-fails", select.cell, shots.blank],
         ] as const) {
           const ratio = ratioOf(cell, image);
-          control(name, ratio !== null && ratio > limit, `${cell}: diff ${show(ratio)} (must exceed ${percent(limit)})`);
+          control(name, ratio !== null && ratio > limit, `${dataMode} mode; ${cell}: diff ${show(ratio)} (must exceed ${percent(limit)})`);
         }
       }
     }
@@ -521,15 +625,27 @@ async function judge(
 interface Run {
   rows: Row[];
   controls: Control[];
+  /** `page/dprN` for every capture whose recorder reported that it hit its cap. */
+  truncated: Set<string>;
+  /** Per `page/dprN`: the index of the first probe the cap cut off (null if none) and the bytes recorded. */
+  recordings: Map<string, { cutAt: number | null; bytes: number }>;
 }
+
+/** Bytes of the recorded events, counted as the recorder counts them against its cap. */
+const recordedBytes = (capture: Capture): number =>
+  capture.recording.documents.reduce(
+    (sum, doc) => sum + doc.events.reduce((size, event) => size + Buffer.byteLength(JSON.stringify(event)), 0),
+    0,
+  );
 
 async function runCorpus(label: string): Promise<Run> {
   const runDir = path.join(outDir, label);
   const mediaDir = path.join(outDir, "media");
   const browser = await launchChromium(packageRoot);
-  const run: Run = { rows: [], controls: [] };
+  const run: Run = { rows: [], controls: [], truncated: new Set(), recordings: new Map() };
   try {
     for (const spec of corpus) {
+      let reference: Reference | null = null;
       for (const dpr of dprs) {
         const servers = await startCorpusServers({ mediaDir });
         let capture: Capture;
@@ -539,7 +655,19 @@ async function runCorpus(label: string): Promise<Run> {
           // Rendering happens with both origins gone, so nothing can load from them.
           await servers.stop();
         }
-        await judge(browser, capture, { ...run, dir: path.join(runDir, `${spec.name}-dpr${dpr}`) });
+        if (capture.recording.truncated) run.truncated.add(`${spec.name}/${dprKey(dpr)}`);
+        const markers = probeEvents(capture.recording.documents);
+        const cutAt = capture.shots.findIndex((shot) => !markers.has(shot.id));
+        run.recordings.set(`${spec.name}/${dprKey(dpr)}`, { cutAt: cutAt === -1 ? null : cutAt, bytes: recordedBytes(capture) });
+        await judge(browser, capture, {
+          rows: run.rows,
+          controls: run.controls,
+          dir: path.join(runDir, `${spec.name}-dpr${dpr}`),
+          reference: dpr === 1 ? null : reference,
+        });
+        if (dpr === 1) {
+          reference = new Map(capture.shots.map((shot) => [shot.id, { image: decodePng(shot.png), cells: shot.payload.cells }]));
+        }
       }
     }
   } finally {
@@ -553,11 +681,15 @@ async function runCorpus(label: string): Promise<Run> {
     verdict: html.includes(`content="${playerCSP}"`) ? "pass" : "fail",
     detail: "the render page sends the production player's Content-Security-Policy",
   });
-  // A cell no probe measured cannot have a verdict.
+  // A cell no probe measured cannot have a verdict. Only a pixel row (a cursor row for the
+  // pointer cell) counts: a stream row exists even when the cell is missing from the page.
   for (const page of corpus) {
     for (const cell of page.cells) {
+      const metric: Metric = cell.class === "pointer" ? "cursor" : "pixels";
       for (const dpr of dprs) {
-        const seen = run.rows.some((r) => r.page === page.name && r.cell === cell.name && r.dpr === dpr);
+        const seen = run.rows.some(
+          (r) => r.page === page.name && r.cell === cell.name && r.dpr === dpr && r.metric === metric,
+        );
         run.controls.push({
           name: "cell-measured",
           page: page.name,
@@ -571,47 +703,62 @@ async function runCorpus(label: string): Promise<Run> {
   if (!run.controls.some((c) => c.name === "negative-control-hidden-cell-fails")) {
     run.controls.push({ name: "negative-control-hidden-cell-fails", page: "-", dpr: 0, verdict: "fail", detail: "did not run" });
   }
-  for (const name of ["small-change-one-character-fails", "small-change-2px-shift-fails", "small-change-blank-select-fails"]) {
-    if (!run.controls.some((c) => c.name === name)) {
-      run.controls.push({ name, page: "data", dpr: 1, verdict: "fail", detail: "did not run" });
+  for (const name of ["small-change-real-values-match", "small-change-one-character-fails", "small-change-2px-shift-fails", "small-change-blank-select-fails"]) {
+    for (const dpr of dprs) {
+      if (!run.controls.some((c) => c.name === name && c.dpr === dpr)) {
+        run.controls.push({ name, page: "data", dpr, verdict: "fail", detail: "did not run" });
+      }
     }
+  }
+  // The motion page always runs CSS and Web Animations, so its probes must have sought some.
+  for (const dpr of dprs) {
+    if (!run.controls.some((c) => c.name === "animation-seek-records-nothing" && c.page === "motion" && c.dpr === dpr)) {
+      run.controls.push({ name: "animation-seek-records-nothing", page: "motion", dpr, verdict: "fail", detail: "no probe sought an animation" });
+    }
+  }
+  if (!run.controls.some((c) => c.name === "dpr2-real-matches-dpr1-reference" && c.page === "data")) {
+    run.controls.push({ name: "dpr2-real-matches-dpr1-reference", page: "data", dpr: 2, verdict: "fail", detail: "did not run" });
   }
   return run;
 }
 
 type Observed = Map<string, { class: CellClass; perDpr: Map<DprKey, CellBaseline> }>;
 
+/** Rows whose value is a measurement: a diff ratio or a cursor distance. */
+const measuredKinds: readonly RowKind[] = ["diff", "blur", "cursor"];
+const sameKinds = (row: RowBaseline, kind: RowKind) => row.kinds.length === 1 && row.kinds[0] === kind;
+
 /**
- * Per cell and DPR: every row with its kind and value, and the cell verdict. The verdict
- * ignores blur rows; it is `pass` only when every other row is ok in every run given.
- * For a baseline, a row is `unstable` when its kind differs between runs or a value lies
- * within `ratchet.nearLimit` of the limit.
+ * Per cell and DPR: every row with the set of kinds it showed across the runs given and its
+ * highest value, and the cell verdict. A row is unstable when it showed more than one kind,
+ * that is when its kind differs between runs or its values lie on both sides of the limit;
+ * identical values near the limit stay one kind. On a page and DPR where the recorder
+ * reported truncation in any run, every probe row also gets `truncated`, because a faster
+ * host hits the cap earlier. The verdict ignores blur rows; it is `pass` only when every
+ * other row is ok (or n/a) in every run. A row missing from some runs is a problem.
  */
-function observe(runs: Run[], { baseline }: { baseline: boolean }): Observed {
+function observe(runs: Run[], problems: string[]): Observed {
   const cells: Observed = new Map();
   for (const page of corpus) {
     for (const cell of page.cells) {
       const perDpr = new Map<DprKey, CellBaseline>();
       for (const dpr of dprs) {
+        const cut = runs.some((run) => run.truncated.has(`${page.name}/${dprKey(dpr)}`));
         const mine = runs.map((run) => run.rows.filter((r) => r.page === page.name && r.cell === cell.name && r.dpr === dpr));
         const keys = new Set(mine.flat().map(rowKey));
         const merged: Record<string, RowBaseline> = {};
         for (const key of [...keys].sort()) {
-          const found = mine.map((rows) => rows.find((r) => rowKey(r) === key));
-          const kinds = new Set(found.map((r) => r?.kind ?? "missing"));
-          const values = found.flatMap((r) => (r && r.value !== null ? [r.value] : []));
-          const [kind] = [...kinds];
-          // A baseline value this close to the limit is a coin toss on the next run.
-          const limit = limitOf(cell);
-          const nearLimit = baseline && !key.endsWith("/stream") &&
-            values.some((v) => Math.abs(v - limit) <= limit * ratchet.nearLimit);
-          merged[key] = {
-            kind: kinds.size === 1 && kind !== undefined && kind !== "missing" && !nearLimit ? kind : "unstable",
-            value: values.length ? Math.max(...values) : null,
-          };
+          const found = mine.flatMap((rows) => rows.filter((r) => rowKey(r) === key));
+          if (found.length !== runs.length) {
+            problems.push(`${cellKey(page.name, cell.name)} dpr${dpr} ${key}: measured in ${found.length} of ${runs.length} runs`);
+          }
+          const kinds = new Set(found.map((r) => r.kind));
+          if (cut && !key.endsWith("/stream") && !kinds.has("n/a")) kinds.add("truncated");
+          const values = found.flatMap((r) => (r.value !== null ? [r.value] : []));
+          merged[key] = { kinds: [...kinds].sort(), value: values.length ? Math.max(...values) : null };
         }
         const verdictRows = Object.entries(merged).filter(([key]) => !key.endsWith("/blur"));
-        const failing = verdictRows.filter(([, r]) => r.kind !== "ok" && r.kind !== "n/a");
+        const failing = verdictRows.filter(([, r]) => !sameKinds(r, "ok") && !sameKinds(r, "n/a"));
         const lags = mine.flat().flatMap((r) => (r.kind === "ok" && r.metric === "pixels" && r.lagMs !== null ? [r.lagMs] : []));
         const first = failing[0];
         const firstRow = first ? mine.flat().find((r) => rowKey(r) === first[0] && r.kind !== "ok") : undefined;
@@ -622,7 +769,7 @@ function observe(runs: Run[], { baseline }: { baseline: boolean }): Observed {
             : !verdictRows.length
               ? "no probe measured the cell"
               : first
-                ? `${failing.length}/${verdictRows.length} rows fail; ${first[0]}: ${first[1].kind === "unstable" ? "verdict differs between runs" : firstRow?.reason ?? first[1].kind}`
+                ? `${failing.length}/${verdictRows.length} rows fail; ${first[0]}: ${first[1].kinds.length > 1 ? `kind differs between runs (${first[1].kinds.join(", ")})` : firstRow?.reason ?? first[1].kinds.join(", ")}`
                 : "",
           maxLagMs: lags.length ? Math.max(...lags) : null,
           rows: merged,
@@ -632,6 +779,58 @@ function observe(runs: Run[], { baseline }: { baseline: boolean }): Observed {
     }
   }
   return cells;
+}
+
+/** Per page and DPR, across the runs given: the earliest cut probe and the most bytes recorded. */
+function observePages(runs: Run[], problems: string[]): Thresholds["pages"] {
+  const pages: Thresholds["pages"] = {};
+  for (const page of corpus) {
+    const perDpr = (dpr: number): PageBaseline => {
+      const found = runs.flatMap((run) => {
+        const recording = run.recordings.get(`${page.name}/${dprKey(dpr)}`);
+        return recording ? [recording] : [];
+      });
+      if (found.length !== runs.length) problems.push(`${page.name} dpr${dpr}: recorded in ${found.length} of ${runs.length} runs`);
+      const cuts = found.flatMap((r) => (r.cutAt === null ? [] : [r.cutAt]));
+      return { earliestCut: cuts.length ? Math.min(...cuts) : null, bytes: Math.max(0, ...found.map((r) => r.bytes)) };
+    };
+    pages[page.name] = { dpr1: perDpr(1), dpr2: perDpr(2) };
+  }
+  return pages;
+}
+
+/**
+ * Holds each recording to its baseline. A capture the cap cuts off more than one probe
+ * earlier than the earliest cut of any baseline run, or one that records more than
+ * `bytesTolerance` above the largest baseline run, means the recorder now spends more
+ * bytes on the same page. Without this, a cut probe's rows read `truncated` and pass.
+ */
+function compareRecordings(pages: Thresholds["pages"], thresholds: Thresholds): string[] {
+  const failures: string[] = [];
+  for (const [name, page] of Object.entries(pages)) {
+    const expected = thresholds.pages[name];
+    if (!expected) {
+      failures.push(`${name}: recording missing from thresholds.json`);
+      continue;
+    }
+    for (const dpr of ["dpr1", "dpr2"] as const) {
+      const got = page[dpr];
+      const want = expected[dpr];
+      if (got.earliestCut !== null) {
+        const allowed = want.earliestCut === null ? null : want.earliestCut - 1;
+        if (allowed === null || got.earliestCut < allowed) {
+          failures.push(
+            `${name} ${dpr}: recorder cap cut probe index ${got.earliestCut}; baseline runs ${want.earliestCut === null ? "were never cut" : `cut no earlier than index ${want.earliestCut}`} (one probe of margin)`,
+          );
+        }
+      }
+      const bound = Math.round(want.bytes * (1 + bytesTolerance));
+      if (got.bytes > bound) {
+        failures.push(`${name} ${dpr}: recorded ${got.bytes} bytes, above ${bound} (baseline ${want.bytes} + ${bytesTolerance * 100}%)`);
+      }
+    }
+  }
+  return failures;
 }
 
 /** Compares one run with the stored baseline, row by row. */
@@ -647,6 +846,7 @@ function compareWithBaseline(observed: Observed, thresholds: Thresholds): string
       continue;
     }
     if (expected.class !== cell.class) failures.push(`${key}: class ${cell.class}, thresholds say ${expected.class}`);
+    const temporal = cell.class === "temporal";
     for (const [dpr, result] of cell.perDpr) {
       const want = expected[dpr];
       for (const rowName of Object.keys(want.rows)) {
@@ -656,44 +856,54 @@ function compareWithBaseline(observed: Observed, thresholds: Thresholds): string
         const base = want.rows[rowName];
         const where = `${key} ${dpr} ${rowName}`;
         if (!base) {
-          failures.push(`${where}: new row (${got.kind}); rerun with FIDELITY_UPDATE=1`);
+          failures.push(`${where}: new row (${got.kinds.join(", ")}); rerun with FIDELITY_UPDATE=1`);
           continue;
         }
-        // In a temporal known-gap cell one row can land on either side of the limit by
-        // animation phase alone, so an ok/fail flip there is judged for the whole cell
-        // below; its value is still held to the cell's ceiling.
-        const temporalGap = cell.class === "temporal" && want.verdict === "known-gap";
-        const phaseFlip = temporalGap && (base.kind === "ok" || got.kind === "ok");
-        if (base.kind !== "unstable" && base.kind !== got.kind && !phaseFlip) {
+        // A row the recorder's cap cut off in every baseline run has nothing to hold a
+        // slower host's measurement to; the truncation control still checks the cap.
+        const neverMeasured = sameKinds(base, "truncated");
+        const unseen = got.kinds.filter((kind) => !base.kinds.includes(kind));
+        // A temporal row that only ever failed with a measurement (diff or blur) and now
+        // passes is judged with its cell below: one row passing can be the phase.
+        const failedOnly = base.kinds.every((kind) => measuredKinds.includes(kind));
+        if (temporal && failedOnly && unseen.length && unseen.every((kind) => kind === "ok")) continue;
+        if (unseen.length && !neverMeasured) {
+          const kind = unseen.join(", ");
           failures.push(
-            base.kind === "ok"
-              ? `${where}: regressed: ${got.kind} (${got.value ?? "no value"})`
-              : got.kind === "ok"
+            sameKinds(base, "ok")
+              ? `${where}: regressed: ${kind} (${got.value ?? "no value"})`
+              : unseen.includes("ok")
                 ? `${where}: known gap now passes; rerun with FIDELITY_UPDATE=1 to keep the gain`
-                : `${where}: failure kind changed from ${base.kind} to ${got.kind}`,
+                : `${where}: kind ${kind} not seen in the baseline runs (${base.kinds.join(", ")})`,
           );
           continue;
         }
+        if (!got.kinds.some((kind) => measuredKinds.includes(kind)) || got.value === null) continue;
         const metric = rowName.endsWith("/cursor") ? "cursor" : rowName.endsWith("/blur") ? "blur" : "pixels";
-        const measuredKind =
-          temporalGap || base.kind === "unstable" || base.kind === "diff" || base.kind === "blur" || base.kind === "cursor";
-        // A temporal row's value depends on the animation phase at the freeze, which shifts
-        // with host speed, so it is held to the cell's ceiling for that metric instead.
+        // A stable ok row is held to its own value. A failing row of a temporal cell, stable
+        // or not, can move with animation phase if a page leaves any phase to host speed,
+        // so it is held to the cell's highest baseline value for that metric instead.
         const ceiling =
-          cell.class === "temporal"
+          temporal && (base.kinds.length > 1 || failedOnly)
             ? Math.max(...Object.entries(want.rows).flatMap(([name, r]) => (name.endsWith(`/${metric}`) && r.value !== null ? [r.value] : [])))
             : base.value;
-        if (measuredKind && ceiling !== null && Number.isFinite(ceiling) && got.value !== null && got.value > ratchetBound(ceiling, metric)) {
+        if (ceiling !== null && Number.isFinite(ceiling) && got.value > ratchetBound(ceiling, metric)) {
           failures.push(`${where}: rose from ${ceiling} to ${got.value} (bound ${ratchetBound(ceiling, metric).toFixed(5)})`);
         }
       }
-      if (cell.class === "temporal" && want.verdict === "known-gap" && result.verdict === "pass") {
-        failures.push(`${key} ${dpr}: known gap now passes in every row; rerun with FIDELITY_UPDATE=1 to keep the gain`);
+      // A gap→pass gain is reported above, per row: a row that never passed in the baseline
+      // runs and now passes reads "known gap now passes". In a temporal cell a row that only
+      // ever failed with a measurement is skipped there, and the gain counts once the whole
+      // cell passes. A cell with a row that passed in some baseline run and failed in another
+      // can pass by chance, so it is not reported.
+      const byChance = Object.entries(want.rows).some(([name, r]) => !name.endsWith("/blur") && r.kinds.length > 1 && r.kinds.includes("ok"));
+      if (temporal && want.verdict === "known-gap" && result.verdict === "pass" && !byChance) {
+        failures.push(`${key} ${dpr}: known gap now passes; rerun with FIDELITY_UPDATE=1 to keep the gain`);
       }
       const lag = result.maxLagMs;
       // Lag is held only where the cell passes; in a known-gap cell an ok row is chance.
-      if (want.verdict === "pass" && lag !== null && want.maxLagMs !== null && lag > want.maxLagMs) {
-        failures.push(`${key} ${dpr}: replay lag rose from ${want.maxLagMs} ms to ${lag} ms`);
+      if (want.verdict === "pass" && lag !== null && want.maxLagMs !== null && lag > want.maxLagMs + lagToleranceMs) {
+        failures.push(`${key} ${dpr}: replay lag rose from ${want.maxLagMs} ms to ${lag} ms (tolerance ${lagToleranceMs} ms)`);
       }
     }
   }
@@ -719,11 +929,13 @@ test("replay fidelity gate", async () => {
   await fs.mkdir(outDir, { recursive: true });
   await generateVideo(path.join(outDir, "media"));
 
-  // Writing a baseline takes three runs; a row whose kind differs between them is unstable.
-  // Two runs were not enough: the charts p1 probe lands in echarts' fast initial animation.
+  // Writing a baseline takes three runs; a row that shows more than one kind across them
+  // is unstable and keeps the set of kinds it showed.
   const runs: Run[] = [await runCorpus("run-1")];
   if (updating) runs.push(await runCorpus("run-2"), await runCorpus("run-3"));
-  const observed = observe(runs, { baseline: updating });
+  const observeProblems: string[] = [];
+  const observed = observe(runs, observeProblems);
+  const recordings = observePages(runs, observeProblems);
   const controls = runs.flatMap((run, i) => run.controls.map((c) => ({ ...c, run: i + 1 })));
   await writeJSON(path.join(outDir, "fidelity-report.json"), {
     renderOptions: productionRenderOptions,
@@ -732,43 +944,74 @@ test("replay fidelity gate", async () => {
     pointerTolerancePx,
     lagWindowMs,
     ratchet,
+    lagToleranceMs,
+    dprReferenceMargin,
+    bytesTolerance,
     summary: summary(observed),
+    recordings,
     controls,
     cells: Object.fromEntries([...observed].map(([key, cell]) => [key, Object.fromEntries(cell.perDpr)])),
     rows: runs.map((run) => run.rows),
   });
 
-  const failures: string[] = [];
+  const failures: string[] = [...observeProblems];
   for (const c of controls) {
     if (c.verdict === "fail") failures.push(`run ${c.run}: control ${c.name} failed on ${c.page} DPR ${c.dpr}: ${c.detail}`);
   }
 
   if (updating) {
-    const next: Thresholds = { version: 2, cells: {} };
+    const next: Thresholds = { version: 4, pages: recordings, cells: {} };
     for (const [key, cell] of observed) {
       const dpr1 = cell.perDpr.get("dpr1");
       const dpr2 = cell.perDpr.get("dpr2");
       if (!dpr1 || !dpr2) throw new Error(`${key}: missing DPR result`);
       next.cells[key] = { class: cell.class, dpr1, dpr2 };
     }
-    const before = parse(verdictsSchema, await readJSON(thresholdsFile), "thresholds.json");
+    const before = parse(previousSchema, await readJSON(thresholdsFile), "thresholds.json");
     const downgrades: string[] = [];
+    const changes: string[] = [];
     for (const [key, cell] of Object.entries(next.cells)) {
       for (const dpr of ["dpr1", "dpr2"] as const) {
-        const was = before.cells[key]?.[dpr].verdict;
-        if (was === "pass" && cell[dpr].verdict === "known-gap") {
-          downgrades.push(`${key} ${dpr}: pass -> known-gap (${cell[dpr].reason})`);
+        const was = before.cells[key]?.[dpr];
+        const now = cell[dpr];
+        if (was?.verdict === "pass" && now.verdict === "known-gap") {
+          downgrades.push(`${key} ${dpr}: pass -> known-gap (${now.reason})`);
+        }
+        const oldRows = was?.rows ?? {};
+        // Any row that leaves a stable ok is a downgrade too, also inside a known-gap cell,
+        // where the verdict does not change.
+        for (const [name, old] of Object.entries(oldRows)) {
+          const oldKinds = old.kinds ?? (old.kind === undefined ? [] : [old.kind]);
+          const fresh = now.rows[name];
+          const stillOk = fresh !== undefined && sameKinds(fresh, "ok");
+          if (oldKinds.length === 1 && oldKinds[0] === "ok" && !stillOk) {
+            downgrades.push(`${key} ${dpr} ${name}: ok -> ${fresh ? fresh.kinds.join(", ") : "absent"} (${fresh?.value ?? "no value"})`);
+          }
+        }
+        // Inside a gap a row can drift without changing the verdict; name every drift.
+        if (was?.verdict !== "known-gap" && now.verdict !== "known-gap") continue;
+        for (const name of [...new Set([...Object.keys(oldRows), ...Object.keys(now.rows)])].sort()) {
+          const old = oldRows[name];
+          const fresh = now.rows[name];
+          const oldKinds = old ? (old.kinds ?? (old.kind === undefined ? [] : [old.kind])).join(", ") : "absent";
+          const newKinds = fresh ? fresh.kinds.join(", ") : "absent";
+          const oldValue = old?.value ?? null;
+          const newValue = fresh?.value ?? null;
+          if (oldKinds !== newKinds || oldValue !== newValue) {
+            changes.push(`${key} ${dpr} ${name}: kinds ${oldKinds} -> ${newKinds}; value ${oldValue ?? "none"} -> ${newValue ?? "none"}`);
+          }
         }
       }
     }
+    for (const line of changes) console.log(`change: ${line}`);
     for (const line of downgrades) console.log(`downgrade: ${line}`);
     if (downgrades.length && !allowRegress) {
-      failures.push(`${downgrades.length} cell(s) would go from pass to known-gap; set FIDELITY_ALLOW_REGRESS=1 to record them`);
+      failures.push(`${downgrades.length} cell(s) or row(s) would leave pass or a stable ok; set FIDELITY_ALLOW_REGRESS=1 to record them`);
     }
     if (failures.length === 0) await writeJSON(thresholdsFile, next);
   } else {
     const thresholds = parse(thresholdsSchema, await readJSON(thresholdsFile), "thresholds.json");
-    failures.push(...compareWithBaseline(observed, thresholds));
+    failures.push(...compareWithBaseline(observed, thresholds), ...compareRecordings(recordings, thresholds));
   }
   console.log(JSON.stringify(summary(observed).all));
   assert.deepEqual(failures, [], `Fidelity gate failed; see ${path.join(outDir, "fidelity-report.json")}`);
