@@ -4,14 +4,14 @@ import {
   DEFAULT_FPS,
   DEFAULT_END_HOLD_MS,
   formatSkippedBadge,
-  frameOffsets,
   inactivePeriodThreshold,
-  inactiveSpans,
+  inactiveSpansFromOffsets,
   planDocumentFrames,
   planOffsets,
   planRunFrames,
   skipPlayMs,
   summarizeDocumentTimeline,
+  toReviewFrames,
 } from "../../src/render/frames.ts";
 import { syntheticRecording } from "../browser/synthetic-replay.ts";
 
@@ -21,21 +21,25 @@ const events = firstDoc.events;
 const firstEvent = events[0];
 assert.ok(firstEvent);
 const total = Math.max(...events.map((e) => e.timestamp)) - firstEvent.timestamp;
+const docSummary = summarizeDocumentTimeline(0, events);
 
 test("only gaps over the threshold between user inputs are idle", () => {
   assert.equal(inactivePeriodThreshold, 1500);
-  const spans = inactiveSpans(events, { from: 11 });
+  const spans = inactiveSpansFromOffsets(docSummary.interactionOffsets, { from: 11 });
   assert.equal(spans.length, 1);
   const [firstSpan] = spans;
   assert.ok(firstSpan);
   assert.equal(firstSpan[1] - firstSpan[0], 5000);
-  assert.deepEqual(inactiveSpans(events, { from: 11, threshold: 6000 }), []);
+  assert.deepEqual(inactiveSpansFromOffsets(docSummary.interactionOffsets, { from: 11, threshold: 6000 }), []);
 });
 
 test("frames step the replay clock deterministically and sample idle time over skipPlayMs", () => {
   assert.equal(DEFAULT_FPS, 30);
 
-  const planAt10 = () => frameOffsets(events, { from: 11, to: total, fps: 10 });
+  const planAt10 = () =>
+    planOffsets(docSummary.interactionOffsets, { from: 11, to: total, fps: 10 }).frames.map(
+      (f) => f.replayMs,
+    );
   assert.deepEqual(planAt10(), planAt10());
   const offsets10 = planAt10();
   assert.equal(offsets10[0], 11);
@@ -44,7 +48,7 @@ test("frames step the replay clock deterministically and sample idle time over s
     offsets10,
     [...offsets10].sort((a, b) => a - b),
   );
-  const firstIdle = inactiveSpans(events, { from: 11 })[0];
+  const firstIdle = inactiveSpansFromOffsets(docSummary.interactionOffsets, { from: 11 })[0];
   assert.ok(firstIdle);
   const [start, end] = firstIdle;
   const inside10 = offsets10.filter((o) => o > start && o <= end);
@@ -53,7 +57,10 @@ test("frames step the replay clock deterministically and sample idle time over s
   assert.ok(offsets10.length < 20, `${offsets10.length} frames for ${total}ms`);
 
   // Also verify default 30 fps determinism, strict monotonicity, and idle sampling.
-  const planAt30 = () => frameOffsets(events, { from: 11, to: total });
+  const planAt30 = () =>
+    planOffsets(docSummary.interactionOffsets, { from: 11, to: total }).frames.map(
+      (f) => f.replayMs,
+    );
   assert.deepEqual(planAt30(), planAt30());
   const offsets30 = planAt30();
   assert.equal(offsets30[0], 11);
@@ -67,7 +74,11 @@ test("frames step the replay clock deterministically and sample idle time over s
   assert.ok(Math.abs(inside30.length - (skipPlayMs / 1000) * 30) <= 2, String(inside30.length));
 
   // With skipping disabled by a long threshold, every active step is rendered (real time).
-  const linear30 = frameOffsets(events, { from: 11, to: total, threshold: 60_000 });
+  const linear30 = planOffsets(docSummary.interactionOffsets, {
+    from: 11,
+    to: total,
+    threshold: 60_000,
+  }).frames.map((f) => f.replayMs);
   assert.ok(linear30.length > 165, `expected >165 frames at 30fps, got ${linear30.length}`);
 });
 
@@ -132,7 +143,8 @@ test("planRunFrames aligns case cards, replay frames, NO RECORDING, and mapping"
     { fps: 30, timing: "skip-idle", cardSeconds: 0.6 },
   );
 
-  assert.equal(runPlan.steps.length, runPlan.reviewFrames.length);
+  const reviewFrames = toReviewFrames(runPlan.steps);
+  assert.equal(runPlan.steps.length, reviewFrames.length);
   assert.deepEqual(
     runPlan.mapping.map((m) => m.kind),
     ["case-card", "replay-render", "case-card"],
@@ -150,11 +162,35 @@ test("planRunFrames aligns case cards, replay frames, NO RECORDING, and mapping"
   assert.equal(emptyCards.length, 18);
   assert.ok(emptyCards.every((c) => c.kind === "case-card" && c.note === "NO RECORDING"));
 
-  for (const [idx, rf] of runPlan.reviewFrames.entries()) {
+  for (const [idx, rf] of reviewFrames.entries()) {
     assert.equal(rf.frame, idx);
     const step = runPlan.steps[idx];
     assert.ok(step);
     assert.equal(rf.kind, step.kind);
     assert.equal(rf.caseId, step.caseId);
   }
+});
+
+test("planRunFrames gives consecutive identical caseIds distinct docKeys", () => {
+  const summary = summarizeDocumentTimeline(0, events);
+  const runPlan = planRunFrames(
+    [
+      {
+        caseId: "CASE-DUP",
+        outcome: "passed",
+        documents: [{ documentIndex: 0, sourcePath: "cases/a/doc-1.jsonl.gz", summary }],
+      },
+      {
+        caseId: "CASE-DUP",
+        outcome: "passed",
+        documents: [{ documentIndex: 0, sourcePath: "cases/b/doc-1.jsonl.gz", summary }],
+      },
+    ],
+    { fps: 30, timing: "skip-idle" },
+  );
+
+  const docKeys = [
+    ...new Set(runPlan.steps.filter((s) => s.kind === "replay").map((s) => s.docKey)),
+  ];
+  assert.deepEqual(docKeys, ["0:CASE-DUP:0", "1:CASE-DUP:0"]);
 });

@@ -24,7 +24,6 @@ export interface CanvasTouchedPlugin extends ReplayPlugin {
 export interface CanvasTouchedController {
   readonly plugin: CanvasTouchedPlugin;
   consume(): number[];
-  peek(): number[];
   clear(): void;
 }
 
@@ -259,9 +258,6 @@ export function createCanvasTouchedPlugin(): CanvasTouchedController {
       const ids = [...touched];
       touched.clear();
       return ids;
-    },
-    peek() {
-      return [...touched];
     },
     clear() {
       touched.clear();

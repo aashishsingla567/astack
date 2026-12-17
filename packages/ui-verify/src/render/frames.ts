@@ -65,6 +65,7 @@ export interface PlannedReplayStep {
   kind: "replay";
   caseId: string;
   doc: number;
+  docKey: string;
   replayMs: number;
   skippedBadge?: string;
 }
@@ -75,8 +76,28 @@ export interface RunFramePlan {
   fps: number;
   timing: RenderTiming;
   steps: PlannedVideoStep[];
-  reviewFrames: ReviewFrame[];
   mapping: ReviewMappingEntry[];
+}
+
+/** Builds the stream key identifying a case document within a run plan. */
+export function docStreamKey(caseIndex: number, caseId: string, documentIndex: number): string {
+  return `${caseIndex}:${caseId}:${documentIndex}`;
+}
+
+/** Converts planned steps to strict `ReviewFrame` entries for `review.json`. */
+export function toReviewFrames(steps: readonly PlannedVideoStep[]): ReviewFrame[] {
+  return steps.map((step) =>
+    step.kind === "case-card"
+      ? { frame: step.frame, kind: "case-card", caseId: step.caseId }
+      : {
+          frame: step.frame,
+          kind: "replay",
+          caseId: step.caseId,
+          doc: step.doc,
+          replayMs: step.replayMs,
+          ...(step.skippedBadge !== undefined ? { skippedBadge: step.skippedBadge } : {}),
+        },
+  );
 }
 
 /** Formats an idle span duration as "+Ns skipped" (using tenths only when non-integer). */
@@ -140,20 +161,6 @@ export function inactiveSpansFromOffsets(
 }
 
 /**
- * Idle stretches as [start, end] offsets in ms from `from`, ending at the next user interaction.
- * Like rrweb, the stretch after the last interaction is not skipped.
- */
-export function inactiveSpans(
-  events: RrwebEvent[],
-  { from = 0, threshold = inactivePeriodThreshold } = {},
-): Span[] {
-  if (events.length === 0) return [];
-  const start = Math.min(...events.map((e) => e.timestamp));
-  const interactions = events.filter(isUserInteraction).map((e) => e.timestamp - start);
-  return inactiveSpansFromOffsets(interactions, { from, threshold });
-}
-
-/**
  * Computes the monotone replay frame plan for a single document from `from` to `to`.
  * Active stretches step at `1000 / fps`; idle spans over `threshold` are sampled over `skipMs`.
  */
@@ -175,9 +182,6 @@ export function planOffsets(
     skipMs?: number;
   },
 ): { spans: Span[]; frames: PlannedDocumentFrame[] } {
-  if (!Number.isInteger(fps) || fps < 1) {
-    throw new Error(`fps must be a positive integer, got ${fps}`);
-  }
   const effectiveTo = Math.max(from, to);
   if (timing === "real" || !Number.isFinite(threshold)) {
     const endRounded = Math.round(effectiveTo);
@@ -234,36 +238,6 @@ export function planOffsets(
     }
   }
   return { spans, frames };
-}
-
-/**
- * Replay offsets (ms) to render, one per output frame. Active time advances at 1x; each
- * idle stretch is sampled evenly over `skipPlayMs` of output so loading states stay visible.
- */
-export function frameOffsets(
-  events: RrwebEvent[],
-  {
-    from = 0,
-    to,
-    fps = DEFAULT_FPS,
-    threshold = inactivePeriodThreshold,
-    skipMs = skipPlayMs,
-    timing = "skip-idle",
-  }: {
-    from?: number;
-    to: number;
-    fps?: number;
-    threshold?: number;
-    skipMs?: number;
-    timing?: RenderTiming;
-  },
-): number[] {
-  if (events.length === 0) return [Math.round(from)];
-  const start = Math.min(...events.map((e) => e.timestamp));
-  const interactions = events.filter(isUserInteraction).map((e) => e.timestamp - start);
-  return planOffsets(interactions, { from, to, fps, timing, threshold, skipMs }).frames.map(
-    (f) => f.replayMs,
-  );
 }
 
 /** Plans a single document's frames from its summary, ending at last event + `endHoldMs`. */
@@ -327,12 +301,11 @@ export function planRunFrames(
   } = {},
 ): RunFramePlan {
   const steps: PlannedVideoStep[] = [];
-  const reviewFrames: ReviewFrame[] = [];
   const mapping: ReviewMappingEntry[] = [];
   const cardFrameCount = Math.max(1, Math.round(cardSeconds * fps));
   let frameIndex = 0;
 
-  for (const item of cases) {
+  for (const [caseIndex, item] of cases.entries()) {
     const renderableDocs = item.documents.filter((d) => d.summary.snapshotTimestamp !== null);
     const cardStartFrame = frameIndex;
     const note = renderableDocs.length > 0 ? undefined : "NO RECORDING";
@@ -343,11 +316,6 @@ export function planRunFrames(
         caseId: item.caseId,
         outcome: item.outcome,
         ...(note !== undefined ? { note } : {}),
-      });
-      reviewFrames.push({
-        frame: frameIndex,
-        kind: "case-card",
-        caseId: item.caseId,
       });
       frameIndex++;
     }
@@ -367,20 +335,14 @@ export function planRunFrames(
         endHoldMs,
       });
       const docStartFrame = frameIndex;
+      const docKey = docStreamKey(caseIndex, item.caseId, doc.documentIndex);
       for (const frame of planned.frames) {
         steps.push({
           frame: frameIndex,
           kind: "replay",
           caseId: item.caseId,
           doc: doc.documentIndex,
-          replayMs: frame.replayMs,
-          ...(frame.skippedBadge !== undefined ? { skippedBadge: frame.skippedBadge } : {}),
-        });
-        reviewFrames.push({
-          frame: frameIndex,
-          kind: "replay",
-          caseId: item.caseId,
-          doc: doc.documentIndex,
+          docKey,
           replayMs: frame.replayMs,
           ...(frame.skippedBadge !== undefined ? { skippedBadge: frame.skippedBadge } : {}),
         });
@@ -402,5 +364,5 @@ export function planRunFrames(
     }
   }
 
-  return { fps, timing, steps, reviewFrames, mapping };
+  return { fps, timing, steps, mapping };
 }

@@ -175,14 +175,13 @@ test("stripHandlers strips on* and javascript/vbscript URLs on build and increme
 });
 
 test("canvasTouched records canvas builds, canvas mutations, and rr_dataURL mutations", () => {
-  const { plugin, consume, peek, clear } = createCanvasTouchedPlugin();
+  const { plugin, consume, clear } = createCanvasTouchedPlugin();
   const { replayer } = createTestReplayer();
 
   const canvasNode = { nodeType: 1, tagName: "CANVAS" };
   const divNode = { nodeType: 1, tagName: "DIV" };
   plugin.onBuild(canvasNode, { id: 10, replayer });
   plugin.onBuild(divNode, { id: 11, replayer });
-  assert.deepEqual(peek(), [10]);
   assert.deepEqual(consume(), [10]);
   assert.deepEqual(consume(), []);
 
@@ -213,7 +212,8 @@ test("canvasTouched records canvas builds, canvas mutations, and rr_dataURL muta
     false,
     { replayer },
   );
-  assert.deepEqual(peek(), [12, 14]);
+  assert.deepEqual(consume(), [12, 14]);
+  plugin.onBuild(canvasNode, { id: 15, replayer });
   clear();
   assert.deepEqual(consume(), []);
 });

@@ -18,11 +18,10 @@ import {
 import { errorMessage } from "../util.ts";
 import {
   DEFAULT_FPS,
-  MAX_FPS,
-  MIN_FPS,
   DEFAULT_END_HOLD_MS,
   inactivePeriodThreshold,
   skipPlayMs,
+  toReviewFrames,
   type RenderTiming,
 } from "./frames.ts";
 import {
@@ -144,9 +143,6 @@ export async function encodePngPipe(
   } = options;
   signal?.throwIfAborted();
 
-  if (!Number.isInteger(fps) || fps < MIN_FPS || fps > MAX_FPS) {
-    throw new Error(`fps must be an integer (${MIN_FPS}-${MAX_FPS}), got ${fps}`);
-  }
   if (!Number.isInteger(plannedFrames) || plannedFrames < 1) {
     throw new Error("Cannot encode zero planned frames");
   }
@@ -375,6 +371,16 @@ async function readOptionalStrictJSON(filePath: string): Promise<unknown | null>
   }
 }
 
+export interface PackageVideoOptions {
+  keepDebug?: boolean;
+  fps?: number;
+  timing?: RenderTiming;
+  signal?: AbortSignal;
+  settleTimeoutMs?: number;
+  browser?: Browser;
+  installAssetRoutes?: RenderSessionOptions["installAssetRoutes"];
+}
+
 export interface PackageVideoResult {
   review: PackagedReviewMetadata;
   render: RenderReport;
@@ -387,25 +393,21 @@ export interface PackageVideoResult {
 export async function packageVideo(
   runDir: string,
   maxBytes = 8_000_000,
-  options: {
-    keepDebug?: boolean;
-    fps?: number;
-    timing?: RenderTiming;
-    signal?: AbortSignal;
-    settleTimeoutMs?: number;
-    browser?: Browser;
-    installAssetRoutes?: RenderSessionOptions["installAssetRoutes"];
-  } = {},
+  options: PackageVideoOptions = {},
 ): Promise<PackageVideoResult> {
   runDir = path.resolve(runDir);
   const lockPath = path.join(runDir, ".packaging.lock");
   let lock: Awaited<ReturnType<typeof fs.open>>;
   try {
     lock = await fs.open(lockPath, "wx", 0o600);
-  } catch {
-    throw new Error(
-      "Packaging already running or interrupted; inspect .packaging.lock before recovery",
-    );
+  } catch (error: unknown) {
+    if (isErrnoCode(error, "EEXIST")) {
+      throw new Error(
+        "Packaging already running or interrupted; inspect .packaging.lock before recovery",
+        { cause: error },
+      );
+    }
+    throw error;
   }
   try {
     return await assembleRunVideo(runDir, maxBytes, options);
@@ -418,15 +420,7 @@ export async function packageVideo(
 async function assembleRunVideo(
   runDir: string,
   maxBytes: number,
-  options: {
-    keepDebug?: boolean;
-    fps?: number;
-    timing?: RenderTiming;
-    signal?: AbortSignal;
-    settleTimeoutMs?: number;
-    browser?: Browser;
-    installAssetRoutes?: RenderSessionOptions["installAssetRoutes"];
-  },
+  options: PackageVideoOptions,
 ): Promise<PackageVideoResult> {
   const { keepDebug = false, fps, timing, signal, settleTimeoutMs, installAssetRoutes } = options;
   signal?.throwIfAborted();
@@ -435,9 +429,6 @@ async function assembleRunVideo(
     throw new Error("Video size budget must be 100KB-100MB");
   }
   const effectiveFps = fps ?? DEFAULT_FPS;
-  if (!Number.isInteger(effectiveFps) || effectiveFps < MIN_FPS || effectiveFps > MAX_FPS) {
-    throw new Error(`fps must be an integer (${MIN_FPS}-${MAX_FPS})`);
-  }
   const effectiveTiming: RenderTiming = timing ?? "skip-idle";
 
   const result = parse(
@@ -471,10 +462,10 @@ async function assembleRunVideo(
   });
 
   if (
-    fps === undefined &&
-    timing === undefined &&
     priorReview &&
     priorRender &&
+    priorReview.fps === effectiveFps &&
+    priorReview.timing === effectiveTiming &&
     existingBytes &&
     hash(existingBytes) === priorReview.sha256 &&
     priorReview.bytes <= maxBytes
@@ -599,7 +590,7 @@ async function assembleRunVideo(
       fps: effectiveFps,
       timing: effectiveTiming,
       mapping: prepared.plan.mapping,
-      frames: prepared.plan.reviewFrames,
+      frames: toReviewFrames(prepared.plan.steps),
     },
     "review.json",
   );

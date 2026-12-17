@@ -1,12 +1,7 @@
-import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import readline from "node:readline";
-import zlib from "node:zlib";
-import { createHash } from "node:crypto";
 import type { Browser, BrowserContext, BrowserContextOptions } from "@playwright/test";
 import {
-  bundleDocumentPath,
   bundleMetaSchema,
   readBundleAsRecording,
   resolveBundleSource,
@@ -18,8 +13,6 @@ import { EventType, isMarker } from "../rrweb-events.ts";
 import {
   metaViewportSchema,
   parse,
-  rrwebEventSchema,
-  type BundleMeta,
   type Recording,
   type ReplayDocument,
   type RrwebEvent,
@@ -29,6 +22,7 @@ import {
   DEFAULT_FPS,
   MAX_FPS,
   MIN_FPS,
+  docStreamKey,
   planRunFrames,
   summarizeDocumentTimeline,
   type PlannedCaseDocument,
@@ -81,68 +75,12 @@ export interface RenderSessionOptions {
   installAssetRoutes?: (context: BrowserContext) => Promise<void>;
 }
 
-function docStreamKey(caseIndex: number, caseId: string, documentIndex: number): string {
-  return `${caseIndex}:${caseId}:${documentIndex}`;
-}
-
 async function assertPathWithin(targetPath: string, within: string): Promise<void> {
   const realWithin = await fs.realpath(within);
   const realTarget = await fs.realpath(targetPath);
   if (realTarget !== realWithin && !realTarget.startsWith(realWithin + path.sep)) {
     throw new Error("Recording changed or leaves the bundle");
   }
-}
-
-async function verifyAndGunzipBundleDoc(
-  bundleDir: string,
-  meta: BundleMeta,
-  docNumber: number,
-): Promise<string> {
-  const docMeta = meta.documents.find((d) => d.n === docNumber);
-  if (!docMeta) {
-    throw new Error(`Replay changed after recording: missing metadata for doc-${docNumber}.jsonl.gz`);
-  }
-  const expectedSha256 = docMeta.sha256;
-  if (expectedSha256 === undefined && meta.status !== "recording" && meta.status !== "error") {
-    throw new Error(`Replay changed after recording: missing sha256 for doc-${docNumber}.jsonl.gz`);
-  }
-  const docPath = bundleDocumentPath(bundleDir, docNumber);
-  const realDir = await fs.realpath(bundleDir);
-  const realDoc = await fs.realpath(docPath);
-  if (!realDoc.startsWith(realDir + path.sep)) {
-    throw new Error("Bundle document leaves bundle directory");
-  }
-
-  const fileStream = fsSync.createReadStream(realDoc);
-  const hasher = createHash("sha256");
-  fileStream.on("data", (chunk) => {
-    hasher.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  });
-  const gunzip = zlib.createGunzip();
-  fileStream.on("error", (err) => gunzip.destroy(err));
-  const stream = fileStream.pipe(gunzip);
-  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-
-  const lines: string[] = [];
-  let completed = false;
-  try {
-    for await (const rawLine of rl) {
-      const trimmed = rawLine.trim();
-      if (!trimmed) continue;
-      const parsed: unknown = JSON.parse(trimmed);
-      parse(rrwebEventSchema, parsed, "rrweb event");
-      lines.push(trimmed);
-    }
-    completed = true;
-  } finally {
-    rl.close();
-    fileStream.destroy();
-    gunzip.destroy();
-  }
-  if (completed && expectedSha256 !== undefined && hasher.digest("hex") !== expectedSha256) {
-    throw new Error(`Replay changed after recording: doc-${docNumber}.jsonl.gz digest mismatch`);
-  }
-  return lines.length > 0 ? `${lines.join("\n")}\n` : "";
 }
 
 interface DeviceTracker {
@@ -156,33 +94,25 @@ interface DeviceTracker {
   timezoneId?: string;
 }
 
-function updateDeviceFromEvent(tracker: DeviceTracker, event: RrwebEvent): void {
-  if (event.type === EventType.Meta) {
-    const parsed = metaViewportSchema.safeParse(event.data);
-    if (parsed.success) {
-      if (Number.isFinite(parsed.data.width) && parsed.data.width >= 1) {
-        tracker.maxWidth = Math.max(tracker.maxWidth, Math.round(parsed.data.width));
-      }
-      if (Number.isFinite(parsed.data.height) && parsed.data.height >= 1) {
-        tracker.maxHeight = Math.max(tracker.maxHeight, Math.round(parsed.data.height));
-      }
-    }
-    return;
+function updateViewportMax(tracker: DeviceTracker, raw: unknown): void {
+  const parsed = metaViewportSchema.safeParse(raw);
+  if (!parsed.success) return;
+  if (Number.isFinite(parsed.data.width) && parsed.data.width >= 1) {
+    tracker.maxWidth = Math.max(tracker.maxWidth, Math.round(parsed.data.width));
   }
+  if (Number.isFinite(parsed.data.height) && parsed.data.height >= 1) {
+    tracker.maxHeight = Math.max(tracker.maxHeight, Math.round(parsed.data.height));
+  }
+}
+
+function updateDeviceFromEvent(tracker: DeviceTracker, event: RrwebEvent): void {
   if (
-    event.type === EventType.IncrementalSnapshot &&
-    isRecord(event.data) &&
-    event.data.source === 4
+    event.type === EventType.Meta ||
+    (event.type === EventType.IncrementalSnapshot &&
+      isRecord(event.data) &&
+      event.data.source === 4)
   ) {
-    const parsed = metaViewportSchema.safeParse(event.data);
-    if (parsed.success) {
-      if (Number.isFinite(parsed.data.width) && parsed.data.width >= 1) {
-        tracker.maxWidth = Math.max(tracker.maxWidth, Math.round(parsed.data.width));
-      }
-      if (Number.isFinite(parsed.data.height) && parsed.data.height >= 1) {
-        tracker.maxHeight = Math.max(tracker.maxHeight, Math.round(parsed.data.height));
-      }
-    }
+    updateViewportMax(tracker, event.data);
     return;
   }
   if (isMarker(event) && isRecord(event.data.payload) && event.data.payload.kind === "device") {
@@ -190,15 +120,7 @@ function updateDeviceFromEvent(tracker: DeviceTracker, event: RrwebEvent): void 
     if (typeof payload.dpr === "number" && Number.isFinite(payload.dpr) && payload.dpr > 0) {
       tracker.maxDpr = Math.max(tracker.maxDpr, payload.dpr);
     }
-    const vp = metaViewportSchema.safeParse(payload.viewport);
-    if (vp.success) {
-      if (Number.isFinite(vp.data.width) && vp.data.width >= 1) {
-        tracker.maxWidth = Math.max(tracker.maxWidth, Math.round(vp.data.width));
-      }
-      if (Number.isFinite(vp.data.height) && vp.data.height >= 1) {
-        tracker.maxHeight = Math.max(tracker.maxHeight, Math.round(vp.data.height));
-      }
-    }
+    updateViewportMax(tracker, payload.viewport);
     if (
       payload.colorScheme === "light" ||
       payload.colorScheme === "dark" ||
@@ -322,7 +244,13 @@ export async function prepareRenderPlan(
         const summary = summarizeDocumentTimeline(docIndex, eventsForSummary);
         const key = docStreamKey(caseIndex, item.caseId, docIndex);
         docEventOffsets.set(key, summary.eventOffsets);
-        docLoaders.set(key, () => verifyAndGunzipBundleDoc(resolved.dir, meta, docMeta.n));
+        docLoaders.set(key, async () => {
+          const lines: string[] = [];
+          for await (const ev of streamBundleDocumentFromMeta(resolved.dir, meta, docMeta.n)) {
+            lines.push(JSON.stringify(ev));
+          }
+          return lines.length > 0 ? `${lines.join("\n")}\n` : "";
+        });
         documents.push({
           documentIndex: docIndex,
           sourcePath: item.source,
@@ -471,9 +399,6 @@ export async function renderFrameStream(
     await page.waitForFunction(() => Boolean(window.uiVerifyRender));
 
     const stageClip = { x: 0, y: 0, width: prepared.width, height: prepared.height };
-    const caseIndexById = new Map<string, number>();
-    let caseCounter = -1;
-    let lastCardKey = "";
     let prevPng: Buffer | null = null;
     let prevStateKind: "none" | "card" | "replay" = "none";
     let prevCardKey = "";
@@ -488,11 +413,6 @@ export async function renderFrameStream(
 
       if (step.kind === "case-card") {
         const cardKey = `${step.caseId}\0${step.outcome}\0${step.note ?? ""}`;
-        if (cardKey !== lastCardKey) {
-          caseCounter++;
-          lastCardKey = cardKey;
-          caseIndexById.set(step.caseId, caseCounter);
-        }
         if (prevStateKind === "card" && prevCardKey === cardKey && prevPng !== null) {
           reusedFrames++;
           await onFrame(prevPng, step.frame);
@@ -527,8 +447,7 @@ export async function renderFrameStream(
         continue;
       }
 
-      const caseIndex = caseIndexById.get(step.caseId) ?? 0;
-      const docKey = docStreamKey(caseIndex, step.caseId, step.doc);
+      const docKey = step.docKey;
       const docChanged = prevDocKey !== docKey;
       if (docChanged) {
         const loadedMeta = await page.evaluate(async (key) => {
@@ -606,24 +525,6 @@ export async function renderFrameStream(
         prevSettled = false;
       } else {
         prevSettled = true;
-      }
-
-      if (
-        !docChanged &&
-        prevStateKind === "replay" &&
-        prevReplayMs !== null &&
-        step.replayMs >= prevReplayMs &&
-        result.seekRes.castEvents === 0 &&
-        result.seekRes.touchedCanvases.length === 0 &&
-        overlayKey === prevOverlayKey &&
-        result.settleRes.settled &&
-        prevPng !== null &&
-        prevSettled
-      ) {
-        reusedFrames++;
-        await onFrame(prevPng, step.frame);
-        prevReplayMs = step.replayMs;
-        continue;
       }
 
       const png = await page.screenshot({
@@ -706,7 +607,6 @@ export async function renderRecordingToPngs(
     prepared.plan = {
       ...prepared.plan,
       steps: prepared.plan.steps.filter((s) => s.kind === "replay"),
-      reviewFrames: prepared.plan.reviewFrames.filter((f) => f.kind === "replay"),
     };
   }
   const frames: Buffer[] = [];

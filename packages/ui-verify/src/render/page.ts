@@ -47,21 +47,12 @@ export interface RenderDocMeta {
 }
 
 export interface RenderSeekResult {
-  castEvents: number;
   touchedCanvases: number[];
 }
 
 export interface RenderSettleResult {
   settled: boolean;
   reason?: string;
-}
-
-export interface RenderPageState {
-  loaded: boolean;
-  docKey: string | null;
-  currentTimeMs: number;
-  cardActive: boolean;
-  skipBadge: string | null;
 }
 
 export interface RenderPageApi {
@@ -71,7 +62,6 @@ export interface RenderPageApi {
   showCard(card: RenderCardPayload | null): void;
   setSkipBadge(text: string | null): void;
   awaitPaint(): Promise<void>;
-  state(): RenderPageState;
 }
 
 export interface RenderPageBundle {
@@ -80,8 +70,7 @@ export interface RenderPageBundle {
   nonce: string;
 }
 
-/** Builds the strict nonce Content-Security-Policy header for the render page. */
-export function buildRenderPageCsp(nonce: string): string {
+function buildRenderPageCsp(nonce: string): string {
   return (
     `default-src 'none'; ` +
     `script-src 'nonce-${nonce}'; ` +
@@ -133,9 +122,6 @@ function installRenderPageRuntime(
   const canvasTouched = makeCanvasTouched();
 
   let replayer: Replayer | null = null;
-  let currentDocKey: string | null = null;
-  let castCount = 0;
-  let currentTimeMs = 0;
 
   function isRenderRrwebEvent(value: unknown): value is RenderRrwebEvent {
     return (
@@ -191,32 +177,18 @@ function installRenderPageRuntime(
     return new Promise((resolve) => requestAnimationFrame(() => resolve()));
   }
 
-  function waitMediaSettled(video: HTMLVideoElement): Promise<void> {
-    if (!video.seeking) return Promise.resolve();
+  function waitFor(
+    el: EventTarget,
+    events: string[],
+    before?: (done: () => void) => void,
+  ): Promise<void> {
     return new Promise((resolve) => {
       const done = () => {
-        video.removeEventListener("seeked", done);
-        video.removeEventListener("error", done);
+        for (const event of events) el.removeEventListener(event, done);
         resolve();
       };
-      video.addEventListener("seeked", done, { once: true });
-      video.addEventListener("error", done, { once: true });
-    });
-  }
-
-  function waitImageSettled(img: HTMLImageElement): Promise<void> {
-    if (img.complete) return Promise.resolve();
-    return new Promise((resolve) => {
-      const done = () => {
-        img.removeEventListener("load", done);
-        img.removeEventListener("error", done);
-        resolve();
-      };
-      img.addEventListener("load", done, { once: true });
-      img.addEventListener("error", done, { once: true });
-      if (typeof img.decode === "function") {
-        void img.decode().then(done, done);
-      }
+      for (const event of events) el.addEventListener(event, done, { once: true });
+      before?.(done);
     });
   }
 
@@ -259,8 +231,6 @@ function installRenderPageRuntime(
       replayer?.destroy();
       replayer = null;
       replayerRoot.replaceChildren();
-      currentDocKey = null;
-      currentTimeMs = 0;
       canvasTouched.clear();
 
       const response = await fetch(`/events/${encodeURIComponent(docKey)}`);
@@ -302,12 +272,7 @@ function installRenderPageRuntime(
         plugins: [stripHandlers.plugin, canvasTouched.plugin],
       });
 
-      instance.on("event-cast", () => {
-        castCount++;
-      });
-
       replayer = instance;
-      currentDocKey = docKey;
       const meta = instance.getMetaData();
       return {
         startTime: meta.startTime,
@@ -322,11 +287,8 @@ function installRenderPageRuntime(
       if (!replayer) {
         throw new Error("No document loaded in render page");
       }
-      castCount = 0;
       replayer.pause(offsetMs + 1);
-      currentTimeMs = offsetMs;
       return {
-        castEvents: castCount,
         touchedCanvases: canvasTouched.consume(),
       };
     },
@@ -356,7 +318,11 @@ function installRenderPageRuntime(
         for (const tree of trees) {
           for (const img of tree.querySelectorAll("img")) {
             if (!img.complete) {
-              images.push(waitImageSettled(img));
+              images.push(
+                waitFor(img, ["load", "error"], (done) => {
+                  if (typeof img.decode === "function") void img.decode().then(done, done);
+                }),
+              );
             }
           }
         }
@@ -368,7 +334,7 @@ function installRenderPageRuntime(
         for (const tree of trees) {
           for (const video of tree.querySelectorAll("video")) {
             if (video.seeking) {
-              videos.push(waitMediaSettled(video));
+              videos.push(waitFor(video, ["seeked", "error"]));
             }
           }
         }
@@ -464,16 +430,6 @@ function installRenderPageRuntime(
     async awaitPaint(): Promise<void> {
       await nextAnimationFrame();
     },
-
-    state(): RenderPageState {
-      return {
-        loaded: replayer !== null,
-        docKey: currentDocKey,
-        currentTimeMs,
-        cardActive: !caseCardNode.hidden,
-        skipBadge: skipBadgeNode.hidden ? null : (skipBadgeNode.textContent || null),
-      };
-    },
   };
 
   window.uiVerifyRender = api;
@@ -512,7 +468,7 @@ html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
 #case-card-note{font-size:14px;color:#cbd5e1}
 `.trim();
 
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="icon" href="data:,"><title>ui-verify render</title><style>${rrwebCss}
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>ui-verify render</title><style>${rrwebCss}
 ${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><div id="overlay"><div id="skip-badge" hidden></div><div id="case-card" hidden><div id="case-card-id"></div><div id="case-card-outcome"></div><div id="case-card-note" hidden></div></div></div></div><!-- ${notices.replace(/--/g, "—")} --><script nonce="${nonce}">${rrwebUmd.replace(/<\/script/gi, "<\\/script")}</script><script nonce="${nonce}">(${installRenderPageRuntime.toString()})(${createStripHandlersPlugin.toString()},${createCanvasTouchedPlugin.toString()},${DEFAULT_SETTLE_TIMEOUT_MS});</script></body></html>`;
 
   return { html, csp, nonce };

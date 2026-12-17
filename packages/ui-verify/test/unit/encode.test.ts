@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { PNG } from "pngjs";
 import { writeJSON } from "../../src/fsutil.ts";
-import { command } from "../../src/proc.ts";
+import { command, hash } from "../../src/proc.ts";
 import {
   assertVideoProbe,
   computeMaxBitrate,
@@ -159,4 +159,71 @@ test("encodePngPipe converts RGB input with bt709 color matrix within +-3 per ch
   assert.ok(Math.abs(r - 0x33) <= 3, `expected R near ${0x33}, got ${r}`);
   assert.ok(Math.abs(g - 0x66) <= 3, `expected G near ${0x66}, got ${g}`);
   assert.ok(Math.abs(b - 0xcc) <= 3, `expected B near ${0xcc}, got ${b}`);
+});
+
+test("packageVideo narrows lock errors to EEXIST and rethrows others", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-lock-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+
+  const existingRun = path.join(root, "20261218-0100-abcd");
+  await fs.mkdir(existingRun, { recursive: true });
+  await fs.writeFile(path.join(existingRun, ".packaging.lock"), "busy");
+
+  await assert.rejects(packageVideo(existingRun), /Packaging already running or interrupted/);
+
+  const missingRun = path.join(root, "missing-run");
+  await assert.rejects(
+    packageVideo(missingRun),
+    (error: unknown) =>
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ENOENT" &&
+      !/Packaging already running/.test(error.message),
+  );
+});
+
+test("packageVideo cache shortcut compares effective fps and timing with prior review", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-cache-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+
+  const runDir = path.join(root, "20261218-0100-abcd");
+  await fs.mkdir(runDir, { recursive: true });
+  const mp4Bytes = Buffer.from("synthetic-mp4-bytes");
+  await fs.writeFile(path.join(runDir, "review.mp4"), mp4Bytes);
+  await writeJSON(path.join(runDir, "result.json"), {
+    id: path.basename(runDir),
+    runDir,
+    cases: [],
+  });
+  await writeJSON(path.join(runDir, "review.json"), {
+    path: "review.mp4",
+    bytes: mp4Bytes.length,
+    duration: 1,
+    sha256: hash(mp4Bytes),
+    maxBytes: 8_000_000,
+    source: "rrweb-replay",
+    encoding: "H.264/yuv420p, bt709, no audio",
+    processing: "test",
+    editing: "test",
+    retention: "debug",
+    fps: 24,
+    timing: "real",
+    mapping: [],
+  });
+  await writeJSON(path.join(runDir, "render.json"), {
+    version: 1,
+    runId: path.basename(runDir),
+    fps: 24,
+    frames: 1,
+    assetMisses: [],
+    unsettled: [],
+  });
+
+  // Matching explicit flags hit the cache without re-rendering.
+  const cached = await packageVideo(runDir, 8_000_000, { fps: 24, timing: "real" });
+  assert.equal(cached.review.fps, 24);
+  assert.equal(cached.review.timing, "real");
+
+  // Default call (effective fps=30, timing="skip-idle") must miss the 24/real cache.
+  await assert.rejects(packageVideo(runDir), /No cases or replays to render/);
 });
