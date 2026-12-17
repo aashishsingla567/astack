@@ -10,9 +10,8 @@ description: >-
 # GitHub Stacked PRs (`gh stack` + git)
 
 Prefer **native `gh stack`** when available; else **manual `git` + `gh pr --base`**.
-**Trunk** = `dev` here unless the user names another. Never force-push trunk.
+**Trunk** = the repo default branch (`gh repo view --json defaultBranchRef`) unless the user names another. Never force-push trunk.
 
-Canonical copy: `.cursor/skills/gh-stacked-prs/`. Mirror: `~/.cursor/skills/gh-stacked-prs/`.
 Also: `gh skill install github/gh-stack` (official agent skill).
 
 ---
@@ -120,7 +119,7 @@ Details: [references/gh-stack-native.md](references/gh-stack-native.md).
 ## Manual path (fallback only)
 
 ```
-trunk (dev)
+trunk (main)
   └── pr-1  (base: trunk)     ← land first
         └── pr-2  (base: pr-1)
               └── pr-3  (base: pr-2)  ← tip

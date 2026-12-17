@@ -19,23 +19,14 @@
   ],
   "skills": [
     "./skills/optional/babysit-pr",
-    "./skills/optional/bottom-sheet-keyboard",
     "./skills/core/commit-message",
-    "./skills/optional/data-access",
-    "./skills/optional/debug",
-    "./skills/optional/figma-to-code",
     "./skills/core/gh-stacked-prs",
     "./skills/core/mechanical-flow",
     "./skills/optional/network-devtools-scraping",
     "./skills/optional/pr-comment-resolver",
     "./skills/optional/repo-doctor",
-    "./skills/optional/skeleton-loading",
     "./skills/core/tech-writing",
     "./skills/core/ts-discipline",
-    "./skills/optional/ui-verify",
-    "./skills/optional/user-portal-analytics",
-    "./skills/optional/web-platform",
-    "./skills/optional/web-ui",
-    "./skills/optional/worktree-management"
+    "./skills/optional/ui-verify"
   ]
 }

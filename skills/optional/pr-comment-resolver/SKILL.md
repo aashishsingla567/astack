@@ -12,11 +12,9 @@ Audit all inline threads and discussion on a PR, decide which are addressed, pos
 - Posting the summary and resolving threads are visible on GitHub. Do them only when the user asked for the summary or for threads to be resolved in this task. If they only asked for the status, report it in chat and stop.
 - If the user also wants the comments fixed, make the code changes locally. Commit or push only if they asked for that too. A thread counts as Fixed only when the fix is on the PR's head branch on GitHub, not just in your working tree.
 
-## Reviewers on this repo
+## Reviewers
 
-- `github-actions[bot]` is the automated reviewer (the `CM / Reviewer` workflow, `.github/workflows/cm-reviewer.yml`). It runs on open, ready-for-review and reopen, and again when someone comments `/review`. Its findings are review threads like any human's. GraphQL reports its login as `github-actions`, REST as `github-actions[bot]`.
-- `linear-code[bot]` posts Linear issue links as issue comments. They are not review feedback.
-- Treat human and bot threads with the same rubric. Do not filter by author.
+Treat human and bot threads with the same rubric. Do not filter by author. Bot comments that only post links (issue trackers, stack warnings) are not review feedback.
 
 ## Workflow
 
@@ -80,7 +78,7 @@ gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments" \
   --jq '.[] | {id, user: .user.login, body: (.body | split("\n") | .[0] | .[0:160])}'
 ```
 
-Skip pure automation chatter when categorizing (`/review` commands, Linear link comments, stack warnings), but list it as skipped in the audit.
+Skip pure automation chatter when categorizing (bot commands, issue-tracker link comments, stack warnings), but list it as skipped in the audit.
 
 ### 3. Categorize each thread
 

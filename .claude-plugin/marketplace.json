@@ -34,19 +34,10 @@
       "category": "development",
       "skills": [
         "./skills/optional/babysit-pr",
-        "./skills/optional/bottom-sheet-keyboard",
-        "./skills/optional/data-access",
-        "./skills/optional/debug",
-        "./skills/optional/figma-to-code",
         "./skills/optional/network-devtools-scraping",
         "./skills/optional/pr-comment-resolver",
         "./skills/optional/repo-doctor",
-        "./skills/optional/skeleton-loading",
-        "./skills/optional/ui-verify",
-        "./skills/optional/user-portal-analytics",
-        "./skills/optional/web-platform",
-        "./skills/optional/web-ui",
-        "./skills/optional/worktree-management"
+        "./skills/optional/ui-verify"
       ]
     }
   ]

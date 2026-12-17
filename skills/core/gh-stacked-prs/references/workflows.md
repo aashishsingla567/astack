@@ -8,7 +8,7 @@ Failures: [failure-modes.md](failure-modes.md).
 
 ```bash
 git fetch origin
-TRUNK="${TRUNK:-dev}"
+TRUNK="${TRUNK:-main}"
 REPO=$(gh repo view --json nameWithOwner --jq '.nameWithOwner')
 ```
 
@@ -60,7 +60,7 @@ gh stack link <bottomPr> <midPr> <tipPr> --remote origin
 gh stack view --json
 ```
 
-Expected bases: `dev` ← `01-types` ← `02-api` ← `03-ui`.
+Expected bases: `main` ← `01-types` ← `02-api` ← `03-ui`.
 
 ---
 
@@ -68,7 +68,7 @@ Expected bases: `dev` ← `01-types` ← `02-api` ← `03-ui`.
 
 ### When
 
-- Trunk moved (`dev` gained commits)
+- Trunk moved (`main` gained commits)
 - Downstack PR was amended / force-pushed
 - Bottom PR landed (squash) and children must sit on new trunk
 - You rebased a middle branch and children are stale
@@ -288,12 +288,12 @@ git push --force-with-lease=refs/heads/br-2:refs/heads/br-2
 
 ---
 
-## Stacking onto an existing tip (this repo pattern)
+## Stacking onto an existing tip
 
 ```bash
-TIP=aashish/asset-view-parity-p3-po-generic
+TIP=feature/existing-tip
 git fetch origin "$TIP"
-git checkout -B aashish/my-followon "origin/$TIP"
+git checkout -B feature/my-followon "origin/$TIP"
 # work, push
 gh pr create --base "$TIP" ...
 ```
