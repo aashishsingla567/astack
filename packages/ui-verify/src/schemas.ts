@@ -736,6 +736,40 @@ export const openJsonSchema = z.strictObject({
   opened: z.boolean(),
 });
 
+export const renderedFrameItemSchema = z.strictObject({
+  index: z.number().int().min(0),
+  offsetMs: z.number().min(0),
+  doc: z.number().int().min(0),
+  path: z.string(),
+  sha256: z.string(),
+  bytes: z.number().int().min(0),
+});
+export type RenderedFrameItem = z.infer<typeof renderedFrameItemSchema>;
+
+export const framesJsonSchema = z.strictObject({
+  exitCode: z.union([z.literal(0), z.literal(2)]),
+  caseId: z.string(),
+  doc: z.number().int().min(0),
+  dpr: z.number().positive(),
+  outDir: z.string(),
+  frames: z.array(renderedFrameItemSchema),
+  assetMisses: z.array(z.string()),
+  unsettled: z.array(renderUnsettledSchema),
+});
+
+export const stepsJsonSchema = z.strictObject({
+  exitCode: z.union([z.literal(0), z.literal(2)]),
+  outDir: z.string(),
+  stepsJson: z.string(),
+  stepsMd: z.string(),
+  steps: z.number().int().min(0),
+  totalMarkers: z.number().int().min(0),
+  recordingSha256: z.string(),
+  assetMisses: z.array(z.string()),
+  unsettled: z.array(renderUnsettledSchema),
+  plan: replayStepPlanSchema,
+});
+
 export const publishJsonSchema = z.strictObject({
   exitCode: z.literal(0),
   ...publicationReceiptSchema.shape,
@@ -767,6 +801,7 @@ export const NAMED_SCHEMAS = {
   result: resultSchema,
   review: packagedReviewMetadataSchema,
   render: renderReportSchema,
+  stepPlan: replayStepPlanSchema,
   verdict: verdictRecordSchema,
   config: projectConfigSchema,
   recording: recordingSchema,
@@ -778,6 +813,8 @@ export const NAMED_SCHEMAS = {
   check: checkJsonSchema,
   record: recordJsonSchema,
   video: videoJsonSchema,
+  frames: framesJsonSchema,
+  steps: stepsJsonSchema,
   open: openJsonSchema,
   publish: publishJsonSchema,
   clean: cleanJsonSchema,
@@ -792,6 +829,7 @@ const SCHEMA_ALIASES: Record<string, SchemaName> = {
   "result.json": "result",
   "review.json": "review",
   "render.json": "render",
+  "steps.json": "stepPlan",
   "verdicts.jsonl": "verdict",
   "ui-verify.json": "config",
 };

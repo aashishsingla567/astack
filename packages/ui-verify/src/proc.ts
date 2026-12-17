@@ -15,6 +15,8 @@ export const VERB_CAPS_MS = {
   record: 1_800_000,
   video: 300_000,
   open: null,
+  frames: 120_000,
+  steps: 120_000,
   publish: 120_000,
   clean: 30_000,
   schema: 30_000,

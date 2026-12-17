@@ -1,22 +1,5 @@
-import { rrwebAssets } from "./project.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
-import {
-  parse,
-  recordingSchema,
-  type Recording,
-} from "./schemas.ts";
-
-/** Validates untrusted JSON into a typed rrweb Recording (no document or event caps). */
-export function validateRecording(raw: unknown): Recording {
-  const assets = rrwebAssets();
-  const recording = parse(recordingSchema, raw, "rrweb recording");
-  if (recording.recorderVersion !== undefined && recording.recorderVersion !== assets.version) {
-    throw new Error(
-      "Replay version mismatch; use the matching pinned rrweb version to import this recording",
-    );
-  }
-  return recording;
-}
+import { type Recording } from "./schemas.ts";
 
 /** Builds a bounded 32KB text timeline of observed semantic checkpoints and gaps. */
 export function readableTimeline(

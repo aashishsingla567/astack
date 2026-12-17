@@ -28,10 +28,14 @@ test("cli --help prints concise usage (<= 60 lines) and supported verbs", async 
   const lines = result.stdout.trimEnd().split("\n");
   assert.ok(lines.length <= 60, `help exceeded 60 lines: ${lines.length}`);
   assert.match(result.stdout, /^ui-verify 0\.1\.0/);
-  for (const verb of ["check", "look", "record", "init", "doctor", "video", "open", "publish", "clean", "schema"]) {
+  for (const verb of ["check", "look", "record", "init", "doctor", "video", "frames", "steps", "open", "publish", "clean", "schema"]) {
     assert.ok(result.stdout.includes(verb), `missing verb ${verb} in help`);
   }
-  assert.equal(result.stdout.includes("--dpr"), false);
+  const videoLine = lines.find((line) => line.trimStart().startsWith("video "));
+  assert.ok(videoLine, "missing video usage line");
+  assert.equal(videoLine.includes("--dpr"), false);
+  const framesLine = lines.find((line) => line.trimStart().startsWith("frames "));
+  assert.ok(framesLine && framesLine.includes("--dpr"));
   assert.equal(result.stdout.includes("--allow-candidate"), false);
 });
 

@@ -22,6 +22,13 @@ import {
   rrwebAssets,
 } from "./project.ts";
 import { publish } from "./publish.ts";
+import {
+  parseDprOption,
+  parseOffsetsList,
+  runFrames,
+  runOpenCase,
+  runSteps,
+} from "./query.ts";
 import { runRecord } from "./record.ts";
 import {
   jsonSchemaFor,
@@ -380,10 +387,92 @@ async function runVideoVerb(args: string[]): Promise<VerbResult> {
   };
 }
 
-async function resolveVideoPath(target: string): Promise<string> {
-  const resolved = path.resolve(target);
-  const stat = await fs.stat(resolved);
-  if (stat.isFile()) return resolved;
+async function runFramesVerb(args: string[]): Promise<VerbResult> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: {
+      at: { type: "string" },
+      dpr: { type: "string" },
+      doc: { type: "string" },
+      out: { type: "string" },
+      root: { type: "string" },
+      ...GLOBAL_OPTIONS,
+    },
+    allowPositionals: true,
+    strict: true,
+  });
+  const casePath = positionals[0];
+  if (!casePath) throw new Error("frames requires a <case> bundle or recording path");
+  const offsets = parseOffsetsList(requiredOption(values.at, "at"));
+  const dpr = values.dpr !== undefined ? parseDprOption(values.dpr) : undefined;
+  const doc = values.doc !== undefined ? parsePositiveInt(values.doc, "doc", 0) : undefined;
+  const result = await runFrames({
+    casePath,
+    offsets,
+    ...(dpr !== undefined ? { dpr } : {}),
+    ...(doc !== undefined ? { doc } : {}),
+    ...(values.out !== undefined ? { outDir: values.out } : {}),
+    ...(values.root !== undefined ? { root: values.root } : {}),
+  });
+  return {
+    exitCode: result.exitCode,
+    lines: result.lines,
+    json: {
+      exitCode: result.exitCode,
+      caseId: result.caseId,
+      doc: result.doc,
+      dpr: result.dpr,
+      outDir: result.outDir,
+      frames: result.frames,
+      assetMisses: result.assetMisses,
+      unsettled: result.unsettled,
+    },
+  };
+}
+
+async function runStepsVerb(args: string[]): Promise<VerbResult> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: {
+      out: { type: "string" },
+      "max-steps": { type: "string" },
+      root: { type: "string" },
+      ...GLOBAL_OPTIONS,
+    },
+    allowPositionals: true,
+    strict: true,
+  });
+  const casePath = positionals[0];
+  if (!casePath) throw new Error("steps requires a <case> bundle or recording path");
+  const maxSteps =
+    values["max-steps"] !== undefined
+      ? parsePositiveInt(values["max-steps"], "max-steps", 1, 100)
+      : undefined;
+  const result = await runSteps({
+    casePath,
+    ...(values.out !== undefined ? { outDir: values.out } : {}),
+    ...(maxSteps !== undefined ? { maxSteps } : {}),
+    ...(values.root !== undefined ? { root: values.root } : {}),
+  });
+  return {
+    exitCode: result.exitCode,
+    lines: result.lines,
+    json: {
+      exitCode: result.exitCode,
+      outDir: result.outDir,
+      stepsJson: result.stepsJson,
+      stepsMd: result.stepsMd,
+      steps: result.steps,
+      totalMarkers: result.totalMarkers,
+      recordingSha256: result.recordingSha256,
+      assetMisses: result.assetMisses,
+      unsettled: result.unsettled,
+      plan: result.plan,
+    },
+  };
+}
+
+async function resolveOptionalVideoPath(resolved: string): Promise<string | null> {
   for (const candidate of [
     path.join(resolved, "media", "review.mp4"),
     path.join(resolved, "review.mp4"),
@@ -395,19 +484,10 @@ async function resolveVideoPath(target: string): Promise<string> {
       if (!isErrnoCode(error, "ENOENT")) throw error;
     }
   }
-  throw new Error(`No review video found at ${resolved}; run "ui-verify video <run>" first`);
+  return null;
 }
 
-async function runOpenVerb(args: string[]): Promise<VerbResult> {
-  const { positionals } = parseArgs({
-    args,
-    options: { ...GLOBAL_OPTIONS },
-    allowPositionals: true,
-    strict: true,
-  });
-  const target = positionals[0];
-  if (!target) throw new Error("open requires a <run> directory or video file path");
-  const videoPath = await resolveVideoPath(target);
+async function openVideoWithSystemPlayer(videoPath: string): Promise<VerbResult> {
   const opener =
     process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
   let opened = false;
@@ -427,6 +507,50 @@ async function runOpenVerb(args: string[]): Promise<VerbResult> {
       exitCode: 0,
       file: videoPath,
       opened,
+    },
+  };
+}
+
+async function runOpenVerb(args: string[]): Promise<VerbResult> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: {
+      headless: { type: "boolean" },
+      root: { type: "string" },
+      ...GLOBAL_OPTIONS,
+    },
+    allowPositionals: true,
+    strict: true,
+  });
+  const target = positionals[0];
+  if (!target) throw new Error("open requires a <case> bundle or recording path");
+  const resolved = path.resolve(target);
+  const stat = await fs.stat(resolved);
+  if (stat.isFile() && resolved.toLowerCase().endsWith(".mp4")) {
+    return openVideoWithSystemPlayer(resolved);
+  }
+  if (stat.isDirectory()) {
+    const hasMeta = await exists(path.join(resolved, "meta.json"));
+    if (!hasMeta) {
+      const videoPath = await resolveOptionalVideoPath(resolved);
+      if (videoPath) {
+        return openVideoWithSystemPlayer(videoPath);
+      }
+      throw new Error(`No case bundle (meta.json) or review.mp4 found at ${resolved}`);
+    }
+  }
+  const result = await runOpenCase({
+    casePath: resolved,
+    headless: values.headless === true,
+    ...(values.root !== undefined ? { root: values.root } : {}),
+  });
+  return {
+    exitCode: result.exitCode,
+    lines: result.lines,
+    json: {
+      exitCode: result.exitCode,
+      file: result.file,
+      opened: result.opened,
     },
   };
 }
@@ -641,9 +765,19 @@ const VERBS = {
     usage: `video <run> [--timing skip-idle|real] [--fps ${MIN_FPS}-${MAX_FPS}] [--max-bytes N] [--keep-debug]`,
     run: runVideoVerb,
   },
+  frames: {
+    summary: "Render exact-offset PNG frames from a case bundle",
+    usage: "frames <case> --at t1,t2,... [--dpr N] [--doc N] [--out DIR]",
+    run: runFramesVerb,
+  },
+  steps: {
+    summary: "Write steps.json, steps.md, and step PNGs from a case bundle",
+    usage: "steps <case> [--out DIR] [--max-steps N]",
+    run: runStepsVerb,
+  },
   open: {
-    summary: "Open rendered review video locally (for humans)",
-    usage: "open <run|file>",
+    summary: "Open case replay viewer in Chromium (for humans)",
+    usage: "open <case>",
     run: runOpenVerb,
   },
   publish: {

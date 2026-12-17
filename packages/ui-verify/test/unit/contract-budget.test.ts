@@ -212,6 +212,8 @@ test("contract: every verb error exits 2 with RESULT undecidable and cliErrorJso
     ["init", existingConfigDir],
     ["doctor", "--for", "invalid"],
     ["video", missingDir],
+    ["frames", missingDir, "--at", "0"],
+    ["steps", missingDir],
     ["open", missingDir],
     ["publish", "--run", missingDir, "--pr", "https://github.com/o/r/pull/1"],
     ["clean", "--bogus-flag"],

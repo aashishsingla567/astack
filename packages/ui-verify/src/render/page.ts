@@ -55,6 +55,11 @@ export interface RenderSettleResult {
   reason?: string;
 }
 
+export interface RenderViewerDocOption {
+  key: string;
+  label: string;
+}
+
 export interface RenderPageApi {
   loadDocument(docKey: string): Promise<RenderDocMeta>;
   seek(offsetMs: number): RenderSeekResult;
@@ -62,6 +67,7 @@ export interface RenderPageApi {
   showCard(card: RenderCardPayload | null): void;
   setSkipBadge(text: string | null): void;
   awaitPaint(): Promise<void>;
+  initViewer(docs: RenderViewerDocOption[]): Promise<RenderDocMeta>;
 }
 
 export interface RenderPageBundle {
@@ -121,6 +127,54 @@ function installRenderPageRuntime(
   const canvasTouched = makeCanvasTouched();
 
   let replayer: Replayer | null = null;
+  let firstSnapshotOffsetMs = 0;
+  let currentTotalMs = 0;
+  let playing = false;
+  let tickerRaf: number | null = null;
+
+  const docSelectEl = document.getElementById("viewer-doc");
+  const toggleBtnEl = document.getElementById("viewer-toggle");
+  const scrubEl = document.getElementById("viewer-scrub");
+  const timeOutputEl = document.getElementById("viewer-time");
+  const docSelect = docSelectEl instanceof HTMLSelectElement ? docSelectEl : null;
+  const toggleBtn = toggleBtnEl instanceof HTMLButtonElement ? toggleBtnEl : null;
+  const scrubInput = scrubEl instanceof HTMLInputElement ? scrubEl : null;
+  const timeOutput = timeOutputEl instanceof HTMLOutputElement ? timeOutputEl : null;
+
+  function formatSec(ms: number): string {
+    return `${(Math.max(0, ms) / 1000).toFixed(2)}s`;
+  }
+
+  function syncViewerTime(offsetMs: number): void {
+    const clamped = Math.min(currentTotalMs, Math.max(0, Math.round(offsetMs)));
+    if (scrubInput) scrubInput.value = String(clamped);
+    if (timeOutput) timeOutput.textContent = `${formatSec(clamped)} / ${formatSec(currentTotalMs)}`;
+  }
+
+  function stopPlayback(): void {
+    playing = false;
+    if (tickerRaf !== null) {
+      cancelAnimationFrame(tickerRaf);
+      tickerRaf = null;
+    }
+    if (toggleBtn) toggleBtn.textContent = "Play";
+  }
+
+  function startTicker(): void {
+    const tick = () => {
+      if (!playing || !replayer) return;
+      const nowMs = replayer.getCurrentTime();
+      syncViewerTime(nowMs);
+      if (nowMs >= currentTotalMs) {
+        replayer.pause();
+        stopPlayback();
+        syncViewerTime(currentTotalMs);
+        return;
+      }
+      tickerRaf = requestAnimationFrame(tick);
+    };
+    tickerRaf = requestAnimationFrame(tick);
+  }
 
   function isRenderRrwebEvent(value: unknown): value is RenderRrwebEvent {
     return (
@@ -227,8 +281,11 @@ function installRenderPageRuntime(
 
   const api: RenderPageApi = {
     async loadDocument(docKey: string): Promise<RenderDocMeta> {
+      stopPlayback();
       replayer?.destroy();
       replayer = null;
+      firstSnapshotOffsetMs = 0;
+      currentTotalMs = 0;
       replayerRoot.replaceChildren();
       canvasTouched.clear();
 
@@ -248,8 +305,8 @@ function installRenderPageRuntime(
         events.push(parsed);
       }
 
-      const hasSnapshot = events.some((e) => e.type === EVENT_FULL_SNAPSHOT);
-      if (!hasSnapshot || events.length < 2) {
+      const firstSnapshot = events.find((e) => e.type === EVENT_FULL_SNAPSHOT);
+      if (!firstSnapshot || events.length < 2) {
         const startTime = events[0]?.timestamp ?? 0;
         const endTime = events[events.length - 1]?.timestamp ?? startTime;
         return {
@@ -273,6 +330,23 @@ function installRenderPageRuntime(
 
       replayer = instance;
       const meta = instance.getMetaData();
+      firstSnapshotOffsetMs = Math.max(0, firstSnapshot.timestamp - meta.startTime);
+      currentTotalMs = meta.totalTime;
+      if (scrubInput) {
+        scrubInput.max = String(Math.max(0, Math.round(meta.totalTime)));
+        syncViewerTime(0);
+      }
+      instance.on("finish", () => {
+        if (!playing) return;
+        const at = instance.getCurrentTime();
+        if (at >= currentTotalMs) {
+          stopPlayback();
+          syncViewerTime(currentTotalMs);
+        } else {
+          // A prior seek to the end can leave rrweb's 50ms finish timer pending after scrubbing back.
+          instance.play(at);
+        }
+      });
       return {
         startTime: meta.startTime,
         endTime: meta.endTime,
@@ -286,7 +360,8 @@ function installRenderPageRuntime(
       if (!replayer) {
         throw new Error("No document loaded in render page");
       }
-      replayer.pause(offsetMs + 1);
+      const targetMs = Math.max(offsetMs, firstSnapshotOffsetMs);
+      replayer.pause(targetMs + 1);
       return {
         touchedCanvases: canvasTouched.consume(),
       };
@@ -429,7 +504,76 @@ function installRenderPageRuntime(
     async awaitPaint(): Promise<void> {
       await nextAnimationFrame();
     },
+
+    async initViewer(docs: RenderViewerDocOption[]): Promise<RenderDocMeta> {
+      const firstDoc = docs[0];
+      if (!firstDoc) {
+        throw new Error("No renderable documents for viewer");
+      }
+      if (docSelect) {
+        docSelect.replaceChildren();
+        for (const doc of docs) {
+          const opt = document.createElement("option");
+          opt.value = doc.key;
+          opt.textContent = doc.label;
+          docSelect.append(opt);
+        }
+        docSelect.hidden = docs.length <= 1;
+      }
+      const meta = await api.loadDocument(firstDoc.key);
+      if (meta.hasSnapshot) {
+        api.seek(0);
+        syncViewerTime(0);
+      }
+      return meta;
+    },
   };
+
+  if (scrubInput) {
+    scrubInput.addEventListener("input", () => {
+      if (playing && replayer) {
+        replayer.pause();
+        stopPlayback();
+      }
+      const offsetMs = Number(scrubInput.value);
+      if (Number.isFinite(offsetMs) && replayer) {
+        api.seek(offsetMs);
+        syncViewerTime(offsetMs);
+      }
+    });
+  }
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      if (!replayer) return;
+      if (playing) {
+        const at = replayer.getCurrentTime();
+        replayer.pause();
+        stopPlayback();
+        syncViewerTime(at);
+        return;
+      }
+      const selected = scrubInput ? Number(scrubInput.value) : 0;
+      const startAt = Number.isFinite(selected) && selected < currentTotalMs ? selected : 0;
+      playing = true;
+      toggleBtn.textContent = "Pause";
+      replayer.play(startAt);
+      startTicker();
+    });
+  }
+
+  if (docSelect) {
+    docSelect.addEventListener("change", () => {
+      const key = docSelect.value;
+      if (!key) return;
+      void api.loadDocument(key).then((meta) => {
+        if (meta.hasSnapshot) {
+          api.seek(0);
+          syncViewerTime(0);
+        }
+      });
+    });
+  }
 
   window.uiVerifyRender = api;
 }
@@ -438,9 +582,11 @@ function installRenderPageRuntime(
 export async function renderPageDocument({
   width = 1280,
   height = 800,
+  controls = false,
 }: {
   width?: number;
   height?: number;
+  controls?: boolean;
 } = {}): Promise<RenderPageBundle> {
   const assets = rrwebAssets();
   const [rrwebUmd, rrwebCss, notices] = await Promise.all([
@@ -450,6 +596,9 @@ export async function renderPageDocument({
   ]);
   const nonce = randomBytes(16).toString("base64url");
   const csp = buildRenderPageCsp(nonce);
+  const viewerCss = controls
+    ? `\nhtml,body{overflow:auto;background:#0f172a}\n#viewer-controls{display:flex;align-items:center;gap:10px;width:${width}px;height:52px;padding:8px 12px;box-sizing:border-box;background:#111827;color:#f8fafc;font:13px/1.2 system-ui,-apple-system,sans-serif}\n#viewer-controls button,#viewer-controls select{background:#1f2937;color:#f8fafc;border:1px solid #374151;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}\n#viewer-doc[hidden]{display:none}\n#viewer-scrub{flex:1;min-width:120px;cursor:pointer}\n#viewer-time{font-variant-numeric:tabular-nums;color:#cbd5e1;white-space:nowrap}`
+    : "";
   const shellCss = `
 html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
 #stage{position:relative;width:${width}px;height:${height}px;overflow:hidden;background:#ffffff}
@@ -464,11 +613,14 @@ html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
 #case-card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:32px;box-sizing:border-box;background:#111827;color:#f0f9ff;font-family:system-ui,-apple-system,sans-serif;text-align:center}
 #case-card-id{font-size:28px;font-weight:700;letter-spacing:-0.02em;word-break:break-word}
 #case-card-outcome{font-size:16px;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;color:#93c5fd}
-#case-card-note{font-size:14px;color:#cbd5e1}
+#case-card-note{font-size:14px;color:#cbd5e1}${viewerCss}
 `.trim();
+  const controlsHtml = controls
+    ? `<div id="viewer-controls"><select id="viewer-doc" aria-label="Document"></select><button id="viewer-toggle" type="button">Play</button><input id="viewer-scrub" type="range" min="0" max="0" value="0" step="10" aria-label="Seek replay"><output id="viewer-time">0.00s / 0.00s</output></div>`
+    : "";
 
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>ui-verify render</title><style>${rrwebCss}
-${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><div id="overlay"><div id="skip-badge" hidden></div><div id="case-card" hidden><div id="case-card-id"></div><div id="case-card-outcome"></div><div id="case-card-note" hidden></div></div></div></div><!-- ${notices.replace(/--/g, "—")} --><script nonce="${nonce}">${rrwebUmd.replace(/<\/script/gi, "<\\/script")}</script><script nonce="${nonce}">(${installRenderPageRuntime.toString()})(${createStripHandlersPlugin.toString()},${createCanvasTouchedPlugin.toString()},${DEFAULT_SETTLE_TIMEOUT_MS});</script></body></html>`;
+${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><div id="overlay"><div id="skip-badge" hidden></div><div id="case-card" hidden><div id="case-card-id"></div><div id="case-card-outcome"></div><div id="case-card-note" hidden></div></div></div></div>${controlsHtml}<!-- ${notices.replace(/--/g, "—")} --><script nonce="${nonce}">${rrwebUmd.replace(/<\/script/gi, "<\\/script")}</script><script nonce="${nonce}">(${installRenderPageRuntime.toString()})(${createStripHandlersPlugin.toString()},${createCanvasTouchedPlugin.toString()},${DEFAULT_SETTLE_TIMEOUT_MS});</script></body></html>`;
 
   return { html, csp };
 }

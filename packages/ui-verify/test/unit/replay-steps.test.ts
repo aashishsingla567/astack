@@ -1,7 +1,19 @@
-import { test } from "bun:test";
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { planReplaySteps } from "../../src/replay-steps.ts";
-import type { Recording, RrwebEvent } from "../../src/schemas.ts";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { writeBundleFromRecording } from "../../src/bundle.ts";
+import { parseDprOption, parseOffsetsList, planReplaySteps, runSteps } from "../../src/query.ts";
+import { parse, replayStepPlanSchema, type Recording, type RrwebEvent } from "../../src/schemas.ts";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  while (cleanups.length) {
+    const cleanup = cleanups.pop();
+    if (cleanup) await cleanup();
+  }
+});
 
 const marker = (timestamp: number, payload: Record<string, unknown>): RrwebEvent => ({
   type: 5,
@@ -102,4 +114,53 @@ test("input markers record raw input values without masking", () => {
     'Input "Demo" on "Account name". No change between the available page-text checkpoints.',
   );
   assert.ok(!typed.description.includes("value masked"));
+});
+
+test("runSteps works on a bare bundle with no HTML files and parseOffsetsList/parseDprOption validate flags", async () => {
+  assert.deepEqual(parseOffsetsList("0, 500, 1250"), [0, 500, 1250]);
+  assert.throws(() => parseOffsetsList(""), /--at/);
+  assert.throws(() => parseOffsetsList("0,-1"), /--at/);
+  assert.equal(parseDprOption("2"), 2);
+  assert.throws(() => parseDprOption("0"), /--dpr/);
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bare-steps-unit-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const bundleDir = path.join(root, "case-bare");
+  const outDir = path.join(root, "out");
+
+  const bareRec: Recording = {
+    version: 1,
+    provider: "rrweb",
+    source: "automated",
+    caseId: "CASE-BARE",
+    documents: [
+      {
+        documentId: "doc-bare",
+        url: "http://localhost/",
+        events: [
+          { type: 2, timestamp: 1000, data: {} },
+          marker(1100, { kind: "state", text: "Static view" }),
+          marker(1200, { kind: "end" }),
+        ],
+      },
+    ],
+  };
+  await writeBundleFromRecording(bareRec, bundleDir, { caseId: "CASE-BARE" });
+
+  const entries = await fs.readdir(bundleDir);
+  assert.equal(entries.some((e) => e.endsWith(".html")), false);
+
+  const res = await runSteps({ casePath: bundleDir, outDir });
+  assert.equal(res.exitCode, 0);
+  assert.equal(res.steps, 0);
+  assert.equal(res.lines.at(-1), "RESULT 0 steps");
+  const onDiskPlan = parse(
+    replayStepPlanSchema,
+    JSON.parse(await fs.readFile(res.stepsJson, "utf8")),
+    "steps.json",
+  );
+  assert.equal(onDiskPlan.caseId, "CASE-BARE");
+  const md = await fs.readFile(res.stepsMd, "utf8");
+  assert.match(md, /^# Replay step evidence/m);
+  assert.match(md, /recording SHA-256:/);
 });
