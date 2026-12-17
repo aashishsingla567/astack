@@ -15,7 +15,7 @@ Use [packages/ui-verify](../../../packages/ui-verify) for web UI verification af
 
 Run `ui-verify --help` if installed on `PATH`, or `bun run packages/ui-verify/src/cli.ts --help` from `astack` (keeping that prefix for subsequent commands).
 
-Read [the usage and config reference](references/usage.md) before changing setup. If `ui-verify.json` is missing, run `init` to draft it and fill `serve` (with `{PORT}`), `readyUrl`, `identityHeader`, and `testsDir`. Run `doctor --for check` to confirm Node, bundled `rrweb`, project `@playwright/test`, and Chromium are ready.
+Read [the usage and config reference](references/usage.md) before changing setup. If `ui-verify.json` is missing, run `init` (with `--serve` or fill `serve`, `readyUrl`, `identityHeader`, and `testsDir` afterwards). Run `doctor --for check` to confirm Node, bundled `rrweb`, project `@playwright/test`, and Chromium are ready.
 
 ## Inspect and verify flows
 
@@ -30,8 +30,8 @@ Read [the usage and config reference](references/usage.md) before changing setup
 
 Only render or publish when PR video proof is requested.
 
-- Run `doctor --for video` and `video <run>` to encode `review.mp4` (`--timing skip-idle|real`, `--fps`, `--dpr`). Leave `open` for humans.
-- Run `doctor --for publish` and `publish --run <dir> --pr FULL_URL` to upload `review.mp4` and update the marked PR comment. `publish` refuses runs from a dirty tree or a commit that does not match the PR head unless candidate flags are requested.
+- Run `doctor --for video` and `video <run>` to encode `review.mp4` (`--timing skip-idle|real`, `--fps`). Leave `open` for humans.
+- Run `doctor --for publish` and `publish --run <dir> --pr FULL_URL` to upload `review.mp4` and update the marked PR comment. `publish` refuses runs from a dirty tree or a commit that does not match the PR head.
 - Run `clean` to delete rendered media while keeping captured bundles, or `clean --bundles` to remove full run directories.
 
 ## When not to use

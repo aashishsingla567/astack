@@ -1,88 +1,51 @@
-# Self-contained replays for LLM debugging
+# Self-contained replays for debugging
 
-Use **rrweb 2.2.0 (MIT)** directly. The toolkit records and exports local files; no dashboard, MCP server, replay backend, or hosted model service is required. Open a replay locally or host the static files yourself.
+Use **rrweb 2.2.0 (MIT)** directly. The toolkit records and exports local files with no dashboard, MCP server, replay backend, or hosted model service.
 
 See the [capture policy](../../../skills/optional/ui-verify/references/usage.md#capture-policy) before recording against any fixture app.
 
 ## What is retained
 
-With `replay: { "provider": "rrweb" }` in an approved fixture profile, each case writes:
+When you run `ui-verify check` or `ui-verify record --url <url>`, each case writes under `.ui-verify/runs/<run-id>/`:
 
-- `cases/CASE-ID/meta.json` and `cases/CASE-ID/doc-<n>.jsonl.gz`: streamed, gzip-compressed NDJSON document logs written incrementally during the run.
-- `replays/CASE-ID.txt`: bounded evidence for an LLM with requirement, expected value, outcome, page and document URLs, actions and labelled targets, typed input values, sampled visible text, uncaught errors, and HTTP error statuses.
+- `verdicts.jsonl`: one typed JSON line per test or runner error written by `capture/reporter.ts`.
+- `result.json`: test counts, execution status, evidence status, test-file hashes, runtime versions, and git `identity` provenance.
+- `cases/<case-id>/meta.json` and `cases/<case-id>/doc-<n>.jsonl.gz`: streamed, gzip-compressed NDJSON document logs written incrementally during the run.
 
-These survive `package` compact cleanup alongside `review.mp4` and `review.json`. `result.json` indexes the files and reports replay status (`recorded`, `partial`, `truncated`, or `unavailable`) separately from test outcomes.
+Captured bundles survive `ui-verify clean`. Pass `ui-verify clean --bundles` to remove run directories and bundles.
 
-```sh
-ui-verify replays --run /path/to/run
-ui-verify replays --run /path/to/run --case SAVE-ACCOUNT
-```
-
-The first command prints a small case index. The second prints that case's readable `.txt` timeline rather than dumping raw DOM events. Text output caps at approximately 32 KB per case and state samples cap at 2,000 characters, with truncation marked in the output. This is observed evidence, not an AI diagnosis or proof of code-level cause. Read the failed case first, compare observed and expected behavior against the tested commit, fix the bug, and rerun.
-
-## Before/after evidence for LLMs
-
-The PR artifact processor opens each replay in the project's Playwright Chromium with network requests blocked. It seeks rrweb to either side of navigation, click, input, submit, and error markers, saves PNGs, and writes deterministic descriptions from the marker and recorded page-text checkpoints. For example: `Input "40" on "Amount".` or `Clicked "Save account". Recorded page text added "Saved amount 40".`
-
-Start at `agent-guide.md` in a downloaded step artifact. Each step directory contains:
-
-- `steps.md`: action observations with links to before and after PNGs.
-- `steps.json`: steps with source event/document IDs, timestamps, screenshot hashes, rendered text samples, and explicit gaps.
-- `screenshots/*.png`: reconstructed viewport images.
-- `index.html`: an offline side-by-side HTML report without JavaScript.
-
-The before frame is one millisecond before the marker, and the after frame is just before the next supported marker in the same document or at the last retained event. Different documents keep separate windows. Images are **rrweb reconstructions, not native browser screenshots**. External remote assets, canvas, uninstrumented frames, and other uncaptured state may be missing unless captured. Reports preserve capture-limit and missing-ending warnings. Step extraction defaults to the first 24 supported markers (up to 48 images), a 16 MB PNG budget, and a 1920x1080 viewport cap.
-
-Process an automated bundle or imported manual recording directly:
-
-```sh
-ui-verify explain-replay --events ./manual-report/meta.json \
-  --player ./manual-report/replay.html --out ./manual-steps
-```
-
-The output directory must be empty. `--max-steps` accepts 1 to 100 steps.
+`meta.json` records per-document SHA-256 digests and overall status (`recorded`, `partial`, `truncated`, `unavailable`, or `error`) separately from test pass or fail outcomes. Each line in `doc-<n>.jsonl.gz` is an unmodified rrweb event readable with `gzip -dc` and `jq` or through `src/bundle.ts`.
 
 ## Automated capture and streaming limits
 
-Add to an approved profile:
-
-```json
-{
-  "replay": { "provider": "rrweb" }
-}
-```
-
-Use `withEvidence(test)` and the normal `doctor`, `freeze`, `run`, `package` workflow. The runner installs the recorder before app scripts in toolkit-owned contexts and streams events through Playwright's `__uiVerifyReplayBatch` binding. In the browser, events buffer and flush every `100 ms` or `256 KB` (and synchronously on `pagehide` before navigation or teardown). Node writes them incrementally to `cases/<CASE-ID>/doc-<n>.jsonl.gz` via `zlib.createGzip`.
-
-There are no artificial 20,000-event, 128-document, or 2 MB per-context caps. The only capture ceiling is `1 GiB` compressed per case by default (configurable via `replay.maxBytes` between `100 KB` and `1 GiB` compressed). When compressed output exceeds the ceiling, `meta.json` records `status: "truncated"` and `atMs`, later batches are dropped cleanly without corrupting gzip streams, and `ui-verify run` exits with code `2`.
-
-A closed popup may still lose final events unless you call `await popup.evaluate(() => uiVerifyReplay?.stop())` before closing it. Pages missing a full snapshot, missing final flushes, or exceeding limits remain marked in `meta.json` and `result.json`.
-
-## Manual sessions on your own app
-
-Generate `recorder.js` once, serve it on your app during an intentional debug session over HTTPS or localhost, and download the export before closing the tab:
+Import `test`, `expect`, and `mark` from `@aashishsingla567/ui-verify/playwright`, then run `ui-verify doctor --for check` and `ui-verify check`:
 
 ```sh
-ui-verify recorder --out ./public/debug --commit YOUR_BUILD_SHA
+ui-verify doctor --for check
+ui-verify look /
+ui-verify check
 ```
 
-```html
-<script src="/debug/recorder.js" defer></script>
-<button onclick="uiVerifyReplay.download()">Download debug replay</button>
-```
+The `@aashishsingla567/ui-verify/playwright` fixture overrides Playwright's `contextOptions` and `context` in terms of themselves so project `use` settings remain intact while recording stays on. Events stream through Playwright's `__uiVerifyReplayBatch` binding, buffer in the page every `100 ms` or `256 KB` (and synchronously on `pagehide`), and write incrementally to `cases/<case-id>/doc-<n>.jsonl.gz` via `zlib.createGzip`.
 
-`recorder.js` uses the same recorder configuration and makes no network requests. It flushes same-origin navigation batches into `sessionStorage` synchronously on `pagehide` so same-origin reloads remain in one export. Export with `uiVerifyReplay.download()` or `await uiVerifyReplay.export()`, and clear with `await uiVerifyReplay.clear()`.
+There are no 20,000-event, 128-document, or 2 MB per-context caps. The only capture ceiling is `1 GiB` compressed per case by default. When compressed output exceeds the ceiling, `meta.json` records `status: "truncated"` and `atMs`, later batches drop cleanly without corrupting gzip streams, and `ui-verify check` exits with code `2`.
 
-Convert a manual export (`.json`, `.json.gz`, or bundle directory) into an offline bundle, `.json.gz`, `.html` player, and `.txt` timeline:
+A closed popup can still lose final events unless you await popup completion or close it cleanly. Pages missing a full snapshot, missing final flushes, or exceeding limits remain marked in `meta.json` and `result.json`.
+
+## Manual sessions in launched Chromium
+
+Run `ui-verify record --url <url>` to launch headed Chromium from the project's Playwright with the same unmasked recorder attached:
 
 ```sh
-ui-verify import-replay --file ./manual-replay.json --out ./manual-report
+ui-verify record --url http://127.0.0.1:3000/
 ```
 
-## PR playback and interactive player
+Recording runs until the browser window closes or `SIGINT` is sent, and writes a finalized bundle under `config.artifactsDir` (default `.ui-verify/runs/<run-id>/cases/manual/`) or `--out <dir>`.
 
-`package` renders `review.mp4` directly from each case's rrweb bundle at 10 fps (sampling idle stretches over 1.5 s down to about 500 ms), adds title cards, and validates the output. `publish --pr` uploads `review.mp4` to GitHub's native PR video comment player (10 MB free-plan / 100 MB paid-plan limit; default package target is 8 MB). Standalone `.html` players and `ui-verify player --out ./player-site` open local `.json`, `.json.gz`, or multi-file `meta.json` + `doc-<n>.jsonl.gz` bundles completely offline under a strict CSP (`connect-src 'none'`).
+## PR video encoding and publishing
 
-The static player skips inactive gaps over 1.5 s (`inactivePeriodThreshold`) at high speed (`skipPlayMs`), stores the checkbox toggle in `localStorage`, and supports `#skipInactive=0` or `#skipInactive=1`.
+Run `ui-verify video <run>` to render `review.mp4` and `review.json` from the captured bundles at 10 fps (sampling idle stretches over 1.5 s down to about 500 ms unless `--timing real` is passed), add case title cards, and validate duration and size.
 
-`bun run test` and `bun run test:browser` cover streaming gzip bundles, unmasked capture, navigation tails, compressed ceiling truncation, offline playback, and deterministic video rendering against real Chromium and rrweb.
+Run `ui-verify publish --run <run> --pr FULL_URL` to upload `review.mp4` via `gh` and update one marked PR comment. `publish` refuses runs from a dirty git tree or a commit that does not match the PR head.
+
+`bun run test` and `bun run test:browser` cover streaming gzip bundles, unmasked capture, navigation tails, compressed ceiling truncation, `check` verdicts, `record` signal handling, and video rendering against real Chromium and rrweb.

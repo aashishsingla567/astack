@@ -8,14 +8,14 @@ Replace `ui-verify` with `bun run packages/ui-verify/src/cli.ts` inside `astack`
 
 ```sh
 ui-verify --help
-ui-verify init [dir] [--root DIR]
+ui-verify init [dir] [--serve CMD] [--root DIR]
 ui-verify doctor [--for check|video|publish|walkthrough] [--root DIR]
 ui-verify look [path] [--url URL] [--config FILE] [--root DIR] [--max-lines N]
 ui-verify check [files...] [--grep PATTERN] [--url URL] [--config FILE] [--root DIR]
 ui-verify record --url URL [--out DIR] [--root DIR]
-ui-verify video <run> [--timing skip-idle|real] [--fps N] [--dpr N] [--max-bytes N] [--keep-debug]
+ui-verify video <run> [--timing skip-idle|real] [--fps N] [--max-bytes N] [--keep-debug]
 ui-verify open <run|file>
-ui-verify publish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]
+ui-verify publish --run DIR --pr FULL_URL [--allow-incomplete] [--max-upload-bytes N]
 ui-verify clean [target] [--bundles] [--root DIR] [--run DIR]
 ```
 
@@ -60,7 +60,7 @@ Exit codes:
 - `caseTimeoutMs`: per-test timeout fallback in ms (default `45000`).
 - `artifactsDir`: relative run output directory (default `".ui-verify/runs"`). Gitignore this directory.
 
-During `check`, `ui-verify` writes a temporary overlay config that imports the project Playwright config, clears `webServer`, forces `workers: 1`, `fullyParallel: false`, `retries: 0`, `forbidOnly: true`, sets `trace: "off"`, `video: "off"`, `screenshot: "off"`, injects `baseURL`, and attaches the typed `ui-verify` reporter writing `verdicts.jsonl`.
+During `check`, `ui-verify` writes a temporary overlay config that imports the project Playwright config, clears `globalSetup`, `globalTeardown`, and `webServer`, selects one Chromium project (rejecting unisolated `dependencies` or `teardown`), forces `workers: 1`, `fullyParallel: false`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, sets `trace: "off"`, `video: "off"`, `screenshot: "off"`, injects `baseURL`, and attaches the typed `ui-verify` reporter writing `verdicts.jsonl`.
 
 ## Writing specs
 
@@ -102,4 +102,4 @@ Running `video <run>` renders `review.mp4` and `review.json` from the captured b
 
 ## Publishing
 
-`publish --run DIR --pr FULL_URL` validates `result.json` and `review.json`, checks that the git tree is clean and `HEAD` matches the PR head (and that the repository holding `runDir` has not become dirty or moved off-head), uploads `review.mp4` via `gh`, verifies readback, and maintains one marked PR comment. Pass `--allow-candidate` only when intentionally publishing dirty or off-head local candidate evidence, and `--allow-incomplete` only when publishing explicitly incomplete evidence.
+`publish --run DIR --pr FULL_URL` validates `result.json` and `review.json`, checks that the git tree is clean and `HEAD` matches the PR head (and that the repository holding `runDir` has not become dirty or moved off-head), uploads `review.mp4` via `gh`, verifies readback, and maintains one marked PR comment. Pass `--allow-incomplete` only when publishing explicitly incomplete evidence.

@@ -41,7 +41,7 @@ Specs import `test`, `expect`, and `mark` from `@aashishsingla567/ui-verify/play
 - Output lines use fixed prefixes (`PASS`, `FAIL`, `SKIP`, `ERROR`, `NOTE`, `RUN`, `FILE`, `PAGE`, `GRID`) and end with `RESULT`. Pass `--json` to print one JSON object.
 - `check` exits `0` when all tests pass, `1` on failed or skipped tests, and `2` on config errors, missing tests, timeout caps, or truncated/errored captures.
 - `clean` deletes rendered media only; pass `--bundles` to delete captured run bundles.
-- `publish` keeps git provenance from `result.json` and refuses a dirty tree or a `HEAD` differing from the PR head unless `--allow-candidate` is passed.
+- `publish` keeps git provenance from `result.json` and refuses a dirty tree or a `HEAD` differing from the PR head.
 
 ## Package checks
 
