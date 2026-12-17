@@ -440,7 +440,7 @@ async function runPublishVerb(args: string[]): Promise<VerbResult> {
   const prUrl = requiredOption(values.pr, "pr");
   const maxUploadBytes =
     values["max-upload-bytes"] !== undefined
-      ? parsePositiveInt(values["max-upload-bytes"], "max-upload-bytes", 100_000, 100_000_00)
+      ? parsePositiveInt(values["max-upload-bytes"], "max-upload-bytes", 100_000, 10_000_000)
       : undefined;
 
   return withCap(VERB_CAPS_MS.publish, async () => {

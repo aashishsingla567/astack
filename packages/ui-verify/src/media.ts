@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { hash, readJSON, writeJSON } from "./proc.ts";
+import { writeJSON } from "./fsutil.ts";
+import { hash, isErrnoCode, readJSON } from "./proc.ts";
 import { launchChromium } from "./project.ts";
 import { encodeClips, type Clip } from "./encode.ts";
 import {
@@ -211,10 +212,16 @@ async function assemble(
     throw new Error("Bundle identity mismatch; refusing packaging or cleanup");
   }
   const prior = parsePriorReview(
-    await readJSON(path.join(runDir, "review.json")).catch(() => null),
+    await readJSON(path.join(runDir, "review.json")).catch((error: unknown) => {
+      if (isErrnoCode(error, "ENOENT")) return null;
+      throw error;
+    }),
   );
   const output = path.join(runDir, "review.mp4");
-  const existingBytes = await fs.readFile(output).catch(() => null);
+  const existingBytes = await fs.readFile(output).catch((error: unknown) => {
+    if (isErrnoCode(error, "ENOENT")) return null;
+    throw error;
+  });
   if (
     fps === undefined &&
     timing === undefined &&

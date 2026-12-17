@@ -5,7 +5,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-  openBundleWriter,
   readBundleAsRecording,
   readBundleMeta,
 } from "../../src/bundle.ts";
@@ -198,12 +197,6 @@ test("attachCapture records binding errors, invalid batches, and page deliveryEr
         });
       },
     };
-    const writer = await openBundleWriter(bundleDir, {
-      caseId: "CASE-ERR",
-      runId: "run-err",
-      source: "automated",
-      recorderVersion: "2.2.0",
-    });
     const context: ReplayBrowserContext = {
       on() {},
       async exposeBinding(_name, fn) {
@@ -213,12 +206,12 @@ test("attachCapture records binding errors, invalid batches, and page deliveryEr
       pages: () => (pageStopResult !== undefined ? [page] : []),
     };
     const capture = await attachCapture(context, {
-      bundle: writer,
+      bundleDir,
       caseId: "CASE-ERR",
       runId: "run-err",
     });
     assert.ok(binding);
-    return { binding, frame, page, writer, capture };
+    return { binding, frame, page, capture };
   };
 
   // 1. appendBatch SchemaError is caught in the binding handler and marks the writer failed.
@@ -236,7 +229,7 @@ test("attachCapture records binding errors, invalid batches, and page deliveryEr
   );
   assert.deepEqual(schemaRes, { truncated: true, atMs: 1000 });
   await schemaCase.capture.stop();
-  const schemaMeta = await readBundleMeta(schemaCase.writer.dir);
+  const schemaMeta = await readBundleMeta(schemaCase.capture.dir);
   assert.equal(schemaMeta.status, "error");
   assert.ok(schemaMeta.captureErrors?.some((e) => e.includes("Replay batch failed")));
 
@@ -248,7 +241,7 @@ test("attachCapture records binding errors, invalid batches, and page deliveryEr
   );
   assert.deepEqual(badSchemaRes, { truncated: true });
   await invalidBatchCase.capture.stop();
-  const badSchemaMeta = await readBundleMeta(invalidBatchCase.writer.dir);
+  const badSchemaMeta = await readBundleMeta(invalidBatchCase.capture.dir);
   assert.equal(badSchemaMeta.status, "error");
   assert.ok(badSchemaMeta.captureErrors?.some((e) => e.includes("Invalid replay batch")));
 
@@ -264,7 +257,7 @@ test("attachCapture records binding errors, invalid batches, and page deliveryEr
   );
   assert.deepEqual(badDocRes, { truncated: true });
   await badDocIdCase.capture.stop();
-  const badDocMeta = await readBundleMeta(badDocIdCase.writer.dir);
+  const badDocMeta = await readBundleMeta(badDocIdCase.capture.dir);
   assert.equal(badDocMeta.status, "error");
   assert.ok(badDocMeta.captureErrors?.some((e) => e.includes("Invalid replay documentId")));
 
@@ -288,7 +281,7 @@ test("attachCapture records binding errors, invalid batches, and page deliveryEr
     pages: () => [crashCase.page],
   };
   const crashCapture = await attachCapture(crashContext, {
-    bundle: crashCase.writer,
+    bundleDir: path.join(root, "page-crash-capture"),
     caseId: "CASE-CRASH",
     runId: "run-err",
   });

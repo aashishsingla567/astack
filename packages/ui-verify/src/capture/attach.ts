@@ -3,7 +3,6 @@ import {
   DEFAULT_BUNDLE_MAX_BYTES,
   openBundleWriter,
   type BundleMeta,
-  type BundleWriter,
 } from "../bundle.ts";
 import type { ReplayBatchPayload } from "../globals.d.ts";
 import { rrwebAssets } from "../project.ts";
@@ -49,16 +48,16 @@ export interface ReplayBrowserContext {
   pages(): ReplayPageLike[];
 }
 
-export type AttachCaptureOptions = {
+export interface AttachCaptureOptions {
+  bundleDir: string;
   caseId: string;
   testId?: string;
   runId?: string;
   source?: "automated" | "manual";
   head?: string;
   testedIdentity?: Identity;
-  bypassCSP?: boolean;
   maxBytes?: number;
-} & ({ bundleDir: string; bundle?: never } | { bundle: BundleWriter; bundleDir?: never });
+}
 
 export interface StopCaptureOptions {
   skipPageEvaluate?: boolean;
@@ -80,19 +79,16 @@ export async function attachCapture(
   const runId = options.runId ?? process.env.UI_VERIFY_RUN_ID ?? "standalone";
   const source = options.source ?? "automated";
 
-  const writer =
-    options.bundle ??
-    (await openBundleWriter(options.bundleDir, {
-      caseId: options.caseId,
-      ...(options.testId !== undefined ? { testId: options.testId } : {}),
-      runId,
-      source,
-      testedCommit: options.head || "unknown",
-      ...(options.testedIdentity !== undefined ? { testedIdentity: options.testedIdentity } : {}),
-      recorderVersion: assets.version,
-      ...(options.bypassCSP !== undefined ? { bypassCSP: options.bypassCSP } : {}),
-      maxBytes,
-    }));
+  const writer = await openBundleWriter(options.bundleDir, {
+    caseId: options.caseId,
+    ...(options.testId !== undefined ? { testId: options.testId } : {}),
+    runId,
+    source,
+    testedCommit: options.head || "unknown",
+    ...(options.testedIdentity !== undefined ? { testedIdentity: options.testedIdentity } : {}),
+    recorderVersion: assets.version,
+    maxBytes,
+  });
 
   const pages = new Map<ReplayPageLike, string>();
   const recordedDocPages = new Set<string>();

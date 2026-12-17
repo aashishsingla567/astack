@@ -7,6 +7,7 @@ import { readBundleMeta, type BundleMeta } from "./bundle.ts";
 import { attachCapture } from "./capture/attach.ts";
 import type { OverlayConfigOptions } from "./capture/overlay.ts";
 import { trimErrorDetail } from "./capture/reporter.ts";
+import { writeJSON } from "./fsutil.ts";
 import {
   CapError,
   VERB_CAPS_MS,
@@ -17,7 +18,6 @@ import {
   registerInterruptCleanup,
   spawnOwned,
   withCap,
-  writeJSON,
 } from "./proc.ts";
 import {
   expandCommand,
@@ -607,7 +607,7 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
           const exit = await runner.wait();
           runnerExitCode = exit.code;
           runnerOutput = runner.tail();
-          if (exit.code !== 0 && exit.code !== 1) {
+          if (exit.code !== 0 && exit.code !== 1 && !signal?.aborted) {
             errors.push(
               `Playwright runner exited with ${exit.code ?? exit.signal ?? "unknown"}`,
             );
@@ -669,7 +669,7 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     errors.push(
       `Test runner produced no verdicts.jsonl${runnerOutput ? `:\n${runnerOutput}` : ""}`,
     );
-  } else if (parsedVerdicts.missing && runnerOutput && errors.length > 0) {
+  } else if (parsedVerdicts.missing && !capped && runnerOutput && errors.length > 0) {
     errors.push(runnerOutput);
   } else if (runnerExitCode === 1 && !capped && errors.length === 0) {
     const hasProblemVerdict = parsedVerdicts.records.some(

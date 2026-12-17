@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserType } from "@playwright/test";
-import { command, hash, isErrnoCode, readJSON, writeJSON } from "./proc.ts";
+import { writeJSON } from "./fsutil.ts";
+import { command, hash, isErrnoCode, readJSON } from "./proc.ts";
 import { isRecord, isStringArray, object, parse, string } from "./schema.ts";
 import type { Identity } from "./types.ts";
 

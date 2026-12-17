@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { writeJSON, command } from "../../src/proc.ts";
+import { writeJSON } from "../../src/fsutil.ts";
+import { command } from "../../src/proc.ts";
 import {
   gitIdentity,
   initProjectConfig,

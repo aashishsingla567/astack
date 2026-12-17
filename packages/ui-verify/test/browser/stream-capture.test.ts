@@ -7,9 +7,11 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { openBundleWriter, readBundleAsRecording, readBundleMeta } from "../../src/bundle.ts";
-import { attachCapture } from "../../src/capture/attach.ts";
-import { command, freePort, readJSON, writeJSON } from "../../src/proc.ts";
+import { readBundleAsRecording, readBundleMeta } from "../../src/bundle.ts";
+import { attachCapture, type ReplayBrowserContext } from "../../src/capture/attach.ts";
+import { runCheck } from "../../src/check.ts";
+import { writeJSON } from "../../src/fsutil.ts";
+import { command, freePort, readJSON } from "../../src/proc.ts";
 import { EventType } from "../../src/rrweb-events.ts";
 import { isRecord, parse } from "../../src/schema.ts";
 import { verdictRecordSchema, type RrwebEvent } from "../../src/types.ts";
@@ -79,34 +81,6 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
     hasSnapshot: boolean | undefined;
     hasEnd: boolean | undefined;
   }> = [];
-  const writer = await openBundleWriter(bundleDir, {
-    caseId: "STREAM-1",
-    runId: "stream-run",
-    source: "automated",
-    testedCommit: "head123",
-    recorderVersion: "2.2.0",
-  });
-  const trackedWriter = {
-    dir: writer.dir,
-    metaPath: writer.metaPath,
-    meta: () => writer.meta(),
-    fail: (message: string, atMs?: number) => writer.fail(message, atMs),
-    finalize: (opts?: Parameters<typeof writer.finalize>[0]) => writer.finalize(opts),
-    async appendBatch(batch: Parameters<typeof writer.appendBatch>[0]) {
-      delivered.push({
-        count: batch.count ?? 0,
-        bytes: Buffer.byteLength(batch.ndjson, "utf8"),
-        final: Boolean(batch.final),
-        ts: Date.now(),
-        firstTs: batch.firstTs,
-        lastTs: batch.lastTs,
-        ndjson: batch.ndjson,
-        hasSnapshot: batch.hasSnapshot,
-        hasEnd: batch.hasEnd,
-      });
-      return writer.appendBatch(batch);
-    },
-  };
 
   const server = http.createServer((req, res) => {
     res.setHeader("content-type", "text/html; charset=utf-8");
@@ -129,8 +103,36 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   const context = await browser.newContext({ serviceWorkers: "block" });
   cleanups.push(() => context.close());
 
-  const capture = await attachCapture(context, {
-    bundle: trackedWriter,
+  const observedContext: ReplayBrowserContext = {
+    on: (event, listener) => context.on(event, listener),
+    pages: () => context.pages(),
+    addInitScript: (script) => context.addInitScript(script),
+    exposeBinding: (name, callback) =>
+      context.exposeBinding(name, async (source, value) => {
+        if (
+          name === "__uiVerifyReplayBatch" &&
+          source.frame === source.page.mainFrame() &&
+          isRecord(value) &&
+          typeof value.ndjson === "string"
+        ) {
+          delivered.push({
+            count: typeof value.count === "number" ? value.count : 0,
+            bytes: Buffer.byteLength(value.ndjson, "utf8"),
+            final: Boolean(value.final),
+            ts: Date.now(),
+            firstTs: typeof value.firstTs === "number" ? value.firstTs : undefined,
+            lastTs: typeof value.lastTs === "number" ? value.lastTs : undefined,
+            ndjson: value.ndjson,
+            hasSnapshot: typeof value.hasSnapshot === "boolean" ? value.hasSnapshot : undefined,
+            hasEnd: typeof value.hasEnd === "boolean" ? value.hasEnd : undefined,
+          });
+        }
+        return callback(source, value);
+      }),
+  };
+
+  const capture = await attachCapture(observedContext, {
+    bundleDir,
     caseId: "STREAM-1",
     runId: "stream-run",
     head: "head123",
@@ -567,13 +569,6 @@ test("page sink rejection sets deliveryError, stops sending, and marks bundle st
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-stream-err-"));
   cleanups.push(() => fs.rm(tempRoot, { recursive: true, force: true }));
   const bundleDir = path.join(tempRoot, "bundle");
-  const writer = await openBundleWriter(bundleDir, {
-    caseId: "STREAM-ERR",
-    runId: "stream-err-run",
-    source: "automated",
-    testedCommit: "head123",
-    recorderVersion: "2.2.0",
-  });
 
   const server = http.createServer((_req, res) => {
     res.setHeader("content-type", "text/html; charset=utf-8");
@@ -590,7 +585,7 @@ test("page sink rejection sets deliveryError, stops sending, and marks bundle st
   cleanups.push(() => context.close());
 
   const capture = await attachCapture(context, {
-    bundle: writer,
+    bundleDir,
     caseId: "STREAM-ERR",
     runId: "stream-err-run",
     head: "head123",
@@ -743,4 +738,37 @@ test("record ignores a duplicate SIGINT during finalization and still exits clea
   });
   assert.equal(exit.code, 0, `expected exit 0, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
   assert.match(stdout, /^RESULT recorded:/m);
+}, 60_000);
+
+test("check prints only one ERROR line when the cap timer fires", async () => {
+  const root = await setupFixtureRoot("ui-verify-check-cap-");
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { test } from "@aashishsingla567/ui-verify/playwright";
+
+test("slow test exceeds cap", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForTimeout(30_000);
+});
+`,
+  );
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end("<!doctype html><html><body><h1>Slow Target</h1></body></html>");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+
+  const result = await runCheck({
+    root,
+    explicitUrl: `http://127.0.0.1:${address.port}`,
+    capMs: 1200,
+  });
+  assert.equal(result.exitCode, 2);
+  const errorLines = result.lines.filter((line) => line.startsWith("ERROR "));
+  assert.equal(errorLines.length, 1, `expected 1 ERROR line, got:\n${result.text}`);
+  assert.match(errorLines[0] ?? "", /^ERROR Timed out after /);
+  assert.equal(result.text.includes("Playwright runner exited with SIGTERM"), false);
 }, 60_000);

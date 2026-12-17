@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { hash, readJSON, writeJSON } from "./proc.ts";
+import { writeJSON } from "./fsutil.ts";
+import { hash, readJSON } from "./proc.ts";
 import { writeReplaySteps } from "./replay-steps.ts";
 import { array, number, object, optional, parse, string } from "./schema.ts";
 import { identitySchema, replaySummarySchema } from "./types.ts";

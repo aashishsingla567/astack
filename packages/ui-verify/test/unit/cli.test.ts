@@ -4,7 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { command, readJSON, writeJSON } from "../../src/proc.ts";
+import { writeJSON } from "../../src/fsutil.ts";
+import { command, readJSON } from "../../src/proc.ts";
 import { loadProjectConfig } from "../../src/project.ts";
 import { array, boolean, literal, nullable, object, parse, string } from "../../src/schema.ts";
 
@@ -163,6 +164,7 @@ test("cli rejects unknown verbs and unknown flags with ERROR and RESULT", async 
   for (const removedFlag of [
     ["video", "/tmp/unused-run", "--dpr", "2"],
     ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--allow-candidate"],
+    ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--max-upload-bytes", "10000001"],
   ]) {
     const res = await command([process.execPath, "run", cliPath, ...removedFlag], {
       cwd: packageDir,

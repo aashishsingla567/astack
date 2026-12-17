@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeJSON } from "../../src/fsutil.ts";
 import {
   CapError,
   VERB_CAPS_MS,
@@ -14,7 +15,6 @@ import {
   readJSON,
   spawnOwned,
   withCap,
-  writeJSON,
 } from "../../src/proc.ts";
 
 const procModulePath = path.resolve(

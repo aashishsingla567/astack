@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { command, readJSON, writeJSON, hash } from "./proc.ts";
+import { writeJSON } from "./fsutil.ts";
+import { command, readJSON, hash } from "./proc.ts";
 import { gitIdentity } from "./project.ts";
 import { stableMarker, composeEvidenceComment } from "./evidence-comment.ts";
 import {
