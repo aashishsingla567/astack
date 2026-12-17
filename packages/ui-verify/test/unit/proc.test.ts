@@ -357,3 +357,47 @@ test("registerInterruptCleanup runs registered async cleanups with a bound befor
   await assert.rejects(fs.access(removedFile));
   assert.equal(isPidAlive(childPid), false, `child PID ${childPid} leaked`);
 });
+
+test("registerInterruptCleanup reports rejecting cleanups even when another cleanup hits the 1s bound", async () => {
+  const parentScript = `
+    import { registerInterruptCleanup } from ${JSON.stringify(procModulePath)};
+    registerInterruptCleanup(async () => {
+      throw new Error("cleanup exploded");
+    });
+    registerInterruptCleanup(() => new Promise(() => {}));
+    console.log("READY");
+    setInterval(() => {}, 1000);
+  `;
+
+  const parent = spawn(process.execPath, ["-e", parentScript], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  cleanups.push(() => {
+    if (parent.pid && isPidAlive(parent.pid)) process.kill(parent.pid, "SIGKILL");
+  });
+
+  let stdout = "";
+  let stderr = "";
+  parent.stdout?.on("data", (chunk: Buffer | string) => {
+    stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  parent.stderr?.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+
+  const deadline = Date.now() + 5000;
+  while (!stdout.includes("READY") && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(stdout.includes("READY"), `never saw READY: ${stdout}\n${stderr}`);
+  assert.ok(parent.pid);
+  process.kill(parent.pid, "SIGINT");
+
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    parent.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.equal(exit.code, 2, `expected exit 2, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
+  assert.equal((stdout.match(/^RESULT interrupted$/gm) ?? []).length, 1);
+  assert.match(stderr, /Interrupt cleanup failed: cleanup exploded/);
+  assert.match(stderr, /Interrupt cleanup timed out after 1000ms/);
+});

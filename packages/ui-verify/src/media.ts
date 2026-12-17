@@ -10,7 +10,7 @@ import {
   renderReplayFrames,
 } from "./render-video.ts";
 import type { Browser } from "@playwright/test";
-import { array } from "./schema.ts";
+import { array, errorMessage } from "./schema.ts";
 import {
   isRecord,
   reviewMappingEntrySchema,
@@ -211,10 +211,11 @@ async function assemble(
   ) {
     throw new Error("Bundle identity mismatch; refusing packaging or cleanup");
   }
+  const reviewPath = path.join(runDir, "review.json");
   const prior = parsePriorReview(
-    await readJSON(path.join(runDir, "review.json")).catch((error: unknown) => {
+    await readJSON(reviewPath).catch((error: unknown) => {
       if (isErrnoCode(error, "ENOENT")) return null;
-      throw error;
+      throw new Error(`Invalid ${reviewPath}: ${errorMessage(error)}`, { cause: error });
     }),
   );
   const output = path.join(runDir, "review.mp4");

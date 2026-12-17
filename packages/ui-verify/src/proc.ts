@@ -92,21 +92,30 @@ async function runInterruptCleanups(boundMs = CLEANUP_BOUND_MS): Promise<void> {
   const tasks = [...interruptCleanups];
   if (tasks.length === 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const settled = Promise.allSettled(tasks.map((fn) => Promise.resolve().then(fn)));
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), boundMs);
+  let timedOut = false;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve("timeout");
+    }, boundMs);
     timer.unref();
   });
-  const outcomes = await Promise.race([settled, timeout]);
+  const perTask = tasks.map((fn) => {
+    const task = Promise.resolve()
+      .then(fn)
+      .then(
+        () => "ok" as const,
+        (reason: unknown) => {
+          process.stderr.write(`Interrupt cleanup failed: ${errorMessage(reason)}\n`);
+          return "rejected" as const;
+        },
+      );
+    return Promise.race([task, timeout]);
+  });
+  const outcomes = await Promise.all(perTask);
   if (timer !== undefined) clearTimeout(timer);
-  if (outcomes === null) {
+  if (timedOut || outcomes.includes("timeout")) {
     process.stderr.write(`Interrupt cleanup timed out after ${boundMs}ms\n`);
-    return;
-  }
-  for (const outcome of outcomes) {
-    if (outcome.status === "rejected") {
-      process.stderr.write(`Interrupt cleanup failed: ${errorMessage(outcome.reason)}\n`);
-    }
   }
 }
 
@@ -122,16 +131,10 @@ const onSignal = () => {
       try {
         fsSync.writeSync(process.stdout.fd, "RESULT interrupted\n");
       } catch (error) {
-        if (
-          !isErrnoCode(error, "EPIPE") &&
-          !isErrnoCode(error, "EBADF") &&
-          !isErrnoCode(error, "EIO")
-        ) {
-          throw error;
-        }
         process.stderr.write(`Interrupted (${errorMessage(error)})\n`);
+      } finally {
+        process.exit(2);
       }
-      process.exit(2);
     });
 };
 

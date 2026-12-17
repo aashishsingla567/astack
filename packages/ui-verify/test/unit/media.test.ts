@@ -26,5 +26,12 @@ test("packageVideo throws instead of swallowing corrupted review.json", async ()
   });
   await fs.writeFile(path.join(runDir, "review.json"), "{not-valid-json");
 
-  await assert.rejects(packageVideo(runDir), SyntaxError);
+  // Updated for N6: corrupt review.json wraps the parse error with the file path and preserves cause.
+  await assert.rejects(
+    packageVideo(runDir),
+    (error: unknown) =>
+      error instanceof Error &&
+      /Invalid .*review\.json:/.test(error.message) &&
+      error.cause instanceof SyntaxError,
+  );
 });

@@ -7,7 +7,7 @@ import { trimErrorDetail } from "./capture/reporter.ts";
 import { formatBytes, runCheck } from "./check.ts";
 import { runLook } from "./look.ts";
 import { packageVideo } from "./media.ts";
-import { VERB_CAPS_MS, command, isErrnoCode, withCap } from "./proc.ts";
+import { VERB_CAPS_MS, command, isErrnoCode, isShuttingDown, withCap } from "./proc.ts";
 import {
   initProjectConfig,
   loadProjectConfig,
@@ -674,6 +674,10 @@ async function main(): Promise<void> {
       throw new Error(`Unknown verb: ${first}. Run "ui-verify --help" for usage.`);
     }
     const result = await VERBS[first].run(rest);
+    if (isShuttingDown()) {
+      process.exitCode = 2;
+      return;
+    }
     if (wantsJson) {
       console.log(JSON.stringify(result.json, null, 2));
     } else {
@@ -681,6 +685,10 @@ async function main(): Promise<void> {
     }
     process.exitCode = result.exitCode;
   } catch (error) {
+    if (isShuttingDown()) {
+      process.exitCode = 2;
+      return;
+    }
     const message = errorMessage(error);
     if (wantsJson) {
       console.log(

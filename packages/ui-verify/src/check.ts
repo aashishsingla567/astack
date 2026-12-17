@@ -13,7 +13,6 @@ import {
   freePort,
   hash,
   isErrnoCode,
-  isShuttingDown,
   registerInterruptCleanup,
   spawnOwned,
   withCap,
@@ -653,7 +652,9 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
       ...extra,
     });
 
+  let interrupted = false;
   const unregisterInterruptCleanup = registerInterruptCleanup(async () => {
+    interrupted = true;
     await fs.rm(overlayPath, { force: true });
     await saveResult({
       testFiles: {},
@@ -665,83 +666,75 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
   });
 
   try {
-    await withCap(capMs, (signal) => execute(signal));
-  } catch (error) {
-    if (error instanceof CapError) {
-      capped = true;
-      errors.push(error.message);
-    } else {
-      errors.push(errorMessage(error));
+    try {
+      await withCap(capMs, (signal) => execute(signal));
+    } catch (error) {
+      if (error instanceof CapError) {
+        capped = true;
+        errors.push(error.message);
+      } else {
+        errors.push(errorMessage(error));
+      }
+    } finally {
+      await fs.rm(overlayPath, { force: true });
     }
-  } finally {
-    await fs.rm(overlayPath, { force: true });
-    unregisterInterruptCleanup();
-  }
 
-  if (isShuttingDown()) {
+    const parsedVerdicts = await readVerdictsFile(verdictsPath);
+    if (parsedVerdicts.missing && !capped && errors.length === 0) {
+      errors.push(
+        `Test runner produced no verdicts.jsonl${runnerOutput ? `:\n${runnerOutput}` : ""}`,
+      );
+    } else if (parsedVerdicts.missing && !capped && runnerOutput && errors.length > 0) {
+      errors.push(runnerOutput);
+    } else if (runnerExitCode === 1 && !capped && errors.length === 0) {
+      const hasProblemVerdict = parsedVerdicts.records.some(
+        (record) => record.kind === "error" || record.status !== "passed",
+      );
+      if (!hasProblemVerdict) {
+        errors.push(runnerOutput || "Playwright runner exited with status 1");
+      }
+    }
+
+    const summarized = await summarizeCheckCases(parsedVerdicts.records, runDir);
+    errors.push(...summarized.errors);
+
+    const runDirDisplay = path.relative(root, runDir) || runDir;
+    const rendered = renderCheckVerdicts({
+      records: parsedVerdicts.records,
+      bundles: summarized.bundles,
+      runDirDisplay,
+      errors,
+    });
+
+    const testFiles: Record<string, string> = {};
+    for (const record of parsedVerdicts.records) {
+      if (record.kind !== "test" || !record.file) continue;
+      const resolved = path.resolve(root, record.file);
+      const rel = path.relative(root, resolved);
+      if (rel.startsWith("..") || path.isAbsolute(rel) || Object.hasOwn(testFiles, rel)) continue;
+      testFiles[rel] = hash(await fs.readFile(resolved));
+    }
+
+    if (!interrupted) {
+      await saveResult({
+        testFiles,
+        executionStatus: EXIT_EXECUTION_STATUS[rendered.exitCode],
+        counts: rendered.counts,
+        cases: summarized.cases,
+      });
+    }
+
     return {
-      exitCode: 2,
+      exitCode: rendered.exitCode,
       runId,
       runDir,
-      lines: ["RESULT interrupted"],
-      text: "RESULT interrupted",
-      counts: { passed: 0, failed: 0, skipped: 0 },
+      lines: rendered.lines,
+      text: rendered.text,
+      counts: rendered.counts,
       identity,
-      verdicts: [],
+      verdicts: parsedVerdicts.records,
     };
+  } finally {
+    unregisterInterruptCleanup();
   }
-
-  const parsedVerdicts = await readVerdictsFile(verdictsPath);
-  if (parsedVerdicts.missing && !capped && errors.length === 0) {
-    errors.push(
-      `Test runner produced no verdicts.jsonl${runnerOutput ? `:\n${runnerOutput}` : ""}`,
-    );
-  } else if (parsedVerdicts.missing && !capped && runnerOutput && errors.length > 0) {
-    errors.push(runnerOutput);
-  } else if (runnerExitCode === 1 && !capped && errors.length === 0) {
-    const hasProblemVerdict = parsedVerdicts.records.some(
-      (record) => record.kind === "error" || record.status !== "passed",
-    );
-    if (!hasProblemVerdict) {
-      errors.push(runnerOutput || "Playwright runner exited with status 1");
-    }
-  }
-
-  const summarized = await summarizeCheckCases(parsedVerdicts.records, runDir);
-  errors.push(...summarized.errors);
-
-  const runDirDisplay = path.relative(root, runDir) || runDir;
-  const rendered = renderCheckVerdicts({
-    records: parsedVerdicts.records,
-    bundles: summarized.bundles,
-    runDirDisplay,
-    errors,
-  });
-
-  const testFiles: Record<string, string> = {};
-  for (const record of parsedVerdicts.records) {
-    if (record.kind !== "test" || !record.file) continue;
-    const resolved = path.resolve(root, record.file);
-    const rel = path.relative(root, resolved);
-    if (rel.startsWith("..") || path.isAbsolute(rel) || Object.hasOwn(testFiles, rel)) continue;
-    testFiles[rel] = hash(await fs.readFile(resolved));
-  }
-
-  await saveResult({
-    testFiles,
-    executionStatus: EXIT_EXECUTION_STATUS[rendered.exitCode],
-    counts: rendered.counts,
-    cases: summarized.cases,
-  });
-
-  return {
-    exitCode: rendered.exitCode,
-    runId,
-    runDir,
-    lines: rendered.lines,
-    text: rendered.text,
-    counts: rendered.counts,
-    identity,
-    verdicts: parsedVerdicts.records,
-  };
 }
