@@ -1,11 +1,10 @@
+import { VERB_CAPS_MS, formatRunId, withCap } from "./proc.ts";
 import {
   appTargetForConfig,
-  formatRunId,
+  launchChromium,
   resolveTargetConfig,
   withApp,
-} from "./check.ts";
-import { VERB_CAPS_MS, withCap } from "./proc.ts";
-import { launchChromium } from "./project.ts";
+} from "./project.ts";
 import { lookGridListSchema, parse } from "./schemas.ts";
 
 export interface LookOptions {

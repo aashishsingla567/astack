@@ -1,16 +1,20 @@
-import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { readBundleMeta, type BundleMeta } from "./bundle.ts";
+import {
+  buildCaseReplay,
+  buildResultPayload,
+  readBundleMeta,
+  writeResult,
+  type CheckBundleInfo,
+} from "./bundle.ts";
 import type { OverlayConfigOptions } from "./capture/overlay.ts";
 import { trimErrorDetail } from "./capture/reporter.ts";
-import { writeJSON } from "./fsutil.ts";
 import {
   CapError,
   VERB_CAPS_MS,
-  freePort,
+  formatBytes,
+  formatRunId,
   hash,
   isErrnoCode,
   registerInterruptCleanup,
@@ -18,16 +22,14 @@ import {
   withCap,
 } from "./proc.ts";
 import {
-  expandCommand,
+  appTargetForConfig,
   findPlaywrightConfig,
   gitIdentity,
   inside,
-  loadProjectConfig,
-  parseProjectConfig,
   resolvePlaywright,
-  resolveReadyUrl,
+  resolveTargetConfig,
   rrwebAssets,
-  type ProjectConfig,
+  withApp,
 } from "./project.ts";
 import {
   errorMessage,
@@ -35,20 +37,14 @@ import {
   verdictRecordSchema,
   type Identity,
   type ResultCaseEntry,
-  type ResultJson,
   type VerdictRecord,
   type VerdictTestRecord,
 } from "./schemas.ts";
 
+export { buildResultPayload, type CheckBundleInfo };
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ext = path.extname(fileURLToPath(import.meta.url));
-
-export interface CheckBundleInfo {
-  status: string;
-  bytes: number;
-  atMs?: number;
-  captureErrors: string[];
-}
 
 export interface RenderedVerdicts {
   exitCode: 0 | 1 | 2;
@@ -58,20 +54,6 @@ export interface RenderedVerdicts {
 }
 
 export type { ResultCaseEntry };
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export function formatRunId(now = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const stamp =
-    `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}` +
-    `-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`;
-  return `${stamp}-${randomUUID().slice(0, 4)}`;
-}
 
 /** Formats verdicts.jsonl records and bundle summaries into the agent CLI verdict contract. */
 export function renderCheckVerdicts(options: {
@@ -195,115 +177,6 @@ export function renderCheckVerdicts(options: {
   };
 }
 
-export interface AppTarget {
-  root: string;
-  serve?: string | string[];
-  readyUrl: string;
-  identityHeader?: string;
-  serverTimeoutMs: number;
-  runId: string;
-  explicitUrl?: string;
-  signal?: AbortSignal;
-}
-
-export function appTargetForConfig(options: {
-  root: string;
-  config: ProjectConfig;
-  runId: string;
-  explicitUrl?: string;
-  signal?: AbortSignal;
-}): AppTarget {
-  return {
-    root: options.root,
-    serve: options.config.serve,
-    readyUrl: options.config.readyUrl,
-    identityHeader: options.config.identityHeader,
-    serverTimeoutMs: options.config.serverTimeoutMs,
-    runId: options.runId,
-    ...(options.explicitUrl !== undefined ? { explicitUrl: options.explicitUrl } : {}),
-    ...(options.signal !== undefined ? { signal: options.signal } : {}),
-  };
-}
-
-/** Starts an owned server on an ephemeral port, waits for readiness + identity header, runs `work`, and always stops it. */
-export async function withApp<T>(
-  target: AppTarget,
-  work: (baseURL: string, serverPid?: number) => Promise<T>,
-): Promise<T> {
-  if (target.explicitUrl) {
-    return work(target.explicitUrl.replace(/\/$/, ""), undefined);
-  }
-  if (!target.serve) {
-    throw new Error("Configure serve in ui-verify.json or pass --url URL");
-  }
-  const port = await freePort();
-  const { baseURL, readyURL } = resolveReadyUrl(target.readyUrl, port);
-  const expanded = expandCommand(target.serve, { PORT: port });
-  const server = spawnOwned({
-    command: expanded,
-    cwd: target.root,
-    env: {
-      ...process.env,
-      PORT: String(port),
-      UI_VERIFY_RUN_ID: target.runId,
-    },
-    stdio: "pipe",
-  });
-
-  try {
-    const deadline = Date.now() + target.serverTimeoutMs;
-    let ready = false;
-    let lastProbeError = "";
-    while (Date.now() < deadline) {
-      if (target.signal?.aborted) {
-        throw new Error("Aborted before server readiness");
-      }
-      if (server.launchError) {
-        throw server.launchError;
-      }
-      if (server.exitCode !== null || server.signalCode !== null) {
-        const tail = server.tail();
-        throw new Error(
-          `Owned server exited (${server.exitCode ?? server.signalCode}) before readiness${tail ? `:\n${tail}` : ""}`,
-        );
-      }
-      let response: Response | undefined;
-      try {
-        response = await fetch(readyURL, {
-          signal: AbortSignal.timeout(1500),
-          redirect: "error",
-        });
-      } catch (error) {
-        lastProbeError = errorMessage(error);
-      }
-      if (response) {
-        if (response.ok) {
-          if (
-            target.identityHeader &&
-            response.headers.get(target.identityHeader) !== target.runId
-          ) {
-            throw new Error(`Server run identity mismatch on header ${target.identityHeader}`);
-          }
-          ready = true;
-          break;
-        }
-        lastProbeError = `HTTP ${response.status}`;
-      }
-      await sleep(150);
-    }
-    if (!ready) {
-      const tail = server.tail();
-      const reason = lastProbeError ? ` (${lastProbeError})` : "";
-      throw new Error(
-        `Server did not answer at ${readyURL} within ${Math.round(target.serverTimeoutMs / 1000)}s${reason}${tail ? `:\n${tail}` : ""}`,
-      );
-    }
-    return await work(baseURL, server.pid);
-  } finally {
-    await server.stop();
-  }
-}
-
 export interface CheckOptions {
   root?: string;
   configPath?: string;
@@ -322,31 +195,6 @@ export interface CheckResult {
   counts: { passed: number; failed: number; skipped: number };
   identity: Identity;
   verdicts: VerdictRecord[];
-}
-
-export async function resolveTargetConfig(options: {
-  root?: string;
-  configPath?: string;
-  explicitUrl?: string;
-}): Promise<{ root: string; config: ProjectConfig }> {
-  if (options.configPath) {
-    const loaded = await loadProjectConfig(options.configPath);
-    return { root: loaded.root, config: loaded.config };
-  }
-  const dir = path.resolve(options.root ?? process.cwd());
-  try {
-    const loaded = await loadProjectConfig(dir);
-    return { root: loaded.root, config: loaded.config };
-  } catch (error) {
-    if (options.explicitUrl && errorMessage(error).includes("Missing ui-verify.json")) {
-      const realRoot = await fs.realpath(dir);
-      return {
-        root: realRoot,
-        config: parseProjectConfig({}, realRoot),
-      };
-    }
-    throw error;
-  }
 }
 
 async function readVerdictsFile(verdictsPath: string): Promise<{
@@ -384,40 +232,6 @@ function buildOverlaySource(options: {
 import { buildOverlayConfig } from ${JSON.stringify(options.overlayModulePath)};
 export default buildOverlayConfig(base, ${JSON.stringify(options.configOptions)});
 `;
-}
-
-export function buildCaseReplay(options: {
-  bundleDir: string;
-  runDir: string;
-  meta: BundleMeta;
-  metaBytes: Uint8Array;
-}): {
-  bundleInfo: CheckBundleInfo;
-  evidenceStatus: "complete-per-page" | "incomplete";
-  replay: NonNullable<ResultCaseEntry["replay"]>;
-} {
-  const { bundleDir, runDir, meta, metaBytes } = options;
-  const bytes = meta.documents.reduce((sum, d) => sum + d.bytes, 0);
-  const events = meta.documents.reduce((sum, d) => sum + d.events, 0);
-  return {
-    bundleInfo: {
-      status: meta.status,
-      bytes,
-      atMs: meta.atMs,
-      captureErrors: meta.captureErrors ?? [],
-    },
-    evidenceStatus: meta.status === "recorded" ? "complete-per-page" : "incomplete",
-    replay: {
-      provider: "rrweb",
-      status: meta.status,
-      ...(meta.atMs !== undefined ? { atMs: meta.atMs } : {}),
-      documents: meta.documents.length,
-      events,
-      bytes,
-      files: { bundle: path.relative(runDir, path.join(bundleDir, "meta.json")) },
-      sha256: { bundle: hash(metaBytes) },
-    },
-  };
 }
 
 const VERDICT_OUTCOME = {
@@ -474,56 +288,6 @@ export async function summarizeCheckCases(
   }
 
   return { bundles, cases, errors };
-}
-
-export function buildResultPayload(options: {
-  runId: string;
-  runDir: string;
-  root: string;
-  startedAt: string;
-  finishedAt?: string;
-  identity: Identity;
-  testFiles: Record<string, string>;
-  playwrightVersion: string;
-  rrwebVersion: string;
-  executionStatus: "passed" | "incomplete-or-failed" | "unverified";
-  evidenceStatus?: "complete-per-page" | "incomplete";
-  counts: { passed: number; failed: number; skipped: number };
-  cases: ResultCaseEntry[];
-}): ResultJson {
-  return {
-    version: 1,
-    id: options.runId,
-    runDir: options.runDir,
-    root: options.root,
-    startedAt: options.startedAt,
-    finishedAt: options.finishedAt ?? new Date().toISOString(),
-    identity: options.identity,
-    testFiles: options.testFiles,
-    runtime: {
-      toolkit: "0.1.0",
-      node: process.version,
-      playwright: options.playwrightVersion,
-      rrweb: options.rrwebVersion,
-      browser: "chromium",
-    },
-    executionStatus: options.executionStatus,
-    evidenceStatus:
-      options.evidenceStatus ??
-      (options.cases.every((c) => c.evidenceStatus !== "incomplete")
-        ? "complete-per-page"
-        : "incomplete"),
-    planned: options.cases.length,
-    counts: options.counts,
-    cases: options.cases,
-    publicationStatus: "not-published",
-  };
-}
-
-export async function writeResult(
-  options: Parameters<typeof buildResultPayload>[0],
-): Promise<void> {
-  await writeJSON(path.join(options.runDir, "result.json"), buildResultPayload(options));
 }
 
 /** Runs Playwright checks against an owned app server and formats the verdict contract. */

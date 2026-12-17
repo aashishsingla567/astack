@@ -20,6 +20,8 @@ import {
   type Identity,
   type Recording,
   type ReplayDocument,
+  type ResultCaseEntry,
+  type ResultJson,
   type RrwebEvent,
 } from "./schemas.ts";
 
@@ -906,4 +908,95 @@ export async function readableTimelineFromBundle(
     lines.push(`[Capture errors: ${meta.captureErrors.join("; ")}]`);
   }
   return lines.join("\n") + "\n";
+}
+
+export interface CheckBundleInfo {
+  status: string;
+  bytes: number;
+  atMs?: number;
+  captureErrors: string[];
+}
+
+export function buildCaseReplay(options: {
+  bundleDir: string;
+  runDir: string;
+  meta: BundleMeta;
+  metaBytes: Uint8Array;
+}): {
+  bundleInfo: CheckBundleInfo;
+  evidenceStatus: "complete-per-page" | "incomplete";
+  replay: NonNullable<ResultCaseEntry["replay"]>;
+} {
+  const { bundleDir, runDir, meta, metaBytes } = options;
+  const bytes = meta.documents.reduce((sum, d) => sum + d.bytes, 0);
+  const events = meta.documents.reduce((sum, d) => sum + d.events, 0);
+  return {
+    bundleInfo: {
+      status: meta.status,
+      bytes,
+      atMs: meta.atMs,
+      captureErrors: meta.captureErrors ?? [],
+    },
+    evidenceStatus: meta.status === "recorded" ? "complete-per-page" : "incomplete",
+    replay: {
+      provider: "rrweb",
+      status: meta.status,
+      ...(meta.atMs !== undefined ? { atMs: meta.atMs } : {}),
+      documents: meta.documents.length,
+      events,
+      bytes,
+      files: { bundle: path.relative(runDir, path.join(bundleDir, "meta.json")) },
+      sha256: { bundle: digest(metaBytes) },
+    },
+  };
+}
+
+export function buildResultPayload(options: {
+  runId: string;
+  runDir: string;
+  root: string;
+  startedAt: string;
+  finishedAt?: string;
+  identity: Identity;
+  testFiles: Record<string, string>;
+  playwrightVersion: string;
+  rrwebVersion: string;
+  executionStatus: "passed" | "incomplete-or-failed" | "unverified";
+  evidenceStatus?: "complete-per-page" | "incomplete";
+  counts: { passed: number; failed: number; skipped: number };
+  cases: ResultCaseEntry[];
+}): ResultJson {
+  return {
+    version: 1,
+    id: options.runId,
+    runDir: options.runDir,
+    root: options.root,
+    startedAt: options.startedAt,
+    finishedAt: options.finishedAt ?? new Date().toISOString(),
+    identity: options.identity,
+    testFiles: options.testFiles,
+    runtime: {
+      toolkit: "0.1.0",
+      node: process.version,
+      playwright: options.playwrightVersion,
+      rrweb: options.rrwebVersion,
+      browser: "chromium",
+    },
+    executionStatus: options.executionStatus,
+    evidenceStatus:
+      options.evidenceStatus ??
+      (options.cases.every((c) => c.evidenceStatus !== "incomplete")
+        ? "complete-per-page"
+        : "incomplete"),
+    planned: options.cases.length,
+    counts: options.counts,
+    cases: options.cases,
+    publicationStatus: "not-published",
+  };
+}
+
+export async function writeResult(
+  options: Parameters<typeof buildResultPayload>[0],
+): Promise<void> {
+  await writeJSON(path.join(options.runDir, "result.json"), buildResultPayload(options));
 }

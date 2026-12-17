@@ -1,20 +1,18 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { BundleMeta } from "./bundle.ts";
-import { attachCapture } from "./capture/attach.ts";
 import {
   buildCaseReplay,
-  formatBytes,
-  formatRunId,
-  resolveTargetConfig,
   writeResult,
-} from "./check.ts";
-import { VERB_CAPS_MS, withCap } from "./proc.ts";
+  type BundleMeta,
+} from "./bundle.ts";
+import { attachCapture } from "./capture/attach.ts";
+import { VERB_CAPS_MS, formatBytes, formatRunId, withCap } from "./proc.ts";
 import {
   gitIdentity,
   inside,
   launchChromium,
   resolvePlaywright,
+  resolveTargetConfig,
   rrwebAssets,
 } from "./project.ts";
 

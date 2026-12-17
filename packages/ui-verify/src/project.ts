@@ -2,11 +2,13 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { Browser, BrowserType } from "@playwright/test";
 import { writeJSON } from "./fsutil.ts";
-import { command, hash, isErrnoCode, readJSON } from "./proc.ts";
+import { command, freePort, hash, isErrnoCode, readJSON, spawnOwned } from "./proc.ts";
 import {
+  errorMessage,
   packageVersionSchema,
   parse,
   projectConfigSchema,
@@ -307,4 +309,138 @@ export async function gitIdentity(root: string): Promise<Identity> {
     dirty: Boolean(diff.stdout) || Boolean(Object.keys(files).length),
     diffHash: hash(JSON.stringify({ diff: diff.stdout, files })),
   };
+}
+
+export interface AppTarget {
+  root: string;
+  serve?: string | string[];
+  readyUrl: string;
+  identityHeader?: string;
+  serverTimeoutMs: number;
+  runId: string;
+  explicitUrl?: string;
+  signal?: AbortSignal;
+}
+
+export function appTargetForConfig(options: {
+  root: string;
+  config: ProjectConfig;
+  runId: string;
+  explicitUrl?: string;
+  signal?: AbortSignal;
+}): AppTarget {
+  return {
+    root: options.root,
+    serve: options.config.serve,
+    readyUrl: options.config.readyUrl,
+    identityHeader: options.config.identityHeader,
+    serverTimeoutMs: options.config.serverTimeoutMs,
+    runId: options.runId,
+    ...(options.explicitUrl !== undefined ? { explicitUrl: options.explicitUrl } : {}),
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  };
+}
+
+export async function resolveTargetConfig(options: {
+  root?: string;
+  configPath?: string;
+  explicitUrl?: string;
+}): Promise<{ root: string; config: ProjectConfig }> {
+  if (options.configPath) {
+    const loaded = await loadProjectConfig(options.configPath);
+    return { root: loaded.root, config: loaded.config };
+  }
+  const dir = path.resolve(options.root ?? process.cwd());
+  try {
+    const loaded = await loadProjectConfig(dir);
+    return { root: loaded.root, config: loaded.config };
+  } catch (error) {
+    if (options.explicitUrl && errorMessage(error).includes("Missing ui-verify.json")) {
+      const realRoot = await fs.realpath(dir);
+      return {
+        root: realRoot,
+        config: parseProjectConfig({}, realRoot),
+      };
+    }
+    throw error;
+  }
+}
+
+/** Starts an owned server on an ephemeral port, waits for readiness + identity header, runs `work`, and always stops it. */
+export async function withApp<T>(
+  target: AppTarget,
+  work: (baseURL: string, serverPid?: number) => Promise<T>,
+): Promise<T> {
+  if (target.explicitUrl) {
+    return work(target.explicitUrl.replace(/\/$/, ""), undefined);
+  }
+  if (!target.serve) {
+    throw new Error("Configure serve in ui-verify.json or pass --url URL");
+  }
+  const port = await freePort();
+  const { baseURL, readyURL } = resolveReadyUrl(target.readyUrl, port);
+  const expanded = expandCommand(target.serve, { PORT: port });
+  const server = spawnOwned({
+    command: expanded,
+    cwd: target.root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      UI_VERIFY_RUN_ID: target.runId,
+    },
+    stdio: "pipe",
+  });
+
+  try {
+    const deadline = Date.now() + target.serverTimeoutMs;
+    let ready = false;
+    let lastProbeError = "";
+    while (Date.now() < deadline) {
+      if (target.signal?.aborted) {
+        throw new Error("Aborted before server readiness");
+      }
+      if (server.launchError) {
+        throw server.launchError;
+      }
+      if (server.exitCode !== null || server.signalCode !== null) {
+        const tail = server.tail();
+        throw new Error(
+          `Owned server exited (${server.exitCode ?? server.signalCode}) before readiness${tail ? `:\n${tail}` : ""}`,
+        );
+      }
+      let response: Response | undefined;
+      try {
+        response = await fetch(readyURL, {
+          signal: AbortSignal.timeout(1500),
+          redirect: "error",
+        });
+      } catch (error) {
+        lastProbeError = errorMessage(error);
+      }
+      if (response) {
+        if (response.ok) {
+          if (
+            target.identityHeader &&
+            response.headers.get(target.identityHeader) !== target.runId
+          ) {
+            throw new Error(`Server run identity mismatch on header ${target.identityHeader}`);
+          }
+          ready = true;
+          break;
+        }
+        lastProbeError = `HTTP ${response.status}`;
+      }
+      await sleep(150);
+    }
+    if (!ready) {
+      const tail = server.tail();
+      const reason = lastProbeError ? ` (${lastProbeError})` : "";
+      throw new Error(
+        `Server did not answer at ${readyURL} within ${Math.round(target.serverTimeoutMs / 1000)}s${reason}${tail ? `:\n${tail}` : ""}`,
+      );
+    }
+    return await work(baseURL, server.pid);
+  } finally {
+    await server.stop();
+  }
 }

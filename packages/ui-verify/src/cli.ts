@@ -4,10 +4,17 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { trimErrorDetail } from "./capture/reporter.ts";
-import { formatBytes, runCheck } from "./check.ts";
+import { runCheck } from "./check.ts";
 import { runLook } from "./look.ts";
 import { packageVideo } from "./media.ts";
-import { VERB_CAPS_MS, command, isErrnoCode, isShuttingDown, withCap } from "./proc.ts";
+import {
+  VERB_CAPS_MS,
+  command,
+  formatBytes,
+  isErrnoCode,
+  isShuttingDown,
+  withCap,
+} from "./proc.ts";
 import {
   initProjectConfig,
   loadProjectConfig,
