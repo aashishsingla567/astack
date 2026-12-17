@@ -4,7 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { trimErrorDetail } from "./capture/reporter.ts";
-import { formatBytes, runCheck, runLook, runRecord } from "./check.ts";
+import { formatBytes, runCheck } from "./check.ts";
+import { runLook } from "./look.ts";
 import { packageVideo } from "./media.ts";
 import { VERB_CAPS_MS, command, isErrnoCode, withCap } from "./proc.ts";
 import {
@@ -14,6 +15,7 @@ import {
   rrwebAssets,
 } from "./project.ts";
 import { publish } from "./publish.ts";
+import { runRecord } from "./record.ts";
 import { errorMessage } from "./schema.ts";
 
 type DoctorTarget = "check" | "video" | "publish" | "walkthrough";

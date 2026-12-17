@@ -4,7 +4,6 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { readBundleMeta, type BundleMeta } from "./bundle.ts";
-import { attachCapture } from "./capture/attach.ts";
 import type { OverlayConfigOptions } from "./capture/overlay.ts";
 import { trimErrorDetail } from "./capture/reporter.ts";
 import { writeJSON } from "./fsutil.ts";
@@ -24,7 +23,6 @@ import {
   findPlaywrightConfig,
   gitIdentity,
   inside,
-  launchChromium,
   loadProjectConfig,
   parseProjectConfig,
   resolvePlaywright,
@@ -32,7 +30,7 @@ import {
   rrwebAssets,
   type ProjectConfig,
 } from "./project.ts";
-import { errorMessage, isRecord, parse } from "./schema.ts";
+import { errorMessage, parse } from "./schema.ts";
 import {
   verdictRecordSchema,
   type Identity,
@@ -80,7 +78,7 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatRunId(now = new Date()): string {
+export function formatRunId(now = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp =
     `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}` +
@@ -111,19 +109,43 @@ export function renderCheckVerdicts(options: {
   let failed = 0;
   let skipped = 0;
   let interrupted = false;
+  let totalBytes = 0;
   const titlesByCaseId = new Map<string, string[]>();
+  const duplicateIds = new Set<string>();
+  const bundleProblems: string[] = [];
 
-  const pushDetail = (error: string | undefined) => {
-    if (!error) return;
-    for (const detailLine of trimErrorDetail(error).split("\n").filter(Boolean)) {
-      lines.push(`    ${detailLine}`);
+  const pushBlock = (text: string | undefined, headPrefix?: string) => {
+    if (!text) return;
+    const blockLines = trimErrorDetail(text).split("\n").filter(Boolean);
+    if (blockLines.length === 0) return;
+    if (headPrefix) {
+      lines.push(`${headPrefix} ${blockLines[0] ?? ""}`);
+      for (const extra of blockLines.slice(1)) lines.push(`    ${extra}`);
+    } else {
+      for (const detailLine of blockLines) lines.push(`    ${detailLine}`);
     }
   };
 
   for (const t of tests) {
     const existing = titlesByCaseId.get(t.caseId);
-    if (existing) existing.push(t.title);
-    else titlesByCaseId.set(t.caseId, [t.title]);
+    if (existing) {
+      existing.push(t.title);
+      duplicateIds.add(t.caseId);
+    } else {
+      titlesByCaseId.set(t.caseId, [t.title]);
+    }
+
+    const bundle = options.bundles.get(t.caseId);
+    if (bundle) {
+      totalBytes += bundle.bytes;
+      if (bundle.status === "truncated") {
+        const at = bundle.atMs !== undefined ? ` at ${bundle.atMs} ms` : "";
+        bundleProblems.push(`Capture bundle for ${t.title} was truncated${at}`);
+      } else if (bundle.status === "error") {
+        const detail = bundle.captureErrors.join("; ") || "capture error";
+        bundleProblems.push(`Capture error for ${t.title}: ${detail}`);
+      }
+    }
 
     if (t.status === "passed") {
       passed++;
@@ -133,7 +155,7 @@ export function renderCheckVerdicts(options: {
     if (t.status === "skipped") {
       skipped++;
       lines.push(`SKIP ${t.title}`);
-      pushDetail(t.error);
+      pushBlock(t.error);
       continue;
     }
     if (t.status === "interrupted") {
@@ -142,46 +164,19 @@ export function renderCheckVerdicts(options: {
     failed++;
     const suffix = t.status === "timedOut" ? " (timed out)" : "";
     lines.push(`FAIL ${t.title}${suffix}`);
-    pushDetail(t.error);
+    pushBlock(t.error);
   }
 
-  let totalBytes = 0;
-  const bundleProblems: string[] = [];
-  for (const t of tests) {
-    const bundle = options.bundles.get(t.caseId);
-    if (!bundle) continue;
-    totalBytes += bundle.bytes;
-    if (bundle.status === "truncated") {
-      const at = bundle.atMs !== undefined ? ` at ${bundle.atMs} ms` : "";
-      bundleProblems.push(`Capture bundle for ${t.title} was truncated${at}`);
-    } else if (bundle.status === "error") {
-      const detail = bundle.captureErrors.join("; ") || "capture error";
-      bundleProblems.push(`Capture error for ${t.title}: ${detail}`);
-    }
-  }
-
-  const duplicateProblems: string[] = [];
-  for (const [caseId, titles] of titlesByCaseId) {
-    if (titles.length > 1) {
-      duplicateProblems.push(`Duplicate case id "${caseId}" shared by: ${titles.join(", ")}`);
-    }
-  }
-
+  const duplicateProblems = [...duplicateIds].map(
+    (caseId) =>
+      `Duplicate case id "${caseId}" shared by: ${(titlesByCaseId.get(caseId) ?? []).join(", ")}`,
+  );
   const allErrors = [...runnerErrors, ...duplicateProblems, ...bundleProblems];
-  if (tests.length === 0 && allErrors.length === 0) {
-    allErrors.push("no tests found");
-  }
-  if (interrupted) {
-    allErrors.push("test run was interrupted");
-  }
+  if (tests.length === 0 && allErrors.length === 0) allErrors.push("no tests found");
+  if (interrupted) allErrors.push("test run was interrupted");
 
   for (const err of allErrors) {
-    const errLines = trimErrorDetail(err).split("\n").filter(Boolean);
-    if (errLines.length === 0) continue;
-    lines.push(`ERROR ${errLines[0] ?? ""}`);
-    for (const extra of errLines.slice(1)) {
-      lines.push(`    ${extra}`);
-    }
+    pushBlock(err, "ERROR");
   }
 
   const caseCount = tests.length;
@@ -222,6 +217,25 @@ export interface AppTarget {
   runId: string;
   explicitUrl?: string;
   signal?: AbortSignal;
+}
+
+export function appTargetForConfig(options: {
+  root: string;
+  config: ProjectConfig;
+  runId: string;
+  explicitUrl?: string;
+  signal?: AbortSignal;
+}): AppTarget {
+  return {
+    root: options.root,
+    serve: options.config.serve,
+    readyUrl: options.config.readyUrl,
+    identityHeader: options.config.identityHeader,
+    serverTimeoutMs: options.config.serverTimeoutMs,
+    runId: options.runId,
+    ...(options.explicitUrl !== undefined ? { explicitUrl: options.explicitUrl } : {}),
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  };
 }
 
 /** Starts an owned server on an ephemeral port, waits for readiness + identity header, runs `work`, and always stops it. */
@@ -266,11 +280,16 @@ export async function withApp<T>(
           `Owned server exited (${server.exitCode ?? server.signalCode}) before readiness${tail ? `:\n${tail}` : ""}`,
         );
       }
+      let response: Response | undefined;
       try {
-        const response = await fetch(readyURL, {
+        response = await fetch(readyURL, {
           signal: AbortSignal.timeout(1500),
           redirect: "error",
         });
+      } catch (error) {
+        lastProbeError = errorMessage(error);
+      }
+      if (response) {
         if (response.ok) {
           if (
             target.identityHeader &&
@@ -282,12 +301,6 @@ export async function withApp<T>(
           break;
         }
         lastProbeError = `HTTP ${response.status}`;
-      } catch (error) {
-        const msg = errorMessage(error);
-        if (msg.startsWith("Server run identity mismatch")) {
-          throw error;
-        }
-        lastProbeError = msg;
       }
       await sleep(150);
     }
@@ -324,7 +337,7 @@ export interface CheckResult {
   verdicts: VerdictRecord[];
 }
 
-async function resolveTargetConfig(options: {
+export async function resolveTargetConfig(options: {
   root?: string;
   configPath?: string;
   explicitUrl?: string;
@@ -420,6 +433,20 @@ export function buildCaseReplay(options: {
   };
 }
 
+const VERDICT_OUTCOME = {
+  passed: "passed",
+  skipped: "skipped",
+  interrupted: "cancelled",
+  failed: "failed",
+  timedOut: "failed",
+} as const satisfies Record<VerdictTestRecord["status"], string>;
+
+const EXIT_EXECUTION_STATUS = {
+  0: "passed",
+  1: "incomplete-or-failed",
+  2: "unverified",
+} as const satisfies Record<0 | 1 | 2, "passed" | "incomplete-or-failed" | "unverified">;
+
 export async function summarizeCheckCases(
   records: readonly VerdictRecord[],
   runDir: string,
@@ -450,18 +477,10 @@ export async function summarizeCheckCases(
         errors.push(`Invalid bundle metadata for ${record.title}: ${errorMessage(metaError)}`);
       }
     }
-    const outcome =
-      record.status === "passed"
-        ? "passed"
-        : record.status === "skipped"
-          ? "skipped"
-          : record.status === "interrupted"
-            ? "cancelled"
-            : "failed";
     cases.push({
       id: record.caseId,
       title: record.title,
-      outcome,
+      outcome: VERDICT_OUTCOME[record.status],
       evidenceStatus,
       ...(replay !== undefined ? { replay } : {}),
     });
@@ -514,7 +533,7 @@ export function buildResultPayload(options: {
   };
 }
 
-async function writeResult(
+export async function writeResult(
   options: Parameters<typeof buildResultPayload>[0],
 ): Promise<void> {
   await writeJSON(path.join(options.runDir, "result.json"), buildResultPayload(options));
@@ -547,16 +566,13 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
 
   const execute = async (signal?: AbortSignal) => {
     await withApp(
-      {
+      appTargetForConfig({
         root,
-        serve: config.serve,
-        readyUrl: config.readyUrl,
-        identityHeader: config.identityHeader,
-        serverTimeoutMs: config.serverTimeoutMs,
+        config,
         runId,
         explicitUrl: options.explicitUrl,
         signal,
-      },
+      }),
       async (baseURL) => {
         await fs.writeFile(
           overlayPath,
@@ -619,17 +635,28 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     );
   };
 
-  const unregisterInterruptCleanup = registerInterruptCleanup(async () => {
-    await fs.rm(overlayPath, { force: true });
-    await writeResult({
+  const saveResult = (extra: {
+    testFiles: Record<string, string>;
+    executionStatus: "passed" | "incomplete-or-failed" | "unverified";
+    evidenceStatus?: "complete-per-page" | "incomplete";
+    counts: { passed: number; failed: number; skipped: number };
+    cases: ResultCaseEntry[];
+  }) =>
+    writeResult({
       runDir,
       runId,
       root,
       startedAt,
       identity,
-      testFiles: {},
       playwrightVersion: pw.version,
       rrwebVersion: assets.version,
+      ...extra,
+    });
+
+  const unregisterInterruptCleanup = registerInterruptCleanup(async () => {
+    await fs.rm(overlayPath, { force: true });
+    await saveResult({
+      testFiles: {},
       executionStatus: "unverified",
       evidenceStatus: "incomplete",
       counts: { passed: 0, failed: 0, skipped: 0 },
@@ -700,21 +727,9 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     testFiles[rel] = hash(await fs.readFile(resolved));
   }
 
-  await writeResult({
-    runDir,
-    runId,
-    root,
-    startedAt,
-    identity,
+  await saveResult({
     testFiles,
-    playwrightVersion: pw.version,
-    rrwebVersion: assets.version,
-    executionStatus:
-      rendered.exitCode === 0
-        ? "passed"
-        : rendered.exitCode === 1
-          ? "incomplete-or-failed"
-          : "unverified",
+    executionStatus: EXIT_EXECUTION_STATUS[rendered.exitCode],
     counts: rendered.counts,
     cases: summarized.cases,
   });
@@ -729,306 +744,4 @@ export async function runCheck(options: CheckOptions = {}): Promise<CheckResult>
     identity,
     verdicts: parsedVerdicts.records,
   };
-}
-
-export interface LookOptions {
-  root?: string;
-  configPath?: string;
-  targetPath: string;
-  maxLines?: number;
-  explicitUrl?: string;
-  capMs?: number | null;
-}
-
-export interface LookResult {
-  url: string;
-  grids: Array<{ name: string; rows: string | null; columns: string[] }>;
-  snapshotLines: string[];
-  truncatedCount: number;
-  lines: string[];
-  text: string;
-}
-
-/** Opens `targetPath` against the owned app server and prints its ARIA snapshot and grid summary. */
-export async function runLook(options: LookOptions): Promise<LookResult> {
-  const capMs = options.capMs === undefined ? VERB_CAPS_MS.look : options.capMs;
-  const maxLines = options.maxLines ?? 120;
-  const { root, config } = await resolveTargetConfig(options);
-  const runId = formatRunId();
-
-  return withCap(capMs, async (signal) =>
-    withApp(
-      {
-        root,
-        serve: config.serve,
-        readyUrl: config.readyUrl,
-        identityHeader: config.identityHeader,
-        serverTimeoutMs: config.serverTimeoutMs,
-        runId,
-        explicitUrl: options.explicitUrl,
-        signal,
-      },
-      async (baseURL) => {
-        const browser = await launchChromium(root);
-        try {
-          const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-          await page.goto(new URL(options.targetPath, baseURL).href, { waitUntil: "load" });
-          let networkIdleTimedOut = false;
-          try {
-            await page.waitForLoadState("networkidle", { timeout: 2500 });
-          } catch (error) {
-            if (error instanceof Error && error.name === "TimeoutError") {
-              networkIdleTimedOut = true;
-            } else {
-              throw error;
-            }
-          }
-          const rawGrids: unknown = await page.evaluate(() =>
-            [...document.querySelectorAll('[role="grid"]')].map((g) => ({
-              name: g.getAttribute("aria-label") ?? "",
-              rows: g.getAttribute("aria-rowcount"),
-              columns: [...g.querySelectorAll('[role="columnheader"]')].map((h) =>
-                h instanceof HTMLElement ? h.innerText.trim() : (h.textContent ?? "").trim(),
-              ),
-            })),
-          );
-          const grids: LookResult["grids"] = Array.isArray(rawGrids)
-            ? rawGrids.flatMap((item) => {
-                if (!isRecord(item) || typeof item.name !== "string") return [];
-                const rows = typeof item.rows === "string" ? item.rows : null;
-                const columns = Array.isArray(item.columns)
-                  ? item.columns.filter((c): c is string => typeof c === "string")
-                  : [];
-                return [{ name: item.name, rows, columns }];
-              })
-            : [];
-
-          const tree = (await page.locator("body").ariaSnapshot()).split("\n");
-          const shown = tree.slice(0, maxLines);
-          const truncatedCount = Math.max(0, tree.length - shown.length);
-          const lines = [
-            `PAGE ${page.url()}`,
-            ...grids.map(
-              (g) =>
-                `GRID${g.name ? ` "${g.name}"` : ""}: ${g.rows ?? "unknown"} rows including the header; columns ${g.columns.join(", ")}.`,
-            ),
-            ...shown,
-            ...(truncatedCount > 0
-              ? [`NOTE ${truncatedCount} more lines; pass --max-lines to see them.`]
-              : []),
-            ...(networkIdleTimedOut
-              ? ["NOTE networkidle wait timed out after 2500 ms; page may still have open requests."]
-              : []),
-            `RESULT 1 page, ${grids.length} ${grids.length === 1 ? "grid" : "grids"}`,
-          ];
-          return {
-            url: page.url(),
-            grids,
-            snapshotLines: shown,
-            truncatedCount,
-            lines,
-            text: lines.join("\n"),
-          };
-        } finally {
-          await browser.close();
-        }
-      },
-    ),
-  );
-}
-
-export interface RecordOptions {
-  url: string;
-  outDir?: string;
-  root?: string;
-  configPath?: string;
-  headless?: boolean;
-  capMs?: number | null;
-}
-
-export interface RecordResult {
-  runId: string;
-  runDir?: string;
-  bundleDir: string;
-  url: string;
-  events: number;
-  documents: number;
-  status: string;
-  lines: string[];
-  text: string;
-}
-
-/** Launches Chromium with the unmasked recorder attached and records until closed or signalled. */
-export async function runRecord(options: RecordOptions): Promise<RecordResult> {
-  const parsedUrl = new URL(options.url);
-  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-    throw new Error("record --url requires an http:// or https:// URL");
-  }
-  const { root, config } = await resolveTargetConfig({
-    root: options.root,
-    configPath: options.configPath,
-    explicitUrl: options.url,
-  });
-  const pw = resolvePlaywright(root);
-  const assets = rrwebAssets();
-  const capMs = options.capMs === undefined ? VERB_CAPS_MS.record : options.capMs;
-  const runId = formatRunId();
-  let runDir: string | undefined;
-  let bundleDir: string;
-  if (options.outDir) {
-    bundleDir = path.resolve(options.outDir);
-  } else {
-    runDir = inside(root, path.join(config.artifactsDir, runId));
-    bundleDir = path.join(runDir, "cases/manual");
-  }
-  const startedAt = new Date().toISOString();
-  const identity = await gitIdentity(root);
-
-  return withCap(capMs, async (signal) => {
-    const browser = await launchChromium(root, {
-      headless: options.headless ?? false,
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    });
-    const context = await browser.newContext();
-    const capture = await attachCapture(context, {
-      bundleDir,
-      caseId: "manual",
-      runId,
-      source: "manual",
-      head: identity.head ?? undefined,
-      testedIdentity: identity,
-    });
-
-    let disconnected = false;
-    let resolveDone: (() => void) | undefined;
-    const donePromise = new Promise<void>((resolve) => {
-      resolveDone = resolve;
-    });
-
-    const finish = () => {
-      resolveDone?.();
-    };
-    browser.once("disconnected", () => {
-      disconnected = true;
-      finish();
-    });
-
-    let interrupted = false;
-    let finalizing = false;
-    const notes: string[] = [];
-    const handleInterrupt = (label: string) => {
-      if (finalizing) {
-        notes.push(`NOTE Finalizing recording; ignoring ${label}.`);
-        return;
-      }
-      interrupted = true;
-      finish();
-    };
-    const onAbort = () => handleInterrupt("abort");
-    const onRecordSignal = (sig: NodeJS.Signals) => handleInterrupt(sig);
-    signal.addEventListener("abort", onAbort, { once: true });
-    const recordSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-    for (const sig of recordSignals) {
-      process.on(sig, onRecordSignal);
-    }
-
-    const page = await context.newPage();
-    const checkPagesClosed = () => {
-      if (context.pages().length === 0) finish();
-    };
-    context.on("page", (p) => {
-      p.once("close", checkPagesClosed);
-    });
-    page.once("close", checkPagesClosed);
-
-    let failed = false;
-    let finalMeta: BundleMeta | undefined;
-    try {
-      let navError: unknown;
-      const gotoPromise = page.goto(parsedUrl.href).catch((error: unknown) => {
-        navError = error;
-      });
-      await Promise.race([gotoPromise, donePromise]);
-      if (navError !== undefined && !interrupted) {
-        throw navError;
-      }
-      if (!interrupted && !disconnected) {
-        await donePromise;
-      }
-    } catch (error) {
-      failed = true;
-      throw error;
-    } finally {
-      finalizing = true;
-      try {
-        finalMeta = await capture.stop({
-          skipPageEvaluate: disconnected || !browser.isConnected(),
-        });
-        if (!disconnected && browser.isConnected()) {
-          await browser.close();
-        }
-        if (runDir) {
-          const metaBytes = await fs.readFile(capture.metaPath);
-          const built = buildCaseReplay({
-            bundleDir,
-            runDir,
-            meta: finalMeta,
-            metaBytes,
-          });
-          const ok = !failed && !signal.aborted && finalMeta.status === "recorded";
-          await writeResult({
-            runDir,
-            runId,
-            root,
-            startedAt,
-            identity,
-            testFiles: {},
-            playwrightVersion: pw.version,
-            rrwebVersion: assets.version,
-            executionStatus: ok ? "passed" : "unverified",
-            counts: ok ? { passed: 1, failed: 0, skipped: 0 } : { passed: 0, failed: 1, skipped: 0 },
-            cases: [
-              {
-                id: "manual",
-                title: "manual",
-                outcome: ok ? "passed" : "failed",
-                evidenceStatus: built.evidenceStatus,
-                replay: built.replay,
-              },
-            ],
-          });
-        }
-      } finally {
-        signal.removeEventListener("abort", onAbort);
-        for (const sig of recordSignals) {
-          process.off(sig, onRecordSignal);
-        }
-      }
-    }
-
-    if (!finalMeta) {
-      throw new Error("Capture did not produce bundle metadata");
-    }
-    const totalEvents = finalMeta.documents.reduce((sum, d) => sum + d.events, 0);
-    const totalBytes = finalMeta.documents.reduce((sum, d) => sum + d.bytes, 0);
-    const lines = [
-      ...notes,
-      ...(runDir ? [`RUN ${path.relative(root, runDir) || runDir}  1 case, ${formatBytes(totalBytes)}`] : []),
-      `FILE ${bundleDir}`,
-      `RESULT ${finalMeta.status}: ${finalMeta.documents.length} documents, ${totalEvents} events`,
-    ];
-    return {
-      runId,
-      ...(runDir !== undefined ? { runDir } : {}),
-      bundleDir,
-      url: parsedUrl.href,
-      events: totalEvents,
-      documents: finalMeta.documents.length,
-      status: finalMeta.status,
-      lines,
-      text: lines.join("\n"),
-    };
-  });
 }
