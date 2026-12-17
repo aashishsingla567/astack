@@ -121,12 +121,10 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   const drift = await readState();
   drift.pr.head.sha = "new-head";
   await writeJSON(state, drift);
-  const candidate = await publish(first, "https://github.com/owner/repo/pull/1", {
-    allowCandidate: true,
-  });
-  assert.equal(candidate.status, "already-published");
-  assert.ok((await readState()).comments[0]?.body.includes("Local candidate evidence"));
-  assert.ok((await readState()).comments[0]?.body.includes("Self-contained rrweb evidence"));
+  await assert.rejects(
+    publish(first, "https://github.com/owner/repo/pull/1"),
+    /not a clean verification/,
+  );
   drift.pr.head.sha = "abc123";
   drift.comments = (await readState()).comments;
   await writeJSON(state, drift);

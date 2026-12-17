@@ -1,9 +1,10 @@
 #!/usr/bin/env node
+import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { trimErrorDetail } from "./capture/reporter.ts";
-import { runCheck, runLook, runRecord } from "./check.ts";
+import { formatBytes, runCheck, runLook, runRecord } from "./check.ts";
 import { packageVideo } from "./media.ts";
 import { VERB_CAPS_MS, command, isErrnoCode, withCap } from "./proc.ts";
 import {
@@ -29,31 +30,10 @@ interface VerbSpec {
   run: (args: string[]) => Promise<VerbResult>;
 }
 
-const HELP_TEXT = `ui-verify 0.1.0
-
-Usage: ui-verify <verb> [options]
-
-Verbs:
-  check [files...] [--grep PATTERN] [--url URL] [--config FILE] [--root DIR]
-      Run Playwright tests with recording on and print verdict lines.
-  look [path] [--url URL] [--config FILE] [--root DIR] [--max-lines N]
-      Open a page against the owned server and print its ARIA tree and grids.
-  record --url URL [--out DIR] [--root DIR]
-      Open headed Chromium with recording attached until closed or SIGINT.
-  init [dir] [--root DIR]
-      Draft ui-verify.json in the project directory.
-  doctor [--for check|video|publish|walkthrough] [--root DIR]
-      Verify the runtime and external tools needed for a verb.
-  video <run> [--timing skip-idle|real] [--fps N] [--dpr N] [--max-bytes N] [--keep-debug]
-      Render review.mp4 and review.json from a recorded run directory.
-  open <run|file>
-      Open a rendered review video locally (for humans).
-  publish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]
-      Upload review.mp4 and update one evidence comment on a GitHub PR.
-  clean [target] [--bundles] [--root DIR] [--run DIR]
-      Delete rendered media (or full run bundles with --bundles).
-
-Global options: --json (print one JSON object), -h/--help`;
+const GLOBAL_OPTIONS = {
+  json: { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+} as const;
 
 function parsePositiveInt(raw: string, flag: string, min = 1, max?: number): number {
   const value = Number(raw);
@@ -67,12 +47,6 @@ function parsePositiveInt(raw: string, flag: string, min = 1, max?: number): num
 function requiredOption(value: string | undefined, flag: string): string {
   if (!value) throw new Error(`--${flag} is required`);
   return value;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 async function probeBinary(
@@ -95,14 +69,26 @@ async function probeBinary(
   }
 }
 
+const EXTRA_TOOLS: Record<DoctorTarget, ReadonlyArray<readonly [string, string[]]>> = {
+  check: [],
+  video: [
+    ["ffmpeg", ["-version"]],
+    ["ffprobe", ["-version"]],
+  ],
+  walkthrough: [
+    ["ffmpeg", ["-version"]],
+    ["ffprobe", ["-version"]],
+  ],
+  publish: [["gh", ["--version"]]],
+};
+
 async function runDoctor(args: string[]): Promise<VerbResult> {
   const { values } = parseArgs({
     args,
     options: {
       for: { type: "string" },
       root: { type: "string" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: false,
     strict: true,
@@ -121,52 +107,42 @@ async function runDoctor(args: string[]): Promise<VerbResult> {
 
   return withCap(VERB_CAPS_MS.doctor, async () => {
     const checks: Array<{ name: string; ok: boolean; detail: string }> = [];
-    const node = await probeBinary("node", ["--version"]);
-    checks.push({
-      name: "node",
-      ok: node.available,
-      detail: node.available ? (node.version ?? process.version) : (node.detail ?? "not found"),
-    });
-
-    if (target !== "publish") {
-      try {
-        const assets = rrwebAssets();
-        await fs.access(assets.scriptPath);
-        await fs.access(assets.stylePath);
-        await fs.access(assets.notices);
-        checks.push({ name: "rrweb", ok: true, detail: assets.version });
-      } catch (error) {
-        checks.push({ name: "rrweb", ok: false, detail: errorMessage(error) });
-      }
-
-      try {
-        const pw = resolvePlaywright(root);
-        const browserPath = pw.chromium.executablePath();
-        await fs.access(browserPath);
-        checks.push({ name: "playwright", ok: true, detail: `${pw.version} (chromium)` });
-      } catch (error) {
-        checks.push({ name: "playwright", ok: false, detail: errorMessage(error) });
-      }
-    }
-
-    if (target === "video" || target === "walkthrough") {
-      for (const tool of ["ffmpeg", "ffprobe"] as const) {
-        const res = await probeBinary(tool, ["-version"]);
-        checks.push({
-          name: tool,
-          ok: res.available,
-          detail: res.available ? (res.version ?? "available") : (res.detail ?? "not found"),
-        });
-      }
-    }
-
-    if (target === "publish") {
-      const gh = await probeBinary("gh", ["--version"]);
+    const addBinary = async (name: string, probeArgs: string[]) => {
+      const res = await probeBinary(name, probeArgs);
       checks.push({
-        name: "gh",
-        ok: gh.available,
-        detail: gh.available ? (gh.version ?? "available") : (gh.detail ?? "not found"),
+        name,
+        ok: res.available,
+        detail: res.available ? (res.version ?? "available") : (res.detail ?? "not found"),
       });
+      return res;
+    };
+    const addCheck = async (name: string, probe: () => Promise<string> | string) => {
+      try {
+        checks.push({ name, ok: true, detail: await probe() });
+      } catch (error) {
+        checks.push({ name, ok: false, detail: errorMessage(error) });
+      }
+    };
+
+    const node = await addBinary("node", ["--version"]);
+    if (target !== "publish") {
+      await addCheck("rrweb", async () => {
+        const assets = rrwebAssets();
+        await Promise.all([
+          fs.access(assets.scriptPath),
+          fs.access(assets.stylePath),
+          fs.access(assets.notices),
+        ]);
+        return assets.version;
+      });
+      await addCheck("playwright", async () => {
+        const pw = resolvePlaywright(root);
+        await fs.access(pw.chromium.executablePath());
+        return `${pw.version} (chromium)`;
+      });
+    }
+    for (const [tool, probeArgs] of EXTRA_TOOLS[target]) {
+      await addBinary(tool, probeArgs);
     }
 
     const passed = checks.filter((c) => c.ok).length;
@@ -200,18 +176,22 @@ async function runInit(args: string[]): Promise<VerbResult> {
     args,
     options: {
       root: { type: "string" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      serve: { type: "string" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: true,
     strict: true,
   });
   const root = path.resolve(values.root ?? positionals[0] ?? process.cwd());
   return withCap(VERB_CAPS_MS.init, async () => {
-    const created = await initProjectConfig(root);
+    const created = await initProjectConfig(root, {
+      ...(values.serve !== undefined ? { serve: values.serve } : {}),
+    });
     const lines = [
       `FILE ${created.configPath}`,
-      "NOTE Fill serve (with {PORT}) and identityHeader before running check.",
+      ...(created.config.serve
+        ? []
+        : ["NOTE Configure serve (with {PORT}) in ui-verify.json or pass --url to check."]),
       "RESULT 1 file created",
     ];
     return {
@@ -234,8 +214,7 @@ async function runLookVerb(args: string[]): Promise<VerbResult> {
       config: { type: "string" },
       root: { type: "string" },
       "max-lines": { type: "string" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: true,
     strict: true,
@@ -273,8 +252,7 @@ async function runCheckVerb(args: string[]): Promise<VerbResult> {
       url: { type: "string" },
       config: { type: "string" },
       root: { type: "string" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: true,
     strict: true,
@@ -308,8 +286,7 @@ async function runRecordVerb(args: string[]): Promise<VerbResult> {
       out: { type: "string" },
       root: { type: "string" },
       headless: { type: "boolean" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: false,
     strict: true,
@@ -345,11 +322,9 @@ async function runVideoVerb(args: string[]): Promise<VerbResult> {
       run: { type: "string" },
       timing: { type: "string" },
       fps: { type: "string" },
-      dpr: { type: "string" },
       "max-bytes": { type: "string" },
       "keep-debug": { type: "boolean" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: true,
     strict: true,
@@ -367,9 +342,6 @@ async function runVideoVerb(args: string[]): Promise<VerbResult> {
   }
   const fps =
     values.fps !== undefined ? parsePositiveInt(values.fps, "fps", 1, 60) : undefined;
-  if (values.dpr !== undefined) {
-    parsePositiveInt(values.dpr, "dpr", 1, 2);
-  }
   const maxBytes =
     values["max-bytes"] !== undefined
       ? parsePositiveInt(values["max-bytes"], "max-bytes", 100_000, 100_000_000)
@@ -421,10 +393,7 @@ async function resolveVideoPath(target: string): Promise<string> {
 async function runOpenVerb(args: string[]): Promise<VerbResult> {
   const { positionals } = parseArgs({
     args,
-    options: {
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
-    },
+    options: { ...GLOBAL_OPTIONS },
     allowPositionals: true,
     strict: true,
   });
@@ -460,11 +429,9 @@ async function runPublishVerb(args: string[]): Promise<VerbResult> {
     options: {
       run: { type: "string" },
       pr: { type: "string" },
-      "allow-candidate": { type: "boolean" },
       "allow-incomplete": { type: "boolean" },
       "max-upload-bytes": { type: "string" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: false,
     strict: true,
@@ -473,12 +440,11 @@ async function runPublishVerb(args: string[]): Promise<VerbResult> {
   const prUrl = requiredOption(values.pr, "pr");
   const maxUploadBytes =
     values["max-upload-bytes"] !== undefined
-      ? parsePositiveInt(values["max-upload-bytes"], "max-upload-bytes", 100_000, 100_000_000)
+      ? parsePositiveInt(values["max-upload-bytes"], "max-upload-bytes", 100_000, 100_000_00)
       : undefined;
 
   return withCap(VERB_CAPS_MS.publish, async () => {
     const receipt = await publish(runDir, prUrl, {
-      allowCandidate: values["allow-candidate"] === true,
       allowIncomplete: values["allow-incomplete"] === true,
       ...(maxUploadBytes !== undefined ? { maxUploadBytes } : {}),
     });
@@ -554,8 +520,7 @@ async function runCleanVerb(args: string[]): Promise<VerbResult> {
       bundles: { type: "boolean" },
       root: { type: "string" },
       run: { type: "string" },
-      json: { type: "boolean" },
-      help: { type: "boolean", short: "h" },
+      ...GLOBAL_OPTIONS,
     },
     allowPositionals: true,
     strict: true,
@@ -565,27 +530,26 @@ async function runCleanVerb(args: string[]): Promise<VerbResult> {
   return withCap(VERB_CAPS_MS.clean, async () => {
     const removed: string[] = [];
     const explicitRun = values.run ?? positionals[0];
+    let scanRoot: string | undefined;
     if (explicitRun && !values.root) {
       const target = path.resolve(explicitRun);
       if (await isRunDir(target)) {
         removed.push(...(await cleanSingleRun(target, bundles)));
       } else {
-        const artifactsRoot = await resolveArtifactsRoot(target);
-        const entries = await fs.readdir(artifactsRoot, { withFileTypes: true }).catch((error: unknown) => {
-          if (isErrnoCode(error, "ENOENT")) return [];
-          throw error;
-        });
-        for (const entry of entries) {
-          if (!entry.isDirectory()) continue;
-          removed.push(...(await cleanSingleRun(path.join(artifactsRoot, entry.name), bundles)));
-        }
+        scanRoot = target;
       }
     } else {
-      const artifactsRoot = await resolveArtifactsRoot(values.root ?? process.cwd());
-      const entries = await fs.readdir(artifactsRoot, { withFileTypes: true }).catch((error: unknown) => {
-        if (isErrnoCode(error, "ENOENT")) return [];
-        throw error;
-      });
+      scanRoot = values.root ?? process.cwd();
+    }
+
+    if (scanRoot !== undefined) {
+      const artifactsRoot = await resolveArtifactsRoot(scanRoot);
+      const entries = await fs.readdir(artifactsRoot, { withFileTypes: true }).catch(
+        (error: unknown): Dirent[] => {
+          if (isErrnoCode(error, "ENOENT")) return [];
+          throw error;
+        },
+      );
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         removed.push(...(await cleanSingleRun(path.join(artifactsRoot, entry.name), bundles)));
@@ -620,13 +584,13 @@ const VERBS = {
     run: runLookVerb,
   },
   record: {
-    summary: "Record a manual headed Chromium session",
-    usage: "record --url URL [--out DIR] [--root DIR]",
+    summary: "Record a manual Chromium session until closed or SIGINT",
+    usage: "record --url URL [--out DIR] [--root DIR] [--headless]",
     run: runRecordVerb,
   },
   init: {
     summary: "Draft ui-verify.json in a project",
-    usage: "init [dir] [--root DIR]",
+    usage: "init [dir] [--serve CMD] [--root DIR]",
     run: runInit,
   },
   doctor: {
@@ -636,17 +600,17 @@ const VERBS = {
   },
   video: {
     summary: "Render review.mp4 and review.json from a run",
-    usage: "video <run> [--timing skip-idle|real] [--fps N] [--dpr N] [--max-bytes N]",
+    usage: "video <run> [--timing skip-idle|real] [--fps N] [--max-bytes N] [--keep-debug]",
     run: runVideoVerb,
   },
   open: {
-    summary: "Open rendered review video locally",
+    summary: "Open rendered review video locally (for humans)",
     usage: "open <run|file>",
     run: runOpenVerb,
   },
   publish: {
     summary: "Publish review.mp4 to a GitHub PR",
-    usage: "publish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]",
+    usage: "publish --run DIR --pr FULL_URL [--allow-incomplete] [--max-upload-bytes N]",
     run: runPublishVerb,
   },
   clean: {
@@ -658,6 +622,19 @@ const VERBS = {
 
 function isVerbName(value: string): value is keyof typeof VERBS {
   return Object.hasOwn(VERBS, value);
+}
+
+function helpText(): string {
+  return [
+    "ui-verify 0.1.0",
+    "",
+    "Usage: ui-verify <verb> [options]",
+    "",
+    "Verbs:",
+    ...Object.values(VERBS).map((v) => `  ${v.usage}\n      ${v.summary}`),
+    "",
+    "Global options: --json (print one JSON object), -h/--help",
+  ].join("\n");
 }
 
 function formatErrorLines(message: string): string[] {
@@ -675,7 +652,7 @@ async function main(): Promise<void> {
   const rawArgs = process.argv.slice(2);
   const first = rawArgs[0];
   if (!first || first === "help" || first === "--help" || first === "-h") {
-    console.log(HELP_TEXT);
+    console.log(helpText());
     return;
   }
 
@@ -685,7 +662,7 @@ async function main(): Promise<void> {
       console.log(`ui-verify ${first}: ${VERBS[first].summary}\n\nUsage: ui-verify ${VERBS[first].usage}`);
       return;
     }
-    console.log(HELP_TEXT);
+    console.log(helpText());
     return;
   }
 

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { command, readJSON, writeJSON } from "../../src/proc.ts";
+import { loadProjectConfig } from "../../src/project.ts";
 import { array, boolean, literal, nullable, object, parse, string } from "../../src/schema.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -52,6 +53,8 @@ test("cli --help prints concise usage (<= 60 lines) and supported verbs", async 
   for (const verb of ["check", "look", "record", "init", "doctor", "video", "open", "publish", "clean"]) {
     assert.ok(result.stdout.includes(verb), `missing verb ${verb} in help`);
   }
+  assert.equal(result.stdout.includes("--dpr"), false);
+  assert.equal(result.stdout.includes("--allow-candidate"), false);
 });
 
 test("cli doctor --for check and --json report runtime and playwright prerequisites", async () => {
@@ -99,6 +102,8 @@ test("cli init drafts ui-verify.json and refuses overwrite", async () => {
   assert.equal(lines.at(-1), "RESULT 1 file created");
   const written = await readJSON(path.join(root, "ui-verify.json"));
   assert.equal(typeof written, "object");
+  const loaded = await loadProjectConfig(root);
+  assert.equal(loaded.config.readyUrl, "/");
 
   const second = await command([process.execPath, "run", cliPath, "init", root], {
     cwd: packageDir,
@@ -154,4 +159,16 @@ test("cli rejects unknown verbs and unknown flags with ERROR and RESULT", async 
   assert.equal(unknownFlag.code, 2);
   const parsed: unknown = JSON.parse(unknownFlag.stdout);
   assert.equal(typeof parsed, "object");
+
+  for (const removedFlag of [
+    ["video", "/tmp/unused-run", "--dpr", "2"],
+    ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--allow-candidate"],
+  ]) {
+    const res = await command([process.execPath, "run", cliPath, ...removedFlag], {
+      cwd: packageDir,
+      allowFailure: true,
+    });
+    assert.equal(res.code, 2);
+    assert.match(res.stdout, /^ERROR /m);
+  }
 });

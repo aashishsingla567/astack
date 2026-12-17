@@ -94,9 +94,8 @@ export function commentBody(
   videoReference: string,
   marker: string,
 ): string {
-  const candidate = result.identity.dirty || result.identity.head !== pr.head.sha;
   const contractPart = result.contractHash ? `; contract: \`${result.contractHash}\`` : "";
-  return `${marker}\n<!-- ui-verify:run:${result.id} -->\n<!-- ui-verify:video:${review.sha256} -->\nUI verification: **${result.executionStatus}**; evidence: **${result.evidenceStatus}**.\n\n${candidate ? "**Local candidate evidence; this does not verify the PR head.**\n\n" : ""}Tested commit: \`${result.identity.head ?? "outside-git"}\`; PR head at publication: \`${pr.head.sha}\`.${result.identity.dirty ? ` Working diff: \`${result.identity.diffHash}\`.` : ""}\n\nRun: \`${result.id}\`${contractPart}.\n\n${result.planned} planned: ${Object.entries(
+  return `${marker}\n<!-- ui-verify:run:${result.id} -->\n<!-- ui-verify:video:${review.sha256} -->\nUI verification: **${result.executionStatus}**; evidence: **${result.evidenceStatus}**.\n\nTested commit: \`${result.identity.head ?? "outside-git"}\`; PR head at publication: \`${pr.head.sha}\`.${result.identity.dirty ? ` Working diff: \`${result.identity.diffHash}\`.` : ""}\n\nRun: \`${result.id}\`${contractPart}.\n\n${result.planned} planned: ${Object.entries(
     result.counts,
   )
     .map(([k, v]) => `${v} ${k}`)
@@ -108,7 +107,7 @@ export function commentBody(
 export async function publish(
   runDir: string,
   prURL: string,
-  options: { maxUploadBytes?: number; allowIncomplete?: boolean; allowCandidate?: boolean } = {},
+  options: { maxUploadBytes?: number; allowIncomplete?: boolean } = {},
 ) {
   runDir = path.resolve(runDir);
   const { repo, number } = parsePR(prURL);
@@ -138,12 +137,9 @@ export async function publish(
   const currentMismatch =
     currentIdentity.head !== null &&
     (currentIdentity.dirty || currentIdentity.head !== pr.head.sha);
-  if (
-    (result.identity.dirty || result.identity.head !== pr.head.sha || currentMismatch) &&
-    !options.allowCandidate
-  ) {
+  if (result.identity.dirty || result.identity.head !== pr.head.sha || currentMismatch) {
     throw new Error(
-      "Run is not a clean verification of the current PR head; rerun it or use --allow-candidate for clearly labelled local candidate evidence",
+      "Run is not a clean verification of the current PR head; rerun against a clean checkout at the PR head",
     );
   }
   const lockRoot = path.join(
@@ -302,10 +298,8 @@ export async function publish(
     const afterRaw: unknown = JSON.parse((await gh("api", `repos/${repo}/pulls/${number}`)).stdout);
     const after = parse(githubPullSchema, afterRaw, "GitHub pull request");
     if (after.state !== "open") throw new Error("PR closed during upload");
-    if (after.head.sha !== pr.head.sha && !options.allowCandidate) {
-      throw new Error(
-        "PR head changed during upload; rerun or explicitly publish candidate evidence",
-      );
+    if (after.head.sha !== pr.head.sha) {
+      throw new Error("PR head changed during upload; rerun against the new PR head");
     }
     const body = renderLatest(after, uploadedURL);
     if (body.includes(runDir) || body.includes(os.homedir())) {
