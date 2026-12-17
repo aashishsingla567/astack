@@ -46,7 +46,15 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   cleanups.push(() => fs.rm(tempRoot, { recursive: true, force: true }));
   const bundleDir = path.join(tempRoot, "bundle");
 
-  const delivered: Array<{ count: number; bytes: number; final: boolean; ts: number }> = [];
+  const delivered: Array<{
+    count: number;
+    bytes: number;
+    final: boolean;
+    ts: number;
+    ndjson: string;
+    hasSnapshot: boolean | undefined;
+    hasEnd: boolean | undefined;
+  }> = [];
   const writer = await openBundleWriter(bundleDir, {
     caseId: "STREAM-1",
     runId: "stream-run",
@@ -66,6 +74,9 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
         bytes: Buffer.byteLength(batch.ndjson, "utf8"),
         final: Boolean(batch.final),
         ts: Date.now(),
+        ndjson: batch.ndjson,
+        hasSnapshot: batch.hasSnapshot,
+        hasEnd: batch.hasEnd,
       });
       return writer.appendBatch(batch);
     },
@@ -107,11 +118,28 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
   assert.ok(initialCount >= 1, `expected initial 100ms batch flush, got ${delivered.length}`);
 
   // Small mutation triggers another timed flush after ~100ms, well below 256KB.
+  const beforeTyping = delivered.length;
+  const typedAt = Date.now();
   await page.locator("#field").pressSequentially("TimedBatchText");
   await page.waitForTimeout(250);
+  const typingBatches = delivered.slice(beforeTyping);
   assert.ok(
     delivered.length > initialCount,
     "expected ~100ms time-based flush after input event",
+  );
+  const timedBatch = typingBatches.find((b) => b.ndjson.includes("TimedBatchText"));
+  assert.ok(
+    timedBatch,
+    `expected batch covering TimedBatchText, got ${JSON.stringify(typingBatches)}`,
+  );
+  assert.ok(
+    timedBatch.count > 1,
+    `expected batched delivery (count > 1), got count=${timedBatch.count}`,
+  );
+  const deliveryDelay = timedBatch.ts - typedAt;
+  assert.ok(
+    deliveryDelay >= 90 && deliveryDelay <= 250,
+    `expected timed batch delivery delay in [90, 250] ms, got ${deliveryDelay} ms`,
   );
 
   // Large payload (>= 256KB) flushes promptly due to the byte threshold before stop().
@@ -139,6 +167,19 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
 
   const meta = await readBundleMeta(bundleDir);
   assert.equal(meta.status, "recorded");
+  assert.ok(
+    delivered.every(
+      (b) => typeof b.hasSnapshot === "boolean" && typeof b.hasEnd === "boolean",
+    ),
+    "expected every batch from page to include boolean hasSnapshot and hasEnd",
+  );
+  const preNavBatch = delivered.find((b) => b.ndjson.includes("PreNavTail5ms"));
+  assert.ok(preNavBatch, "expected delivered batch holding PreNavTail5ms");
+  assert.equal(
+    preNavBatch.final,
+    true,
+    "expected pagehide flush to mark PreNavTail5ms batch final: true",
+  );
   const recording = await readBundleAsRecording(bundleDir);
   const firstDoc = recording.documents[0];
   const secondDoc = recording.documents[1];
@@ -358,3 +399,53 @@ test("examples/fixture captures all cases including POPUP-OPEN via replay-only c
   assert.equal(reviewJson.source, "rrweb-replay");
   await fs.access(path.join(summary.runDir, "review.mp4"));
 }, 90_000);
+
+test("page sink rejection sets deliveryError, stops sending, and marks bundle status error", async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-stream-err-"));
+  cleanups.push(() => fs.rm(tempRoot, { recursive: true, force: true }));
+  const bundleDir = path.join(tempRoot, "bundle");
+  const writer = await openBundleWriter(bundleDir, {
+    caseId: "STREAM-ERR",
+    runId: "stream-err-run",
+    source: "automated",
+    testedCommit: "head123",
+    recorderVersion: "2.2.0",
+  });
+
+  const server = http.createServer((_req, res) => {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end('<!doctype html><html><body><input id="field" type="text"></body></html>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+
+  const browser = await chromium.launch();
+  cleanups.push(() => browser.close());
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  cleanups.push(() => context.close());
+
+  const finish = await observeReplay(
+    context,
+    { title: "[STREAM-ERR] page catch" },
+    { provider: "rrweb" },
+    { bundle: writer, runId: "stream-err-run", head: "head123" },
+  );
+
+  const page = await context.newPage();
+  await page.goto(`http://127.0.0.1:${address.port}/`);
+  await page.evaluate(() => {
+    window.__uiVerifyReplayBatch = () => Promise.reject(new Error("transport failed"));
+  });
+  const stopResult = await page.evaluate(() => window.uiVerifyReplay?.stop());
+  assert.ok(stopResult);
+  assert.equal(stopResult.truncated, true);
+  assert.match(stopResult.deliveryError ?? "", /transport failed/);
+
+  const rec = await finish();
+  const meta = await writer.finalize();
+  assert.equal(rec.truncated, true);
+  assert.equal(meta.status, "error");
+  assert.ok(meta.captureErrors?.some((e) => e.includes("transport failed")));
+}, 60_000);

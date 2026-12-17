@@ -25,10 +25,24 @@ function collectSnapshotText(node: unknown, out: string[]): void {
   }
 }
 
+function collectSnapshotAttributes(
+  node: unknown,
+  out: Array<{ tagName: string; attributes: Record<string, unknown> }>,
+): void {
+  if (!isRecord(node)) return;
+  if (typeof node.tagName === "string" && isRecord(node.attributes)) {
+    out.push({ tagName: node.tagName, attributes: node.attributes });
+  }
+  if (Array.isArray(node.childNodes)) {
+    for (const child of node.childNodes) collectSnapshotAttributes(child, out);
+  }
+}
+
 function collectRrwebData(events: RrwebEvent[]) {
   const inputs: string[] = [];
   const texts: string[] = [];
   const metaHrefs: string[] = [];
+  const snapshotAttrs: Array<{ tagName: string; attributes: Record<string, unknown> }> = [];
 
   for (const event of events) {
     // Ignore ui-verify custom markers: prove rrweb's own events carry the unmasked data.
@@ -38,6 +52,7 @@ function collectRrwebData(events: RrwebEvent[]) {
       metaHrefs.push(event.data.href);
     } else if (event.type === EventType.FullSnapshot) {
       collectSnapshotText(event.data.node, texts);
+      collectSnapshotAttributes(event.data.node, snapshotAttrs);
     } else if (event.type === EventType.IncrementalSnapshot) {
       if (event.data.source === 5 && typeof event.data.text === "string") {
         inputs.push(event.data.text);
@@ -57,10 +72,12 @@ function collectRrwebData(events: RrwebEvent[]) {
       }
     }
   }
-  return { inputs, texts, metaHrefs };
+  return { inputs, texts, metaHrefs, snapshotAttrs };
 }
 
 test("records text, password, textarea, select, contenteditable, URLs, and privacy markers verbatim in rrweb events", async () => {
+  const dataUri =
+    "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   const html = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Unmasked capture fixture</title></head>
@@ -79,6 +96,8 @@ test("records text, password, textarea, select, contenteditable, URLs, and priva
   <div data-replay-private>PrivateAttrValue</div>
   <div data-replay-block>BlockAttrValue</div>
   <div class="ph-no-capture">PhNoCaptureValue</div>
+  <a id="link" href="?q=1#h">LinkText</a>
+  <img id="pic" src="${dataUri}" alt="dot">
 </body>
 </html>`;
 
@@ -118,7 +137,7 @@ test("records text, password, textarea, select, contenteditable, URLs, and priva
   const doc = recording.documents[0];
   assert.ok(doc, "expected recorded document");
 
-  const { inputs, texts, metaHrefs } = collectRrwebData(doc.events);
+  const { inputs, texts, metaHrefs, snapshotAttrs } = collectRrwebData(doc.events);
   const allText = texts.join("\n");
 
   for (const expected of [
@@ -150,4 +169,16 @@ test("records text, password, textarea, select, contenteditable, URLs, and priva
 
   assert.equal(doc.url, targetUrl);
   assert.ok(metaHrefs.includes(targetUrl), `expected verbatim Meta href, got ${JSON.stringify(metaHrefs)}`);
+  assert.ok(
+    snapshotAttrs.some(
+      (entry) => entry.tagName.toLowerCase() === "a" && entry.attributes.href === "?q=1#h",
+    ),
+    `expected verbatim <a href="?q=1#h"> in FullSnapshot node attributes, got ${JSON.stringify(snapshotAttrs)}`,
+  );
+  assert.ok(
+    snapshotAttrs.some(
+      (entry) => entry.tagName.toLowerCase() === "img" && entry.attributes.src === dataUri,
+    ),
+    `expected verbatim <img src="data:..."> in FullSnapshot node attributes, got ${JSON.stringify(snapshotAttrs)}`,
+  );
 }, 60_000);

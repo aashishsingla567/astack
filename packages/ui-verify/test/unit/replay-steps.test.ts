@@ -23,7 +23,6 @@ const recording = (): Recording => ({
         marker(1150, { kind: "state", text: "Account Save account Saved amount 40" }),
         marker(1300, { kind: "click", target: "Next" }),
         marker(1400, { kind: "state", text: "Receipt" }),
-        marker(1500, { kind: "input", target: "Account name", value: "Demo" }),
         marker(1600, { kind: "end" }),
       ],
     },
@@ -31,7 +30,11 @@ const recording = (): Recording => ({
 });
 
 test("factual descriptions and frame windows do not absorb the next action", () => {
-  const report = planReplaySteps(recording());
+  const r = recording();
+  const doc = r.documents[0];
+  assert.ok(doc);
+  doc.events.splice(-1, 0, marker(1500, { kind: "input", target: "Account name", value: "Demo" }));
+  const report = planReplaySteps(r);
   assert.equal(report.steps.length, 3);
   const [save, next, typed] = report.steps;
   assert.ok(save);
@@ -69,7 +72,7 @@ test("partial data, missing snapshots/checkpoints, ambiguous timing and selectio
   assert.match(firstStep.before.reason ?? "", /snapshot missing/);
   assert.match(firstStep.description, /checkpoint is missing/);
   assert.match(report.limitations.join(" "), /capture limit/);
-  assert.match(report.limitations.join(" "), /showing 1 of 3/);
+  assert.match(report.limitations.join(" "), /showing 1 of 2/);
   const thirdEvent = doc.events[2];
   assert.ok(thirdEvent);
   thirdEvent.timestamp = 1100;
@@ -77,4 +80,6 @@ test("partial data, missing snapshots/checkpoints, ambiguous timing and selectio
   const updatedFirstStep = report.steps[0];
   assert.ok(updatedFirstStep);
   assert.match(updatedFirstStep.limitations.join(" "), /share a timestamp/);
+  assert.equal(updatedFirstStep.after.available, false);
+  assert.throws(() => planReplaySteps(r, { maxSteps: 0 }), /maxSteps/);
 });

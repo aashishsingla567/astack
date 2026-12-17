@@ -106,6 +106,10 @@ test("capture stops cleanly at the compressed ceiling and rejects subsequent bat
   assert.ok(firstDoc);
   assert.equal(firstDoc.truncated, true);
   assert.ok(!firstDoc.events.some((e) => e.timestamp === 1200));
+  assert.deepEqual(
+    firstDoc.events.map((e) => e.timestamp),
+    [1000, 1100],
+  );
 });
 test("local recorder config defaults to 1 GiB compressed and rejects removed/dashboard options", () => {
   assert.equal(replayConfig(undefined), null);
