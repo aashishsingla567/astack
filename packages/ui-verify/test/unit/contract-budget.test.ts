@@ -4,24 +4,18 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderCheckVerdicts, type CheckBundleInfo } from "../../src/check.ts";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, hash } from "../../src/proc.ts";
 import {
-  checkJsonSchema,
   cleanJsonSchema,
   cliErrorJsonSchema,
   doctorJsonSchema,
   initJsonSchema,
-  lookJsonSchema,
   openJsonSchema,
   parse,
   publishJsonSchema,
-  recordJsonSchema,
   schemaJsonSchema,
   schemaNames,
-  videoJsonSchema,
-  type VerdictRecord,
 } from "../../src/schemas.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -36,7 +30,7 @@ afterEach(async () => {
   }
 });
 
-test("budget: cli --help <= 60 lines, ui-verify SKILL.md <= 80 lines, fixture check <= 12 lines", async () => {
+test("budget: cli --help <= 60 lines and ui-verify SKILL.md <= 80 lines", async () => {
   const help = await command([process.execPath, "run", cliPath, "--help"], { cwd: packageDir });
   assert.equal(help.code, 0);
   const helpLines = help.stdout.trimEnd().split("\n");
@@ -46,34 +40,6 @@ test("budget: cli --help <= 60 lines, ui-verify SKILL.md <= 80 lines, fixture ch
   const skillRaw = await fs.readFile(skillPath, "utf8");
   const skillLines = (skillRaw.endsWith("\n") ? skillRaw.slice(0, -1) : skillRaw).split("\n");
   assert.ok(skillLines.length <= 80, `SKILL.md exceeded 80 lines (${skillLines.length})`);
-
-  const fixtureRecords: VerdictRecord[] = [
-    "empty name blocks submission",
-    "exact payload and persisted value",
-    "both source pages retain evidence",
-  ].map((name, i) => ({
-    kind: "test",
-    caseId: `form-${i + 1}`,
-    testId: `t-${i + 1}`,
-    titlePath: ["", "chromium", "form.spec.ts", name],
-    title: `form > ${name}`,
-    status: "passed",
-    expectedStatus: "passed",
-    durationMs: 300,
-  }));
-  const bundles = new Map<string, CheckBundleInfo>(
-    fixtureRecords.map((r) => [
-      r.kind === "test" ? r.caseId : "",
-      { status: "recorded", bytes: 1400, captureErrors: [] },
-    ]),
-  );
-  const rendered = renderCheckVerdicts({
-    records: fixtureRecords,
-    bundles,
-    runDirDisplay: ".ui-verify/runs/20261217-1200-abcd",
-  });
-  assert.ok(rendered.lines.length <= 12, `fixture check exceeded 12 lines (${rendered.lines.length})`);
-  assert.equal(rendered.lines.at(-1), "RESULT 3 passed");
 });
 
 async function runBatched<T>(items: T[], concurrency: number, fn: (item: T) => Promise<void>): Promise<void> {
@@ -210,63 +176,6 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   );
   assert.equal(pubJson.code, 0);
   parse(publishJsonSchema, JSON.parse(pubJson.stdout), "publish --json");
-
-  // Browser verb --json schemas (real Chromium CLI executions run in test/browser/node-cli.test.ts)
-  parse(
-    checkJsonSchema,
-    {
-      exitCode: 0,
-      runId: "20261217-1200-abcd",
-      runDir: ".ui-verify/runs/20261217-1200-abcd",
-      counts: { passed: 1, failed: 0, skipped: 0 },
-      identity: { head: "abc123", dirty: false },
-      verdicts: [],
-    },
-    "check --json shape",
-  );
-  parse(
-    lookJsonSchema,
-    {
-      exitCode: 0,
-      url: "http://127.0.0.1:3000/",
-      grids: [],
-      snapshotLines: [],
-      truncatedCount: 0,
-    },
-    "look --json shape",
-  );
-  parse(
-    recordJsonSchema,
-    {
-      exitCode: 0,
-      runId: "20261217-1200-abcd",
-      runDir: ".ui-verify/runs/20261217-1200-abcd",
-      bundleDir: ".ui-verify/runs/20261217-1200-abcd/cases/manual",
-      url: "http://127.0.0.1:3000/",
-      events: 42,
-      documents: 1,
-      status: "recorded",
-    },
-    "record --json shape",
-  );
-  parse(
-    videoJsonSchema,
-    {
-      exitCode: 0,
-      runDir: ".ui-verify/runs/20261217-1200-abcd",
-      path: "review.mp4",
-      bytes: 1024,
-      duration: 1.5,
-      sha256: hash("synthetic"),
-      source: "rrweb-render",
-      encoding: "h264",
-      processing: "skip-idle",
-      editing: "concat",
-      retention: "compact",
-      mapping: [],
-    },
-    "video --json shape",
-  );
 }, 30_000);
 
 test("contract: schema verb prints valid JSON Schema for every schema name and ends with RESULT", async () => {

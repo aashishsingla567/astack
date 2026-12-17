@@ -1,6 +1,8 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +13,7 @@ import {
   checkJsonSchema,
   lookJsonSchema,
   parse,
+  recordJsonSchema,
   resultSchema,
   verdictRecordSchema,
   videoJsonSchema,
@@ -109,3 +112,80 @@ test("built dist/cli.js executes fixture check, look, video, and --json contract
   const videoJson = parse(videoJsonSchema, JSON.parse(videoJsonRes.stdout), "video --json");
   assert.equal(videoJson.path, "review.mp4");
 }, 120_000);
+
+test("built dist/cli.js executes record --json under Node and validates recordJsonSchema", async () => {
+  await fs.access(distCliPath);
+  const root = await setupNodeFixtureRoot("ui-verify-node-record-");
+
+  let pageReady = false;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/ready") {
+      pageReady = true;
+      res.setHeader("content-type", "text/plain");
+      res.end("ok");
+      return;
+    }
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.end(
+      '<!doctype html><html><body><h1>Node Record</h1><script>fetch("/ready");</script></body></html>',
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const targetUrl = `http://127.0.0.1:${address.port}/`;
+
+  const child = spawn(
+    "node",
+    [distCliPath, "record", "--url", targetUrl, "--root", root, "--headless", "--json"],
+    { cwd: root, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  cleanups.push(() => {
+    if (child.pid && child.exitCode === null) {
+      try {
+        process.kill(child.pid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    }
+  });
+
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer | string) => {
+    stdout += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+  child.stderr?.on("data", (chunk: Buffer | string) => {
+    stderr += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+  });
+
+  const deadline = Date.now() + 20_000;
+  while (!pageReady && Date.now() < deadline) {
+    assert.equal(child.exitCode, null, `record exited early: ${stdout}\n${stderr}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(pageReady, true, `local page did not load in time: ${stdout}\n${stderr}`);
+  await new Promise((r) => setTimeout(r, 250));
+
+  child.kill("SIGINT");
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("close", (code, signal) => resolve({ code, signal }));
+  });
+  assert.equal(exit.code, 0, `expected exit 0, got ${exit.code} (${exit.signal})\n${stdout}\n${stderr}`);
+
+  const recordJson = parse(recordJsonSchema, JSON.parse(stdout), "record --json");
+  assert.equal(recordJson.exitCode, 0);
+  assert.equal(recordJson.status, "recorded");
+  assert.ok(recordJson.events >= 1);
+  assert.ok(recordJson.documents >= 1);
+  const meta = await readBundleMeta(recordJson.bundleDir);
+  assert.equal(meta.status, "recorded");
+  assert.ok(recordJson.runDir);
+  const resultJson = parse(
+    resultSchema,
+    await readJSON(path.join(recordJson.runDir, "result.json")),
+    "record result.json",
+  );
+  assert.equal(resultJson.executionStatus, "passed");
+}, 60_000);

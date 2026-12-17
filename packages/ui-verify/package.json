@@ -5,6 +5,10 @@
   "type": "module",
   "license": "MIT",
   "description": "Agent-neutral UI verification, evidence packaging, and GitHub PR publishing using a project's own Playwright.",
+  "files": [
+    "dist",
+    "src"
+  ],
   "bin": {
     "ui-verify": "./dist/cli.js"
   },
@@ -22,10 +26,10 @@
   },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/replay-notices.txt src/replay-player.css dist/ && chmod +x dist/cli.js",
-    "prepare": "rm -rf dist && tsc -p tsconfig.build.json && cp src/replay-notices.txt src/replay-player.css dist/ && chmod +x dist/cli.js",
+    "prepare": "bun run build",
     "typecheck": "bunx tsc -p tsconfig.json && bunx tsc -p tsconfig.test.json",
     "test": "bun test ./test/unit",
-    "test:browser": "bun test ./test/browser",
+    "test:browser": "bun run build && bun test ./test/browser",
     "test:fidelity": "bun test ./test/fidelity",
     "doctor": "bun run src/cli.ts doctor"
   },
