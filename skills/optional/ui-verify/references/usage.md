@@ -14,7 +14,9 @@ ui-verify look [path] [--url URL] [--config FILE] [--root DIR] [--max-lines N]
 ui-verify check [files...] [--grep PATTERN] [--url URL] [--config FILE] [--root DIR]
 ui-verify record --url URL [--out DIR] [--root DIR]
 ui-verify video <run> [--timing skip-idle|real] [--fps N] [--max-bytes N] [--keep-debug]
-ui-verify open <run|file>
+ui-verify frames <case> --at t1,t2,... [--dpr N] [--doc N] [--out DIR]
+ui-verify steps <case> [--out DIR] [--max-steps N]
+ui-verify open <case>
 ui-verify publish --run DIR --pr FULL_URL [--allow-incomplete] [--max-upload-bytes N]
 ui-verify clean [target] [--bundles] [--root DIR] [--run DIR]
 ui-verify schema <name>
@@ -32,7 +34,9 @@ Pass `--json` to any verb to print one JSON object instead of line-oriented text
 | `check` | 540 s | Start the owned server, run Playwright with overlay config, and emit verdicts. |
 | `record` | 1800 s | Launch headed Chromium with recording attached until closed or `SIGINT`. |
 | `video` | 300 s | Render `review.mp4`, `review.json`, and `render.json` from a recorded run directory. |
-| `open` | none | Open a rendered video locally for human review. |
+| `frames` | 120 s | Render exact-offset PNGs from a case bundle on the production render page. |
+| `steps` | 120 s | Write `steps.json`, `steps.md`, and step screenshots from a bare case bundle. |
+| `open` | none | Open a case replay in headed Chromium with scrubber controls for human review only. |
 | `publish` | 120 s | Upload `review.mp4` and update one marked PR comment via `gh`. |
 | `clean` | 30 s | Remove rendered media, or full run directories when `--bundles` is passed. |
 | `schema` | 30 s | Print JSON Schema for a named boundary schema (`meta`, `result`, `review`, `render`, `verdict`, `config`, etc.). |
@@ -100,6 +104,8 @@ Each `check` or `record` run creates `.ui-verify/runs/<YYYYMMDD-HHMM-xxxx>/` con
 - `cases/<case-id>/meta.json` and `doc-<n>.jsonl.gz`: streamed gzip JSONL rrweb events (buffered in-page every `100 ms` or `256 KB` and flushed on `pagehide`, bounded at `1 GiB` compressed per case).
 
 Running `video <run>` renders `review.mp4`, `review.json`, and `render.json` directly from captured bundles at 30 fps (configurable via `--fps 24..60`). By default (`--timing skip-idle`), stretches with no user input longer than 1.5 seconds are sampled down with a `+Ns skipped` badge; pass `--timing real` for linear replay time. `render.json` records `assetMisses` (off-route requests aborted during sealed offline rendering) and `unsettled` (frames whose settle check exceeded 2 s, which emit `NOTE` lines and exit `2`).
+
+Running `frames <case> --at t1,t2,... [--dpr N]` renders deterministic PNGs at the specified millisecond offsets (plus optional `--doc` and `--out`) through the same render page and reports any unsettled frames with `NOTE` lines and exit `2`. Running `steps <case>` plans action boundaries from a bare case bundle (`meta.json` and `doc-*.jsonl.gz`, without HTML), renders before and after step PNGs through the render page, and writes `steps.json` and `steps.md`. `open <case>` opens the same render page in headed Chromium with a range scrubber and play/pause toggle as a human-only view.
 
 `clean` deletes rendered media artifacts (`media/`, `review/`, `review.mp4`, `review.json`, `render.json`) while keeping captured bundles intact. Pass `--bundles` to delete entire run directories.
 
