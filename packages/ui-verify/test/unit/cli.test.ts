@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, readJSON } from "../../src/proc.ts";
 import { loadProjectConfig } from "../../src/project.ts";
-import { doctorJsonSchema, parse } from "../../src/schemas.ts";
+import { doctorJsonSchema, parse, schemaJsonSchema } from "../../src/schemas.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const cliPath = path.join(packageDir, "src/cli.ts");
@@ -28,7 +28,7 @@ test("cli --help prints concise usage (<= 60 lines) and supported verbs", async 
   const lines = result.stdout.trimEnd().split("\n");
   assert.ok(lines.length <= 60, `help exceeded 60 lines: ${lines.length}`);
   assert.match(result.stdout, /^ui-verify 0\.1\.0/);
-  for (const verb of ["check", "look", "record", "init", "doctor", "video", "open", "publish", "clean"]) {
+  for (const verb of ["check", "look", "record", "init", "doctor", "video", "open", "publish", "clean", "schema"]) {
     assert.ok(result.stdout.includes(verb), `missing verb ${verb} in help`);
   }
   assert.equal(result.stdout.includes("--dpr"), false);
@@ -150,4 +150,33 @@ test("cli rejects unknown verbs and unknown flags with ERROR and RESULT", async 
     assert.equal(res.code, 2);
     assert.match(res.stdout, /^ERROR /m);
   }
+});
+
+test("cli schema prints JSON Schema via z.toJSONSchema and ends with RESULT", async () => {
+  const textRun = await command([process.execPath, "run", cliPath, "schema", "result"], {
+    cwd: packageDir,
+  });
+  assert.equal(textRun.code, 0);
+  const textLines = textRun.stdout.trimEnd().split("\n");
+  assert.equal(textLines.at(-1), "RESULT schema result");
+  const jsonPart = JSON.parse(textLines.slice(0, -1).join("\n"));
+  assert.equal(jsonPart.type, "object");
+  assert.equal(jsonPart.additionalProperties, false);
+
+  const jsonRun = await command(
+    [process.execPath, "run", cliPath, "schema", "ui-verify.json", "--json"],
+    { cwd: packageDir },
+  );
+  assert.equal(jsonRun.code, 0);
+  const payload = parse(schemaJsonSchema, JSON.parse(jsonRun.stdout), "schema --json output");
+  assert.equal(payload.name, "config");
+  assert.equal(payload.schema.additionalProperties, false);
+
+  const unknown = await command([process.execPath, "run", cliPath, "schema", "bogus"], {
+    cwd: packageDir,
+    allowFailure: true,
+  });
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.stdout, /^ERROR Unknown schema "bogus"/m);
+  assert.equal(unknown.stdout.trimEnd().split("\n").at(-1), "RESULT undecidable");
 });

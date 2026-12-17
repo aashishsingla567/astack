@@ -16,6 +16,7 @@ export const VERB_CAPS_MS = {
   open: null,
   publish: 120_000,
   clean: 30_000,
+  schema: 30_000,
 } as const satisfies Record<string, number | null>;
 
 export type VerbName = keyof typeof VERB_CAPS_MS;

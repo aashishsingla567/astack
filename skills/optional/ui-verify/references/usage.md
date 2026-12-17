@@ -17,6 +17,7 @@ ui-verify video <run> [--timing skip-idle|real] [--fps N] [--max-bytes N] [--kee
 ui-verify open <run|file>
 ui-verify publish --run DIR --pr FULL_URL [--allow-incomplete] [--max-upload-bytes N]
 ui-verify clean [target] [--bundles] [--root DIR] [--run DIR]
+ui-verify schema <name>
 ```
 
 Pass `--json` to any verb to print one JSON object instead of line-oriented text.
@@ -34,6 +35,7 @@ Pass `--json` to any verb to print one JSON object instead of line-oriented text
 | `open` | none | Open a rendered video locally for human review. |
 | `publish` | 120 s | Upload `review.mp4` and update one marked PR comment via `gh`. |
 | `clean` | 30 s | Remove rendered media, or full run directories when `--bundles` is passed. |
+| `schema` | 30 s | Print JSON Schema for a named boundary schema (`meta`, `result`, `review`, `render`, `verdict`, `config`, etc.). |
 
 ## Verdict contract
 

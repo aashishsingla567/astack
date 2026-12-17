@@ -104,6 +104,7 @@ test("VERB_CAPS_MS defines documented per-verb caps", () => {
   assert.equal(VERB_CAPS_MS.video, 300_000);
   assert.equal(VERB_CAPS_MS.publish, 120_000);
   assert.equal(VERB_CAPS_MS.clean, 30_000);
+  assert.equal(VERB_CAPS_MS.schema, 30_000);
   assert.equal(VERB_CAPS_MS.open, null);
 });
 

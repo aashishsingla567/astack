@@ -16,7 +16,12 @@ import {
 } from "./project.ts";
 import { publish } from "./publish.ts";
 import { runRecord } from "./record.ts";
-import { errorMessage } from "./schemas.ts";
+import {
+  errorMessage,
+  jsonSchemaFor,
+  resolveSchemaName,
+  schemaNames,
+} from "./schemas.ts";
 
 type DoctorTarget = "check" | "video" | "publish" | "walkthrough";
 
@@ -574,6 +579,36 @@ async function runCleanVerb(args: string[]): Promise<VerbResult> {
   });
 }
 
+async function runSchemaVerb(args: string[]): Promise<VerbResult> {
+  const { positionals } = parseArgs({
+    args,
+    options: { ...GLOBAL_OPTIONS },
+    allowPositionals: true,
+    strict: true,
+  });
+  const rawName = positionals[0];
+  const available = schemaNames().join(", ");
+  if (!rawName) {
+    throw new Error(`schema requires a <name> (available: ${available})`);
+  }
+  const name = resolveSchemaName(rawName);
+  if (!name) {
+    throw new Error(`Unknown schema "${rawName}" (available: ${available})`);
+  }
+  return withCap(VERB_CAPS_MS.schema, async () => {
+    const schema = jsonSchemaFor(name);
+    return {
+      exitCode: 0,
+      lines: [JSON.stringify(schema, null, 2), `RESULT schema ${name}`],
+      json: {
+        exitCode: 0,
+        name,
+        schema,
+      },
+    };
+  });
+}
+
 const VERBS = {
   check: {
     summary: "Run Playwright checks with recording on",
@@ -619,6 +654,11 @@ const VERBS = {
     summary: "Delete rendered media or bundles",
     usage: "clean [target] [--bundles] [--root DIR] [--run DIR]",
     run: runCleanVerb,
+  },
+  schema: {
+    summary: "Print JSON Schema for a named contract schema",
+    usage: "schema <name>",
+    run: runSchemaVerb,
   },
 } as const satisfies Record<string, VerbSpec>;
 
