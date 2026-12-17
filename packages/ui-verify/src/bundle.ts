@@ -130,6 +130,7 @@ interface OpenDocState {
   gz: zlib.Gzip | null;
   out: fs.WriteStream | null;
   streamError?: Error;
+  openReady?: Promise<void>;
 }
 
 const digest = (data: string | Uint8Array): string =>
@@ -327,6 +328,7 @@ export async function openBundleWriter(
   };
 
   const closeDocStream = async (doc: OpenDocState): Promise<void> => {
+    delete doc.openReady;
     if (!doc.gz || !doc.out) return;
     const gz = doc.gz;
     const out = doc.out;
@@ -386,6 +388,17 @@ export async function openBundleWriter(
       compressedBytes += chunk.length;
     });
     gz.pipe(out);
+    doc.openReady = new Promise<void>((resolve) => {
+      const done = () => {
+        out.off("open", done);
+        out.off("error", done);
+        out.off("close", done);
+        resolve();
+      };
+      out.once("open", done);
+      out.once("error", done);
+      out.once("close", done);
+    });
     doc.gz = gz;
     doc.out = out;
   };
@@ -474,6 +487,10 @@ export async function openBundleWriter(
         }
 
         if (normalized.length > 0 && doc.gz) {
+          if (doc.openReady) {
+            await doc.openReady;
+            delete doc.openReady;
+          }
           if (doc.streamError) {
             throw doc.streamError;
           }
@@ -497,6 +514,9 @@ export async function openBundleWriter(
           await closeDocStream(doc);
         }
 
+        if (status === "error") {
+          return { truncated: true, ...(atMs !== undefined ? { atMs } : {}) };
+        }
         return { truncated: false };
       });
     },
@@ -518,7 +538,6 @@ export async function openBundleWriter(
           : undefined;
         if (finalizeOptions.truncated && status !== "error") {
           status = "truncated";
-          atMs ??= docsOrdered.at(-1)?.meta.startedAt ?? Date.now();
         }
         if (status !== "truncated" && status !== "error") {
           const hasSnapshots =

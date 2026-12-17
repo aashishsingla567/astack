@@ -245,15 +245,19 @@ export async function observeReplay(
 
   return async () => {
     const final = await Promise.all(
-      context
-        .pages()
-        .map((page) => page.evaluate(() => window.uiVerifyReplay?.stop()).catch(() => null)),
+      context.pages().map(async (page) => {
+        try {
+          return await page.evaluate(() => window.uiVerifyReplay?.stop());
+        } catch (error) {
+          await recordFailure(`Browser stop failed: ${errorMessage(error)}`, Date.now());
+          return null;
+        }
+      }),
     );
     await Promise.all([...inFlight]);
     for (const doc of final) {
       if (doc?.deliveryError) {
-        await writer.fail(`Browser batch delivery error: ${doc.deliveryError}`);
-        truncated = true;
+        await recordFailure(`Browser batch delivery error: ${doc.deliveryError}`, Date.now());
       }
     }
     truncated ||= final.some((doc) => Boolean(doc?.truncated));
@@ -537,7 +541,12 @@ export async function readReplayReceipt(
       status: stagedMeta.status,
       ...(stagedMeta.atMs !== undefined ? { atMs: stagedMeta.atMs } : {}),
       ...(stagedMeta.status === "truncated"
-        ? { reason: `Compressed capture budget exceeded at ${stagedMeta.atMs ?? 0}ms` }
+        ? {
+            reason:
+              stagedMeta.atMs !== undefined && stagedMeta.documents.some((d) => d.truncated)
+                ? `Compressed capture budget exceeded at ${stagedMeta.atMs}ms`
+                : "Capture truncated",
+          }
         : stagedMeta.status === "error"
           ? {
               reason: stagedMeta.captureErrors?.length
