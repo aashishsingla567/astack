@@ -13,6 +13,7 @@ import {
   readBundleMeta,
   readableTimelineFromBundle,
   streamBundleDocument,
+  streamBundleDocumentFromMeta,
   streamBundleDocuments,
   writeBundleFromRecording,
 } from "../../src/bundle.ts";
@@ -289,11 +290,10 @@ test("bundle writer catches stream errors without uncaught exceptions and reconc
     hasEnd: false,
   });
 
-  // Delete the bundle directory mid-case so opening doc-2 emits an async ENOENT error on `out`.
+  // Delete the bundle directory mid-case so opening doc-2 emits an ENOENT error on `out`.
   await fs.rm(caseBundle, { recursive: true, force: true });
-  let secondBatchOutcome: unknown;
-  try {
-    secondBatchOutcome = await writer.appendBatch({
+  await assert.rejects(
+    writer.appendBatch({
       documentId: "40000000-0000-4000-8000-000000000002",
       url: "https://fixture.test/2",
       ndjson: JSON.stringify({ type: 2, timestamp: 2000, data: {} }),
@@ -302,12 +302,21 @@ test("bundle writer catches stream errors without uncaught exceptions and reconc
       lastTs: 2000,
       hasSnapshot: true,
       hasEnd: false,
-    });
-  } catch (err) {
-    secondBatchOutcome = err;
-  }
-  assert.ok(secondBatchOutcome !== undefined);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+    }),
+    /ENOENT/,
+  );
+  const thirdBatchOutcome = await writer.appendBatch({
+    documentId: "40000000-0000-4000-8000-000000000002",
+    url: "https://fixture.test/2",
+    ndjson: JSON.stringify({ type: 2, timestamp: 3000, data: {} }),
+    count: 1,
+    firstTs: 3000,
+    lastTs: 3000,
+    hasSnapshot: true,
+    hasEnd: false,
+  });
+  assert.equal(thirdBatchOutcome.truncated, true);
+  assert.equal(typeof thirdBatchOutcome.atMs, "number");
 
   const finalized = await writer.finalize();
   assert.equal(finalized.status, "error");
@@ -486,4 +495,63 @@ test("bundle records per-document sha256 on stream close and rejects tampered do
     }),
     /Replay changed after recording/,
   );
+});
+
+test("streamBundleDocumentFromMeta enforces digests against verified meta and page truncation avoids fake budget timestamps", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-meta-trunc-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+
+  const bundleDir = path.join(root, "bundle");
+  const writer = await openBundleWriter(bundleDir, {
+    caseId: "CASE-PAGE-TRUNC",
+    runId: "run-page-trunc",
+    source: "automated",
+    recorderVersion: "2.2.0",
+  });
+  await writer.appendBatch({
+    documentId: "60000000-0000-4000-8000-000000000001",
+    url: "https://fixture.test/",
+    ndjson: JSON.stringify({ type: 2, timestamp: 1234, data: {} }),
+    count: 1,
+    firstTs: 1234,
+    lastTs: 1234,
+    hasSnapshot: true,
+    hasEnd: false,
+  });
+  const finalized = await writer.finalize({ truncated: true });
+  assert.equal(finalized.status, "truncated");
+  assert.equal(finalized.atMs, undefined);
+
+  const streamed: number[] = [];
+  for await (const ev of streamBundleDocumentFromMeta(bundleDir, finalized, 1)) {
+    streamed.push(ev.timestamp);
+  }
+  assert.deepEqual(streamed, [1234]);
+
+  const doc = finalized.documents[0];
+  assert.ok(doc);
+  const missingShaMeta = {
+    ...finalized,
+    documents: [{ ...doc, sha256: undefined }],
+  };
+  await assert.rejects(
+    (async () => {
+      for await (const _ev of streamBundleDocumentFromMeta(bundleDir, missingShaMeta, 1)) {
+        /* drain */
+      }
+    })(),
+    /missing sha256/,
+  );
+
+  const runRoot = path.join(root, "run");
+  await fs.mkdir(runRoot, { recursive: true });
+  const stagedSource = path.join(runRoot, "pw-output", "replay-bundle");
+  await fs.cp(bundleDir, stagedSource, { recursive: true });
+  const receipt = await readReplayReceipt({ path: path.join(stagedSource, "meta.json") }, runRoot, {
+    runId: "run-page-trunc",
+    caseId: "CASE-PAGE-TRUNC",
+  });
+  assert.equal(receipt.status, "truncated");
+  assert.equal(receipt.atMs, undefined);
+  assert.equal(receipt.reason, "Capture truncated");
 });

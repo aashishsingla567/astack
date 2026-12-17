@@ -307,6 +307,8 @@ export async function openBundleWriter(
     return next;
   };
 
+  const isErrored = (): boolean => status === "error";
+
   const recordFailure = (message: string, errorAtMs?: number) => {
     status = "error";
     if (atMs === undefined) {
@@ -514,7 +516,7 @@ export async function openBundleWriter(
           await closeDocStream(doc);
         }
 
-        if (status === "error") {
+        if (isErrored()) {
           return { truncated: true, ...(atMs !== undefined ? { atMs } : {}) };
         }
         return { truncated: false };

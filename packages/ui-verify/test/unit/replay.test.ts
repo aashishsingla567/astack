@@ -401,4 +401,26 @@ test("observeReplay records binding errors, invalid batches, and page deliveryEr
   assert.ok(stopped.captureErrors?.some((e) => e.includes("sink rejected")));
   const pageErrMeta = await readBundleMeta(pageErrCase.writer.dir);
   assert.equal(pageErrMeta.status, "error");
+
+  // 4. page.evaluate(stop) throwing (e.g. crashed page) records failure instead of leaving status partial.
+  const crashCase = await setup(path.join(root, "page-crash"));
+  let crashStop: (() => Promise<Recording>) | undefined;
+  const crashContext: ReplayBrowserContext = {
+    on() {},
+    async exposeBinding() {},
+    async addInitScript() {},
+    pages: () => [crashCase.page],
+  };
+  crashStop = await observeReplay(
+    crashContext,
+    { title: "[CASE-CRASH] crash" },
+    { provider: "rrweb" },
+    { bundle: crashCase.writer, runId: "run-err" },
+  );
+  const crashStopped = await crashStop();
+  const crashMeta = await crashCase.writer.finalize();
+  assert.ok(crashStopped.captureErrors?.some((e) => e.includes("Browser stop failed: stub page evaluate")));
+  assert.equal(crashMeta.status, "error");
+  assert.equal(typeof crashMeta.atMs, "number");
+  assert.ok(crashMeta.captureErrors?.some((e) => e.includes("Browser stop failed: stub page evaluate")));
 });

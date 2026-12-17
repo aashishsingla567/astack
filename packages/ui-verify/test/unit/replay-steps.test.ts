@@ -30,16 +30,11 @@ const recording = (): Recording => ({
 });
 
 test("factual descriptions and frame windows do not absorb the next action", () => {
-  const r = recording();
-  const doc = r.documents[0];
-  assert.ok(doc);
-  doc.events.splice(-1, 0, marker(1500, { kind: "input", target: "Account name", value: "Demo" }));
-  const report = planReplaySteps(r);
-  assert.equal(report.steps.length, 3);
-  const [save, next, typed] = report.steps;
+  const report = planReplaySteps(recording());
+  assert.equal(report.steps.length, 2);
+  const [save, next] = report.steps;
   assert.ok(save);
   assert.ok(next);
-  assert.ok(typed);
   assert.equal(save.before.timestamp, 1099);
   assert.equal(save.after.timestamp, 1299);
   assert.equal(save.before.checkpoint?.timestamp, 1010);
@@ -50,12 +45,7 @@ test("factual descriptions and frame windows do not absorb the next action", () 
   );
   assert.ok(!save.description.includes("Receipt"));
   assert.ok(!save.description.includes("42"));
-  assert.equal(next.after.timestamp, 1499);
-  assert.equal(
-    typed.description,
-    'Input "Demo" on "Account name". No change between the available page-text checkpoints.',
-  );
-  assert.ok(!typed.description.includes("value masked"));
+  assert.equal(next.after.timestamp, 1600);
   assert.match(report.selection, /does not establish causality/);
 });
 
@@ -82,4 +72,34 @@ test("partial data, missing snapshots/checkpoints, ambiguous timing and selectio
   assert.match(updatedFirstStep.limitations.join(" "), /share a timestamp/);
   assert.equal(updatedFirstStep.after.available, false);
   assert.throws(() => planReplaySteps(r, { maxSteps: 0 }), /maxSteps/);
+});
+
+test("input markers record raw input values without masking", () => {
+  const inputRecording: Recording = {
+    version: 1,
+    provider: "rrweb",
+    source: "automated",
+    documents: [
+      {
+        documentId: "input-doc",
+        url: "http://localhost/",
+        events: [
+          { type: 2, timestamp: 1000, data: {} },
+          marker(1010, { kind: "state", text: "Account name" }),
+          marker(1100, { kind: "input", target: "Account name", value: "Demo" }),
+          marker(1200, { kind: "end" }),
+        ],
+      },
+    ],
+  };
+  const report = planReplaySteps(inputRecording);
+  assert.equal(report.steps.length, 1);
+  const [typed] = report.steps;
+  assert.ok(typed);
+  assert.deepEqual(typed.action, { kind: "input", target: "Account name", value: "Demo" });
+  assert.equal(
+    typed.description,
+    'Input "Demo" on "Account name". No change between the available page-text checkpoints.',
+  );
+  assert.ok(!typed.description.includes("value masked"));
 });

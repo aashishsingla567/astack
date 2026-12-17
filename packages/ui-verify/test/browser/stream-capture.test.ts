@@ -51,6 +51,8 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
     bytes: number;
     final: boolean;
     ts: number;
+    firstTs: number | undefined;
+    lastTs: number | undefined;
     ndjson: string;
     hasSnapshot: boolean | undefined;
     hasEnd: boolean | undefined;
@@ -74,6 +76,8 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
         bytes: Buffer.byteLength(batch.ndjson, "utf8"),
         final: Boolean(batch.final),
         ts: Date.now(),
+        firstTs: batch.firstTs,
+        lastTs: batch.lastTs,
         ndjson: batch.ndjson,
         hasSnapshot: batch.hasSnapshot,
         hasEnd: batch.hasEnd,
@@ -119,7 +123,6 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
 
   // Small mutation triggers another timed flush after ~100ms, well below 256KB.
   const beforeTyping = delivered.length;
-  const typedAt = Date.now();
   await page.locator("#field").pressSequentially("TimedBatchText");
   await page.waitForTimeout(250);
   const typingBatches = delivered.slice(beforeTyping);
@@ -136,7 +139,12 @@ test("recorder batches events by ~100ms time and >=256KB size while keeping navi
     timedBatch.count > 1,
     `expected batched delivery (count > 1), got count=${timedBatch.count}`,
   );
-  const deliveryDelay = timedBatch.ts - typedAt;
+  // Measure from the batch's first event (when the 100ms flush timer started), not typing start.
+  if (typeof timedBatch.firstTs !== "number" || typeof timedBatch.lastTs !== "number") {
+    throw new Error("expected firstTs and lastTs on timed batch");
+  }
+  assert.ok(timedBatch.ts >= timedBatch.lastTs, "expected delivery after last event in batch");
+  const deliveryDelay = timedBatch.ts - timedBatch.firstTs;
   assert.ok(
     deliveryDelay >= 90 && deliveryDelay <= 250,
     `expected timed batch delivery delay in [90, 250] ms, got ${deliveryDelay} ms`,

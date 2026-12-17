@@ -265,3 +265,47 @@ test("writeReplaySteps validates bundle-to-player binding and loads standalone p
     /Player and recording data differ/,
   );
 }, 60_000);
+
+test("renderReplayFrames and writeReplaySteps handle multi-document bundles directly without temp copies", async () => {
+  const browser = await browserForTest();
+  const root = await tmp("ui-verify-multi-doc-bundle-");
+  const firstRec = syntheticRecording([100]);
+  const secondRec = syntheticRecording([120]);
+  const firstDoc = firstRec.documents[0];
+  const secondDoc = secondRec.documents[0];
+  assert.ok(firstDoc && secondDoc);
+  const firstSnap = firstDoc.events[1];
+  const secondSnap = secondDoc.events[1];
+  assert.ok(firstSnap && secondSnap);
+  firstDoc.events.splice(2, 0, {
+    type: 5,
+    timestamp: firstSnap.timestamp + 20,
+    data: { tag: "ui-verify", payload: { kind: "click", target: "Doc 1 action" } },
+  });
+  secondDoc.documentId = "document-two";
+  secondDoc.url = "http://fixture.test/second";
+  secondDoc.events.splice(2, 0, {
+    type: 5,
+    timestamp: secondSnap.timestamp + 20,
+    data: { tag: "ui-verify", payload: { kind: "click", target: "Doc 2 action" } },
+  });
+  const multiRec = { ...firstRec, documents: [firstDoc, secondDoc] };
+
+  const bundleDir = path.join(root, "bundle");
+  await writeBundleFromRecording(multiRec, bundleDir, { caseId: "CASE-MULTI" });
+
+  const clips = await renderReplayFrames(browser, bundleDir, path.join(root, "frames"));
+  assert.equal(clips.length, 2);
+  assert.equal(clips[0]?.documentIndex, 0);
+  assert.equal(clips[1]?.documentIndex, 1);
+
+  const playerDir = path.join(root, "player");
+  await writeReplayPlayer(playerDir);
+  const steps = await writeReplaySteps(
+    path.join(bundleDir, "meta.json"),
+    path.join(playerDir, "index.html"),
+    path.join(root, "steps"),
+    { browser },
+  );
+  assert.equal(steps.steps, 2);
+}, 60_000);
