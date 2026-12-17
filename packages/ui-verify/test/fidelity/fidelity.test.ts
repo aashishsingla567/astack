@@ -572,7 +572,9 @@ async function judge(
         };
         const temporal = cell.class === "temporal";
         let best = bestOf(temporal ? frames : frames.slice(0, 1));
-        if (temporal && (!best || best.ratio > limit) && !windowRendered) {
+        // Only a cell that needs the lag window can have its verdict changed by a frame that did not settle.
+        const needsWindow = temporal && (!best || best.ratio > limit);
+        if (needsWindow && !windowRendered) {
           windowRendered = true;
           for (const timestamp of candidates()) {
             const candidate = await renderer.shotAt(timestamp);
@@ -584,7 +586,7 @@ async function judge(
           }
           best = bestOf(frames);
         }
-        if (temporal && candidateUnsettled !== null) {
+        if (needsWindow && candidateUnsettled !== null && (!best || best.ratio > limit)) {
           row(shot.id, cell, { metric: "pixels", value: null, lagMs: null, kind: "unsettled", reason: candidateUnsettled });
           if (scale !== 1) {
             row(shot.id, cell, { metric: "blur", value: null, lagMs: null, kind: "unsettled", reason: candidateUnsettled });
@@ -1035,6 +1037,11 @@ function observe(runs: Run[], problems: string[]): Observed {
             problems.push(`${cellKey(page.name, cell.name)} dpr${dpr} ${key}: measured in ${found.length} of ${runs.length} runs`);
           }
           const kinds = new Set(found.map((r) => r.kind));
+          // An unsettled frame is never a baseline kind: it fails check and update runs alike.
+          const unsettled = found.find((r) => r.kind === "unsettled");
+          if (unsettled) {
+            problems.push(`${cellKey(page.name, cell.name)} dpr${dpr} ${key}: unsettled frame (${unsettled.reason})`);
+          }
           if (cut && !key.endsWith("/stream") && !kinds.has("n/a")) kinds.add("truncated");
           const values = found.flatMap((r) => (r.value !== null ? [r.value] : []));
           merged[key] = { kinds: [...kinds].sort(), value: values.length ? Math.max(...values) : null };
