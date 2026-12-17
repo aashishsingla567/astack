@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "FORM-EMPTY",
+      "file": "tests/form.spec.ts",
+      "requirement": "Fixture: required account name blocks submission",
+      "expected": "Native input validation reports an empty name; no save occurs",
+      "evidence": "page-video"
+    },
+    {
+      "id": "FORM-SAVE",
+      "file": "tests/form.spec.ts",
+      "requirement": "Fixture: saved value matches the entered amount",
+      "expected": "POST contains name Demo and amount 42; confirmation and local storage retain 42",
+      "evidence": "page-video"
+    },
+    {
+      "id": "POPUP-OPEN",
+      "minimumVideos": 2,
+      "file": "tests/form.spec.ts",
+      "requirement": "Fixture: receipt link opens a separate page",
+      "expected": "Popup heading says Receipt preview; original form remains open",
+      "evidence": "page-video"
+    },
+    {
+      "id": "IDLE-HOLD",
+      "file": "tests/form.spec.ts",
+      "requirement": "Evidence pilot: slow setup is outside capture",
+      "expected": "Heading is visible after slow setup, with setup excluded from recording",
+      "evidence": "page-video"
+    }
+  ],
+  "helpers": ["server.ts"],
+  "exclusions": [
+    "Real authentication/backend persistence",
+    "Native browser chrome",
+    "Audio",
+    "Production customer data"
+  ]
+}

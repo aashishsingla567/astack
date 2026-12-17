@@ -1,0 +1,30 @@
+{
+  "name": "@aashishsingla567/ui-verify",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Agent-neutral UI verification, evidence packaging, and GitHub PR publishing using a project's own Playwright.",
+  "bin": {
+    "ui-verify": "./src/cli.ts"
+  },
+  "exports": {
+    "./playwright": "./src/capture.ts"
+  },
+  "scripts": {
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test ./test/unit",
+    "test:browser": "bun test ./test/browser",
+    "doctor": "bun run src/cli.ts doctor --self"
+  },
+  "dependencies": {
+    "rrweb": "2.2.0",
+    "rrweb-player": "2.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.60.0",
+    "@types/bun": "^1.3.10",
+    "@types/node": "^22.15.3",
+    "typescript": "^5.9.3"
+  }
+}

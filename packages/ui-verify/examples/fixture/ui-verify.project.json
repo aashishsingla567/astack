@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "approved": true,
+  "root": ".",
+  "stateMode": "fixture",
+  "nativeVideo": true,
+  "playwrightConfig": "playwright.config.ts",
+  "projects": ["chromium"],
+  "runCommand": [
+    "node",
+    "{ROOT}/../../node_modules/@playwright/test/cli.js",
+    "test",
+    "--config",
+    "{OVERLAY}"
+  ],
+  "showReportCommand": [
+    "node",
+    "{ROOT}/../../node_modules/@playwright/test/cli.js",
+    "show-report",
+    "{REPORT}",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "{PORT}"
+  ],
+  "server": {
+    "command": ["node", "server.ts", "{PORT}"],
+    "readyPath": "/",
+    "identityHeader": "x-ui-verify-run",
+    "timeoutMs": 10000
+  },
+  "viewport": { "width": 1280, "height": 800 },
+  "timeoutMs": 60000,
+  "caseTimeoutMs": 10000,
+  "artifacts": ".ui-verify/runs"
+}

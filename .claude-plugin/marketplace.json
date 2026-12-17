@@ -1,0 +1,53 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "astack",
+  "owner": {
+    "name": "Aashish Singla",
+    "url": "https://github.com/aashishsingla567"
+  },
+  "metadata": {
+    "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "astack-core",
+      "source": "./",
+      "strict": false,
+      "version": "0.1.0",
+      "description": "Core daily-driver skills from astack.",
+      "category": "development",
+      "skills": [
+        "./skills/core/commit-message",
+        "./skills/core/gh-stacked-prs",
+        "./skills/core/mechanical-flow",
+        "./skills/core/tech-writing",
+        "./skills/core/ts-discipline"
+      ]
+    },
+    {
+      "name": "astack-optional",
+      "source": "./",
+      "strict": false,
+      "version": "0.1.0",
+      "description": "Optional specialized and tool-backed skills from astack.",
+      "category": "development",
+      "skills": [
+        "./skills/optional/babysit-pr",
+        "./skills/optional/bottom-sheet-keyboard",
+        "./skills/optional/data-access",
+        "./skills/optional/debug",
+        "./skills/optional/figma-to-code",
+        "./skills/optional/network-devtools-scraping",
+        "./skills/optional/pr-comment-resolver",
+        "./skills/optional/repo-doctor",
+        "./skills/optional/skeleton-loading",
+        "./skills/optional/ui-verify",
+        "./skills/optional/user-portal-analytics",
+        "./skills/optional/web-platform",
+        "./skills/optional/web-ui",
+        "./skills/optional/worktree-management"
+      ]
+    }
+  ]
+}

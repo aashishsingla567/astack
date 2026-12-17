@@ -1,0 +1,122 @@
+{
+  "entries": [
+    {
+      "id": "pstack",
+      "repo": "cursor/plugins",
+      "ref": "65f7ce609b20660d4aee5dd5bd748df433459a0c",
+      "plugin": "pstack",
+      "skills": [
+        "poteto-mode",
+        "architect",
+        "interrogate",
+        "arena",
+        "blast-radius",
+        "unslop"
+      ],
+      "notes": "Lauren Tan's multi-model rigor, unslop prose, and review workflow pack."
+    },
+    {
+      "id": "mattpocock-skills",
+      "repo": "mattpocock/skills",
+      "ref": "4cf254eb8ad1036500595515332f8b3030c25cce",
+      "plugin": "skills",
+      "skills": [
+        "grill-me",
+        "to-spec",
+        "tdd"
+      ],
+      "notes": "Matt Pocock's agent skills collection with lifecycle buckets and Changesets."
+    },
+    {
+      "id": "caveman",
+      "repo": "JuliusBrussee/caveman",
+      "ref": "c5fea1e0b4f1a619f1c92f0ca5faa78d746bff97",
+      "plugin": "caveman",
+      "skills": [
+        "caveman",
+        "caveman-commit",
+        "caveman-help",
+        "caveman-review",
+        "caveman-stats",
+        "cavecrew"
+      ],
+      "notes": "Ultra-compressed caveman communication and subagent delegation skills."
+    },
+    {
+      "id": "find-skills",
+      "repo": "vercel-labs/skills",
+      "ref": "aa68c188ed117887708f51c7cc051a837e2f955f",
+      "plugin": "skills",
+      "skills": [
+        "find-skills"
+      ],
+      "notes": "Skill discovery helper for the open agent skills ecosystem."
+    },
+    {
+      "id": "anthropic-skills",
+      "repo": "anthropics/skills",
+      "ref": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "plugin": "skills",
+      "skills": [
+        "frontend-design",
+        "skill-creator"
+      ],
+      "notes": "Anthropic reference skills for distinctive frontend UI design and skill authoring."
+    },
+    {
+      "id": "opum-test-skills",
+      "repo": "opum-ai/test-skills",
+      "ref": "ce86886695e2c4620ce267803463a29ffb3d18e5",
+      "plugin": "test-skills",
+      "skills": [
+        "test-plan",
+        "test-audit",
+        "test-reduce"
+      ],
+      "notes": "Minimal subset for planning behavior-space test sets and auditing or pruning bloated suites."
+    },
+    {
+      "id": "unslop",
+      "repo": "theclaymethod/unslop",
+      "ref": "0f4a07f5ca8bb400b4d4450b00d67c6e4a30b85a",
+      "plugin": "unslop",
+      "skills": [
+        "unslop"
+      ],
+      "notes": "Two-pass AI prose cleanup and human voice preservation (alternative to prose-unslop)."
+    },
+    {
+      "id": "tailwindcss",
+      "repo": "pedronauck/skills",
+      "ref": "06478bc1c7648ac01623c728705047a73f412d0e",
+      "plugin": "skills",
+      "skills": [
+        "tailwindcss"
+      ],
+      "notes": "Community Tailwind CSS v4 skill focused on utility styling and semantic CSS tokens."
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "repo": "ChromeDevTools/chrome-devtools-mcp",
+      "ref": "57eb74e3c917bbd9965a556230a962f35d92e49a",
+      "plugin": "chrome-devtools-mcp",
+      "skills": [
+        "chrome-devtools",
+        "a11y-debugging",
+        "debug-optimize-lcp",
+        "memory-leak-debugging"
+      ],
+      "notes": "Official Chrome DevTools MCP skills for browser debugging, accessibility, LCP, and memory leaks."
+    },
+    {
+      "id": "gh-stack",
+      "repo": "github/gh-stack",
+      "ref": "2a49e6751238633db504655d8a8eba3e433e827d",
+      "plugin": "gh-stack",
+      "skills": [
+        "gh-stack"
+      ],
+      "notes": "Official GitHub gh stack extension skill pinned to v0.3.0."
+    }
+  ]
+}

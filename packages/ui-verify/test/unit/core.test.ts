@@ -1,0 +1,668 @@
+import { test, afterEach } from "bun:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  freeze,
+  verifyContract,
+  inside,
+  writeJSON,
+  gitIdentity,
+  command,
+  bindRuntime,
+  assertLiteralEnv,
+  readAuthState,
+  hash,
+  childEnv,
+  namedEnv,
+  loadProfile,
+  parseContract,
+} from "../../src/core.ts";
+import { run } from "../../src/run.ts";
+import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
+import { cleanCompact } from "../../src/cleanup.ts";
+import { parsePR } from "../../src/publish.ts";
+import { isRecord } from "../../src/schema.ts";
+import type { RawTestReport, TestAttempt } from "../../src/types.ts";
+
+const cleanups: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  while (cleanups.length) {
+    const cleanup = cleanups.pop();
+    if (cleanup) await cleanup();
+  }
+});
+
+test("freeze binds spec, imported helper, profile and manifest", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-contract-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(path.join(root, "helper.ts"), "export const value=42;");
+  await fs.writeFile(path.join(root, "spec.ts"), "import {value} from './helper';");
+  await fs.writeFile(path.join(root, "playwright.config.ts"), "export default {};");
+  const profile = path.join(root, "profile.json"),
+    manifest = path.join(root, "manifest.json");
+  await writeJSON(profile, {
+    version: 1,
+    approved: true,
+    root: ".",
+    stateMode: "fixture",
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: ["node", "{OVERLAY}"],
+    server: { command: ["node", "server", "{PORT}"], identityHeader: "x-run" },
+    replay: { provider: "rrweb" },
+  });
+  await writeJSON(manifest, {
+    version: 1,
+    cases: [
+      {
+        id: "CASE-1",
+        file: "spec.ts",
+        requirement: "Independent rule",
+        expected: "42",
+        evidence: "page-video",
+      },
+    ],
+  });
+  const contract = await freeze(profile, manifest, path.join(root, "contract.json"));
+  await verifyContract(contract);
+  assert.ok(contract.files["helper.ts"]);
+  if (process.platform !== "win32") {
+    const modules = path.join(root, "node_modules");
+    await fs.mkdir(path.join(modules, "pkg"), { recursive: true });
+    await fs.symlink("..", path.join(modules, "pkg", "node_modules"));
+    await freeze(profile, manifest, path.join(root, "contract.json"));
+    const store = path.join(root, ".0-store");
+    await fs.mkdir(path.join(store, "auth"), { recursive: true });
+    await fs.copyFile(path.join(root, "helper.ts"), path.join(store, "auth", "user.json"));
+    for (const alias of [".ui-verify", "prefix\\.ui-verify", "prefix\\.ui-verify\\."]) {
+      await fs.symlink(store, path.join(root, alias));
+      await assert.rejects(
+        freeze(profile, manifest, path.join(root, "contract.json")),
+        /cannot be contract inputs/,
+      );
+      await fs.unlink(path.join(root, alias));
+    }
+  }
+  await fs.writeFile(path.join(root, "helper.ts"), "export const value=40;");
+  await assert.rejects(verifyContract(contract), /Frozen executable input changed/);
+  // Without rrweb, video evidence needs the explicit native opt-in; the two cannot be combined.
+  const original: unknown = JSON.parse(await fs.readFile(profile, "utf8"));
+  assert.ok(isRecord(original));
+  const { replay: _removed, ...without } = original;
+  await writeJSON(profile, without);
+  await assert.rejects(freeze(profile, manifest, path.join(root, "c2.json")), /nativeVideo/);
+  await writeJSON(profile, { ...without, nativeVideo: true });
+  await freeze(profile, manifest, path.join(root, "c3.json"));
+  await writeJSON(profile, { ...original, nativeVideo: true });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "c4.json")),
+    /only for profiles without rrweb/,
+  );
+});
+test("no assertion, duplicates, missing cases and expected failures cannot pass", async () => {
+  const contract: ReconcileContract = {
+    root: "/project",
+    manifest: {
+      cases: ["GOOD", "NOEXPECT", "DUPLICATE", "MISSING", "EXPECTEDFAIL", "SWALLOWED"].map(
+        (id) => ({
+          id,
+          file: "spec.ts",
+          evidence: "none",
+          evidenceReason: "Non-browser invariant",
+        }),
+      ),
+    },
+  };
+  const attempt = (id: string): TestAttempt => ({
+    id,
+    file: "/project/spec.ts",
+    status: "passed",
+    expectedStatus: "passed",
+    assertions: 1,
+    attachments: [],
+  });
+  const raw: RawTestReport = {
+    status: "passed",
+    tests: [
+      attempt("GOOD"),
+      { ...attempt("NOEXPECT"), assertions: 0 },
+      attempt("DUPLICATE"),
+      attempt("DUPLICATE"),
+      { ...attempt("EXPECTEDFAIL"), expectedStatus: "failed" },
+      { ...attempt("SWALLOWED"), assertionErrors: 1 },
+    ],
+  };
+  const result = await reconcile(contract, raw, "/run");
+  assert.deepEqual(
+    result.cases.map((c) => c.outcome),
+    ["passed", "unverified", "unverified", "blocked", "failed", "unverified"],
+  );
+  assert.notEqual(result.executionStatus, "passed");
+  assert.equal(result.planned, 6);
+});
+test("cleanup removes only finalized compact bundles and keeps debug/unknown files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-clean-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  for (const [id, retention] of [
+    ["1-aaaaaaaa", "compact"],
+    ["2-bbbbbbbb", "compact"],
+    ["3-cccccccc", "debug"],
+  ] as const) {
+    const dir = path.join(root, id);
+    await writeJSON(path.join(dir, "result.json"), { id, runDir: dir, retention, finishedAt: id });
+  }
+  await fs.mkdir(path.join(root, "unknown"));
+  const result = await cleanCompact(root, { keep: 1 });
+  assert.equal(result.removed.length, 1);
+  assert.deepEqual((await fs.readdir(root)).sort(), ["2-bbbbbbbb", "3-cccccccc", "unknown"]);
+});
+test("paths and PR identities reject boundary escapes", () => {
+  assert.throws(() => inside("/project", "../credentials"));
+  assert.throws(() => parsePR("https://example.com/owner/repo/pull/1"));
+  assert.deepEqual(parsePR("https://github.com/owner/repo/pull/42"), {
+    repo: "owner/repo",
+    number: 42,
+  });
+});
+
+test("nested project identity sees untracked monorepo sources", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-git-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  await command(["git", "init", root]);
+  await command(
+    [
+      "git",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "init",
+    ],
+    { cwd: root },
+  );
+  const nested = path.join(root, "apps", "web");
+  await fs.mkdir(nested, { recursive: true });
+  await fs.writeFile(path.join(nested, "new\nfile.ts"), "version1");
+  const first = await gitIdentity(nested);
+  assert.equal(first.dirty, true);
+  await fs.writeFile(path.join(nested, "new\nfile.ts"), "version2");
+  assert.notEqual((await gitIdentity(nested)).diffHash, first.diffHash);
+});
+
+test("declared env names resolve without storing values", () => {
+  const secret = "super-secret-value";
+  const profile = {
+    env: { server: ["FIXTURE_FLAG"], runnerSecrets: ["TEST_USER_PASSWORD"] },
+    server: { command: ["node"] },
+  };
+  assert.throws(() => bindRuntime(profile, {}), /Missing env FIXTURE_FLAG/);
+  const receipt = bindRuntime(profile, { FIXTURE_FLAG: "1", TEST_USER_PASSWORD: secret });
+  const job = JSON.stringify({ profile, env: receipt });
+  assert.equal(job.includes(secret), false);
+  assert.deepEqual(receipt, [
+    { name: "FIXTURE_FLAG", target: "server", secret: false },
+    { name: "TEST_USER_PASSWORD", target: "runner", secret: true },
+  ]);
+  assert.throws(
+    () =>
+      assertLiteralEnv({
+        server: { command: ["node"], env: { FIXTURE_PASSWORD: "x" } },
+      }),
+    /looks like a secret/,
+  );
+  assert.throws(
+    () =>
+      assertLiteralEnv({
+        server: { command: ["node"] },
+        runEnv: { AUTHORIZATION: "Bearer hunter2" },
+      }),
+    /looks like a secret/,
+  );
+  assert.throws(
+    () =>
+      assertLiteralEnv({
+        server: { command: ["node"], env: { DATABASE_URL: "postgres://user:pass@localhost/db" } },
+      }),
+    /looks like a secret/,
+  );
+  assert.doesNotThrow(() =>
+    assertLiteralEnv({
+      server: { command: ["node"], env: { MAX_TOKENS: "8" } },
+    }),
+  );
+  assert.throws(
+    () =>
+      bindRuntime(
+        {
+          env: { serverSecret: ["TEST_USER_PASSWORD"] },
+          server: { command: ["node"] },
+        },
+        {},
+      ),
+    /Unknown env list: serverSecret/,
+  );
+  assert.throws(
+    () =>
+      assertLiteralEnv({
+        env: { server: ["DUP_NAME"], runner: ["DUP_NAME"] },
+      }),
+    /Duplicate env name: DUP_NAME/,
+  );
+  assert.throws(
+    () =>
+      assertLiteralEnv({
+        env: { server: ["123_BAD"] },
+      }),
+    /Invalid env name: 123_BAD/,
+  );
+  const source = {
+    PATH: "/bin",
+    NPM_TOKEN: "undeclared-token",
+    FIXTURE_FLAG: "1",
+    TEST_USER_PASSWORD: secret,
+  };
+  const server = childEnv(source, { ...namedEnv(source, ["FIXTURE_FLAG"]), PORT: "9" });
+  const runner = childEnv(source, namedEnv(source, ["TEST_USER_PASSWORD"]));
+  assert.equal("NPM_TOKEN" in server, false);
+  assert.equal("TEST_USER_PASSWORD" in server, false);
+  assert.equal(server.FIXTURE_FLAG, "1");
+  assert.equal("FIXTURE_FLAG" in runner, false);
+  assert.equal(runner.TEST_USER_PASSWORD, secret);
+  assert.equal("NPM_TOKEN" in runner, false);
+});
+
+test("auth state rejects expired cookies, loose modes, malformed schemas, and contract hashing", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-auth-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const relative = ".ui-verify/auth/user.json";
+  const secret = "cookie-secret-value";
+  const body = {
+    cookies: [
+      {
+        name: "sid",
+        value: secret,
+        domain: "127.0.0.1",
+        path: "/",
+        expires: 0,
+        httpOnly: true,
+        secure: false,
+        sameSite: "Lax",
+      },
+    ],
+    origins: [],
+  };
+  const absolute = path.join(root, relative);
+  await fs.mkdir(path.dirname(absolute), { recursive: true });
+  await fs.writeFile(absolute, JSON.stringify(body));
+  await fs.chmod(absolute, 0o600);
+  await assert.rejects(readAuthState(root, relative), /Auth cookie expired: sid/);
+  const firstCookie = body.cookies[0];
+  assert.ok(firstCookie);
+  firstCookie.expires = Math.floor(Date.now() / 1000) + 3600;
+  body.cookies.push({
+    name: "session",
+    value: secret,
+    domain: "127.0.0.1",
+    path: "/",
+    expires: -1,
+    httpOnly: true,
+    secure: false,
+    sameSite: "Lax",
+  });
+  await fs.writeFile(absolute, JSON.stringify(body));
+  if (process.platform !== "win32") {
+    await fs.chmod(absolute, 0o644);
+    await assert.rejects(readAuthState(root, relative), /owner-only/);
+  }
+  await fs.chmod(absolute, 0o600);
+  const auth = await readAuthState(root, relative);
+  const packed = JSON.stringify(auth);
+  assert.equal(packed.includes(secret), false);
+  assert.equal(auth?.receipt.sha256, hash(JSON.stringify(body)));
+  assert.deepEqual(auth?.receipt.cookies, [
+    { name: "sid", domain: "127.0.0.1" },
+    { name: "session", domain: "127.0.0.1" },
+  ]);
+
+  // Malformed authState paths and JSON payloads are rejected cleanly.
+  await assert.rejects(readAuthState(root, ".ui-verify/auth/nested/user.json"), /single file/);
+  await assert.rejects(readAuthState(root, ".ui-verify/auth/.."), /single file/);
+  const badAuthRelative = ".ui-verify/auth/bad.json";
+  const badAuthAbsolute = path.join(root, badAuthRelative);
+  await fs.writeFile(badAuthAbsolute, "{not json", { mode: 0o600 });
+  await assert.rejects(readAuthState(root, badAuthRelative), /Auth state is not JSON/);
+  await fs.writeFile(badAuthAbsolute, JSON.stringify({ cookies: "bad" }), { mode: 0o600 });
+  await assert.rejects(readAuthState(root, badAuthRelative), /Invalid auth state/);
+  await fs.writeFile(badAuthAbsolute, JSON.stringify({ cookies: [{ expires: "soon" }] }), {
+    mode: 0o600,
+  });
+  await assert.rejects(readAuthState(root, badAuthRelative), /Invalid auth state/);
+  await fs.writeFile(badAuthAbsolute, JSON.stringify({ cookies: [{ expires: 0 }] }), {
+    mode: 0o600,
+  });
+  await assert.rejects(readAuthState(root, badAuthRelative), /Auth cookie expired: \(unnamed\)/);
+  await fs.rm(badAuthAbsolute, { force: true });
+
+  await fs.writeFile(path.join(root, "helper.ts"), "export const value=42;");
+  await fs.writeFile(path.join(root, "spec.ts"), "import {value} from './helper';");
+  await fs.writeFile(path.join(root, "playwright.config.ts"), "export default {};");
+  const profile = path.join(root, "profile.json");
+  const manifest = path.join(root, "manifest.json");
+  await writeJSON(profile, {
+    version: 1,
+    approved: true,
+    root: ".",
+    stateMode: "fixture",
+    replay: { provider: "rrweb" },
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: ["node", "{OVERLAY}"],
+    server: { command: ["node", "server", "{PORT}"], identityHeader: "x-run" },
+    env: { runnerSecrets: ["TEST_USER_PASSWORD"] },
+    authState: relative,
+  });
+  const loaded = await loadProfile(profile);
+  assert.deepEqual(loaded.profile.env, { runnerSecrets: ["TEST_USER_PASSWORD"] });
+  assert.equal(loaded.profile.authState, relative);
+  await writeJSON(manifest, {
+    version: 1,
+    helpers: [".ui-verify/./auth/user.json"],
+    cases: [
+      {
+        id: "CASE-1",
+        file: "spec.ts",
+        requirement: "Independent rule",
+        expected: "42",
+        evidence: "page-video",
+      },
+    ],
+  });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "contract.json")),
+    /cannot be contract inputs/,
+  );
+  await fs.mkdir(path.join(root, "e2e"));
+  const cases = [
+    {
+      id: "CASE-1",
+      file: "spec.ts",
+      requirement: "Independent rule",
+      expected: "42",
+      evidence: "page-video",
+    },
+  ];
+  // Valid contract with authState and env round-trips through parseContract + verifyContract.
+  await writeJSON(manifest, { version: 1, cases });
+  const contractFile = path.join(root, "valid-contract.json");
+  await freeze(profile, manifest, contractFile);
+  const parsedContract = parseContract(JSON.parse(await fs.readFile(contractFile, "utf8")));
+  await verifyContract(parsedContract);
+  assert.deepEqual(parsedContract.profile.env, { runnerSecrets: ["TEST_USER_PASSWORD"] });
+  assert.equal(parsedContract.profile.authState, relative);
+
+  if (process.platform !== "win32") {
+    await fs.symlink(absolute, path.join(root, "e2e", "storage.json"));
+    await writeJSON(manifest, { version: 1, helpers: ["e2e/storage.json"], cases });
+    await assert.rejects(
+      freeze(profile, manifest, path.join(root, "contract.json")),
+      /cannot be contract inputs/,
+    );
+  }
+  await fs.link(absolute, path.join(root, "e2e", "hard.json"));
+  await writeJSON(manifest, { version: 1, helpers: ["e2e/hard.json"], cases });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "contract.json")),
+    /cannot be contract inputs/,
+  );
+  await fs.copyFile(absolute, path.join(root, "e2e", "copied.json"));
+  await writeJSON(manifest, { version: 1, helpers: ["e2e/copied.json"], cases });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "contract.json")),
+    /cannot be contract inputs/,
+  );
+  if (process.platform !== "win32") {
+    const kept = path.join(root, "e2e", "kept.json");
+    await fs.writeFile(kept, JSON.stringify(body));
+    await fs.chmod(kept, 0o600);
+    await fs.rm(absolute);
+    await fs.symlink(kept, absolute);
+    await writeJSON(manifest, { version: 1, helpers: ["e2e/kept.json"], cases });
+    await assert.rejects(
+      freeze(profile, manifest, path.join(root, "contract.json")),
+      /cannot be contract inputs/,
+    );
+  }
+  const envFile = path.join(root, ".env");
+  await fs.writeFile(envFile, "TOKEN=copied\n");
+  await fs.link(envFile, path.join(root, "e2e", "env-hard.json"));
+  await writeJSON(manifest, { version: 1, helpers: ["e2e/env-hard.json"], cases });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "contract.json")),
+    /cannot be contract inputs/,
+  );
+  if (process.platform !== "win32") {
+    await fs.rm(path.join(root, ".ui-verify"), { recursive: true, force: true });
+    await fs.mkdir(path.join(root, "store", "auth"), { recursive: true });
+    await fs.writeFile(path.join(root, "store", "auth", "user.json"), JSON.stringify(body));
+    await fs.symlink(path.join(root, "store"), path.join(root, ".ui-verify"));
+    await writeJSON(manifest, { version: 1, helpers: ["store/auth/user.json"], cases });
+    await assert.rejects(
+      freeze(profile, manifest, path.join(root, "contract.json")),
+      /cannot be contract inputs/,
+    );
+  }
+  if (process.platform !== "win32") {
+    const outside = path.join(os.tmpdir(), `ui-verify-outside-${Date.now()}.json`);
+    await fs.writeFile(outside, JSON.stringify(body));
+    cleanups.push(() => fs.rm(outside, { force: true }));
+    await fs.rm(path.join(root, ".ui-verify"), { recursive: true, force: true });
+    await fs.mkdir(path.join(root, ".ui-verify", "auth"), { recursive: true });
+    await fs.symlink(outside, path.join(root, ".ui-verify", "auth", "user.json"));
+    await fs.copyFile(outside, path.join(root, "e2e", "outside-copy.json"));
+    await writeJSON(manifest, { version: 1, helpers: ["e2e/outside-copy.json"], cases });
+    await assert.rejects(
+      freeze(profile, manifest, path.join(root, "contract.json")),
+      /cannot be contract inputs/,
+    );
+    const outsideRoot = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-outside-root-"));
+    cleanups.push(() => fs.rm(outsideRoot, { recursive: true, force: true }));
+    await fs.mkdir(path.join(outsideRoot, ".ui-verify", "auth"), { recursive: true });
+    const outsideAuth = path.join(outsideRoot, ".ui-verify", "auth", "user.json");
+    await fs.writeFile(outsideAuth, JSON.stringify(body));
+    await fs.symlink(outsideAuth, path.join(root, "e2e", "alias.json"));
+    await fs.copyFile(outsideAuth, path.join(root, "e2e", "helper.json"));
+    await writeJSON(manifest, { version: 1, helpers: ["e2e/helper.json"], cases });
+    await assert.rejects(
+      freeze(profile, manifest, path.join(root, "contract.json")),
+      /cannot be contract inputs/,
+    );
+  }
+  await fs.mkdir(path.join(root, "node_modules"), { recursive: true });
+  const nestedEnv = path.join(root, "node_modules", ".env");
+  await fs.writeFile(nestedEnv, "TOKEN=only-in-node-modules\n");
+  await fs.link(nestedEnv, path.join(root, "e2e", "nm-env.txt"));
+  await writeJSON(manifest, { version: 1, helpers: ["e2e/nm-env.txt"], cases });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "contract.json")),
+    /cannot be contract inputs/,
+  );
+  const hidden = path.join(root, ".ui-verify", "auth");
+  await fs.rm(hidden, { recursive: true, force: true });
+  await fs.mkdir(hidden, { recursive: true });
+  const hiddenFile = path.join(hidden, "user.json");
+  await fs.writeFile(hiddenFile, JSON.stringify(body));
+  await fs.link(hiddenFile, path.join(root, "e2e", "unlisted.json"));
+  await writeJSON(manifest, { version: 1, helpers: ["e2e/unlisted.json"], cases });
+  await fs.chmod(hidden, 0o000);
+  try {
+    await assert.rejects(freeze(profile, manifest, path.join(root, "contract.json")));
+  } finally {
+    await fs.chmod(hidden, 0o700);
+  }
+});
+
+test("run writes env-receipt.json, injects authState into overlay, and isolates child env", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-run-env-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const authRel = ".ui-verify/auth/user.json";
+  const cookieSecret = "super-cookie-token";
+  const serverSecret = "server-secret-value";
+  const runnerSecret = "runner-secret-value";
+  const undeclaredSecret = "undeclared-host-secret";
+  await fs.mkdir(path.join(root, ".ui-verify", "auth"), { recursive: true });
+  const authPath = path.join(root, authRel);
+  await fs.writeFile(
+    authPath,
+    JSON.stringify({
+      cookies: [
+        {
+          name: "sid",
+          value: cookieSecret,
+          domain: "127.0.0.1",
+          path: "/",
+          expires: Math.floor(Date.now() / 1000) + 3600,
+        },
+      ],
+      origins: [],
+    }),
+    { mode: 0o600 },
+  );
+  await fs.writeFile(path.join(root, "playwright.config.ts"), "export default { projects: [] };");
+  await fs.writeFile(path.join(root, "spec.ts"), "// stub spec");
+  await fs.writeFile(
+    path.join(root, "server.mjs"),
+    `import http from "node:http";
+import assert from "node:assert/strict";
+assert.equal(process.env.UV_SERVER_FLAG, "srv-flag");
+assert.equal(process.env.UV_SERVER_SECRET, ${JSON.stringify(serverSecret)});
+assert.equal("UV_RUNNER_FLAG" in process.env, false);
+assert.equal("UV_RUNNER_SECRET" in process.env, false);
+assert.equal("UV_UNDECLARED_SECRET" in process.env, false);
+const s = http.createServer((_req, res) => {
+  res.writeHead(200, { "x-run": process.env.UI_VERIFY_RUN_ID ?? "" });
+  res.end("ok");
+});
+s.listen(Number(process.env.PORT), "127.0.0.1");
+`,
+  );
+  await fs.writeFile(
+    path.join(root, "runner.mjs"),
+    `import fs from "node:fs/promises";
+import path from "node:path";
+import assert from "node:assert/strict";
+assert.equal(process.env.UV_RUNNER_FLAG, "run-flag");
+assert.equal(process.env.UV_RUNNER_SECRET, ${JSON.stringify(runnerSecret)});
+assert.equal("UV_SERVER_FLAG" in process.env, false);
+assert.equal("UV_SERVER_SECRET" in process.env, false);
+assert.equal("UV_UNDECLARED_SECRET" in process.env, false);
+const overlayText = await fs.readFile(process.argv[2], "utf8");
+assert.ok(overlayText.includes(${JSON.stringify(authPath)}));
+assert.equal(overlayText.includes(${JSON.stringify(cookieSecret)}), false);
+await fs.writeFile(
+  path.join(process.env.UI_VERIFY_RUN_DIR, "attempts.json"),
+  JSON.stringify({
+    status: "passed",
+    tests: [
+      {
+        id: "CASE-1",
+        file: ${JSON.stringify(path.join(root, "spec.ts"))},
+        status: "passed",
+        expectedStatus: "passed",
+        assertions: 1,
+        attachments: [],
+      },
+    ],
+  }),
+);
+`,
+  );
+  const profileFile = path.join(root, "profile.json");
+  const manifestFile = path.join(root, "manifest.json");
+  const contractFile = path.join(root, ".ui-verify", "contract.json");
+  await writeJSON(profileFile, {
+    version: 1,
+    approved: true,
+    root: ".",
+    stateMode: "fixture",
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: [process.execPath, "runner.mjs", "{OVERLAY}"],
+    server: {
+      command: [process.execPath, "server.mjs", "{PORT}"],
+      readyPath: "/",
+      identityHeader: "x-run",
+    },
+    env: {
+      server: ["UV_SERVER_FLAG"],
+      serverSecrets: ["UV_SERVER_SECRET"],
+      runner: ["UV_RUNNER_FLAG"],
+      runnerSecrets: ["UV_RUNNER_SECRET"],
+    },
+    authState: authRel,
+  });
+  await writeJSON(manifestFile, {
+    version: 1,
+    helpers: ["server.mjs", "runner.mjs"],
+    cases: [
+      {
+        id: "CASE-1",
+        file: "spec.ts",
+        requirement: "Verify env binding and authState receipt",
+        expected: "Passes with isolated env and env-receipt.json",
+        evidence: "none",
+        evidenceReason: "Tests process env and overlay generation directly",
+      },
+    ],
+  });
+  await freeze(profileFile, manifestFile, contractFile);
+
+  const envKeys = [
+    "UV_SERVER_FLAG",
+    "UV_SERVER_SECRET",
+    "UV_RUNNER_FLAG",
+    "UV_RUNNER_SECRET",
+    "UV_UNDECLARED_SECRET",
+  ] as const;
+  const savedEnv = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+  cleanups.push(() => {
+    for (const key of envKeys) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+  });
+
+  // Missing env var fails before lock/server startup.
+  delete process.env.UV_SERVER_FLAG;
+  await assert.rejects(run(contractFile), /Missing env UV_SERVER_FLAG/);
+
+  process.env.UV_SERVER_FLAG = "srv-flag";
+  process.env.UV_SERVER_SECRET = serverSecret;
+  process.env.UV_RUNNER_FLAG = "run-flag";
+  process.env.UV_RUNNER_SECRET = runnerSecret;
+  process.env.UV_UNDECLARED_SECRET = undeclaredSecret;
+
+  const result = await run(contractFile);
+  assert.equal(result.executionStatus, "passed");
+
+  const receiptRaw = await fs.readFile(path.join(result.runDir, "env-receipt.json"), "utf8");
+  assert.equal(receiptRaw.includes(serverSecret), false);
+  assert.equal(receiptRaw.includes(runnerSecret), false);
+  assert.equal(receiptRaw.includes(cookieSecret), false);
+  assert.equal(receiptRaw.includes(undeclaredSecret), false);
+  const receipt: unknown = JSON.parse(receiptRaw);
+  assert.ok(isRecord(receipt));
+  assert.deepEqual(receipt.env, [
+    { name: "UV_SERVER_FLAG", target: "server", secret: false },
+    { name: "UV_SERVER_SECRET", target: "server", secret: true },
+    { name: "UV_RUNNER_FLAG", target: "runner", secret: false },
+    { name: "UV_RUNNER_SECRET", target: "runner", secret: true },
+  ]);
+  assert.ok(isRecord(receipt.auth));
+  assert.equal(receipt.auth.file, authRel);
+  assert.deepEqual(receipt.auth.cookies, [{ name: "sid", domain: "127.0.0.1" }]);
+});

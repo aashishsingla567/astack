@@ -1,0 +1,41 @@
+{
+  "name": "astack",
+  "version": "0.1.0",
+  "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",
+  "author": {
+    "name": "Aashish Singla",
+    "url": "https://github.com/aashishsingla567"
+  },
+  "homepage": "https://github.com/aashishsingla567/astack",
+  "repository": "https://github.com/aashishsingla567/astack",
+  "license": "MIT",
+  "keywords": [
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "cursor",
+    "antigravity",
+    "bun"
+  ],
+  "skills": [
+    "./skills/optional/babysit-pr",
+    "./skills/optional/bottom-sheet-keyboard",
+    "./skills/core/commit-message",
+    "./skills/optional/data-access",
+    "./skills/optional/debug",
+    "./skills/optional/figma-to-code",
+    "./skills/core/gh-stacked-prs",
+    "./skills/core/mechanical-flow",
+    "./skills/optional/network-devtools-scraping",
+    "./skills/optional/pr-comment-resolver",
+    "./skills/optional/repo-doctor",
+    "./skills/optional/skeleton-loading",
+    "./skills/core/tech-writing",
+    "./skills/core/ts-discipline",
+    "./skills/optional/ui-verify",
+    "./skills/optional/user-portal-analytics",
+    "./skills/optional/web-platform",
+    "./skills/optional/web-ui",
+    "./skills/optional/worktree-management"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@astack/repo-doctor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Check local CLI prerequisites (bun, git, gh) for astack.",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "doctor": "bun run src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.10",
+    "typescript": "^5.9.3"
+  }
+}

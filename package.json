@@ -1,0 +1,40 @@
+{
+  "name": "astack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",
+  "license": "MIT",
+  "author": {
+    "name": "Aashish Singla",
+    "url": "https://github.com/aashishsingla567"
+  },
+  "homepage": "https://github.com/aashishsingla567/astack",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aashishsingla567/astack.git"
+  },
+  "keywords": [
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "cursor",
+    "antigravity",
+    "bun"
+  ],
+  "scripts": {
+    "sync": "bun scripts/sync-manifests.ts && bun scripts/sync-versions.ts",
+    "sync:check": "bun scripts/sync-manifests.ts --check && bun scripts/sync-versions.ts --check",
+    "check:skills": "bun scripts/check-skills.ts",
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test ./scripts ./skills",
+    "check": "bun run check:skills && bun run sync:check && bun run typecheck && bun run test",
+    "install:skills": "bun scripts/install.ts",
+    "version-packages": "bunx changeset version && bun run sync"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.8",
+    "@types/bun": "^1.3.10",
+    "typescript": "^5.9.3"
+  }
+}
