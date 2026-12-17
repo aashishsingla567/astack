@@ -346,10 +346,13 @@ async function judge(
     const recorded = (doc?.events ?? []).filter(
       (e) => e.type !== EventType.Custom && e.timestamp >= shot.seek.from && e.timestamp <= marker.timestamp,
     );
+    const described = recorded.map(
+      (e) => `type ${e.type} at +${e.timestamp - shot.seek.from} ms ${JSON.stringify(e.data ?? null).slice(0, 300)}`,
+    );
     control(
       "animation-seek-records-nothing",
       recorded.length === 0,
-      `${shot.id}: ${shot.seek.animations} animation(s) sought to ${shot.seek.atMs} ms; rrweb recorded ${recorded.length} event(s) between the seek and the marker`,
+      `${shot.id}: ${shot.seek.animations} animation(s) sought to ${shot.seek.atMs} ms; rrweb recorded ${recorded.length} event(s) between the seek and the marker${described.length ? `: ${described.join("; ")}` : ""}`,
     );
   }
   const mediaTimes = new Map<string, number>();
