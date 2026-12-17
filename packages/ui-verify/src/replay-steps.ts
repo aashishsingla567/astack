@@ -1,21 +1,7 @@
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { gunzipSync } from "node:zlib";
-import {
-  bundleDigest,
-  bundleDocumentPath,
-  readBundleAsRecording,
-  readBundleRecordingFromMeta,
-  resolveBundleSource,
-} from "./bundle.ts";
 import { validateRecording } from "./replay.ts";
-import { writeJSON } from "./fsutil.ts";
-import { hash } from "./proc.ts";
+import { isMarker, markerKind } from "./rrweb-events.ts";
 import {
   actionPayloadSchema,
-  bundleMetaSchema,
-  parse,
   statePayloadSchema,
   type ActionPayload,
   type Recording,
@@ -24,12 +10,6 @@ import {
   type RrwebEvent,
   type StepFrame,
 } from "./schemas.ts";
-import type { Browser } from "@playwright/test";
-import {
-  isMarker,
-  markerKind,
-  recordedViewport,
-} from "./rrweb-events.ts";
 
 export type { ReplayStep, ReplayStepPlan, StepFrame };
 
@@ -39,17 +19,7 @@ interface StateCheckpoint {
   bounded: boolean;
 }
 
-const htmlEscapes: Record<string, string> = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;",
-};
-
 const quote = (value: unknown) => JSON.stringify(String(value ?? ""));
-const escapeHTML = (value: unknown) =>
-  String(value).replace(/[&<>"']/g, (c) => htmlEscapes[c] ?? c);
 
 function actionText(payload: ActionPayload): string {
   switch (payload.kind) {
@@ -204,7 +174,8 @@ export function planReplaySteps(
       }
 
       const buildFrame = (timestamp: number): StepFrame => {
-        const available = Boolean(snapshot) && (!snapshot || timestamp >= snapshot.timestamp) && !sharedTimestamp;
+        const available =
+          Boolean(snapshot) && (!snapshot || timestamp >= snapshot.timestamp) && !sharedTimestamp;
         if (available) {
           return { timestamp, checkpoint: checkpoint(timestamp), available: true };
         }
@@ -262,276 +233,5 @@ export function planReplaySteps(
     ],
     totalMarkers: steps.length,
     steps: selected,
-  };
-}
-
-/** Generates deterministic before/after screenshots, `steps.md`, `steps.json`, and `index.html`. */
-export async function writeReplaySteps(
-  eventsFile: string,
-  playerFile: string,
-  outDir: string,
-  {
-    browser,
-    maxSteps,
-    details = {},
-  }: { browser?: Browser; maxSteps?: number; details?: Record<string, unknown> } = {},
-) {
-  if (!browser) throw new Error("Replay screenshots require the project's Playwright browser");
-  const resolved = await resolveBundleSource(eventsFile);
-  const html = await fs.readFile(playerFile, "utf8");
-  const embedded = html.match(/atob\('([A-Za-z0-9+/=]+)'\)/)?.[1];
-  if (!embedded && !html.includes("uiVerifyFilePlayer")) {
-    throw new Error("Player and recording data differ");
-  }
-  let recording: Recording;
-  let recordingSha256: string;
-  let bundleUploadPaths: string[] | undefined;
-  if (resolved.kind === "bundle") {
-    const recordingBytes = await fs.readFile(resolved.metaPath);
-    const meta = parse(
-      bundleMetaSchema,
-      JSON.parse(recordingBytes.toString("utf8")),
-      "bundle meta.json",
-    );
-    recording = await readBundleRecordingFromMeta(resolved.dir, meta);
-    recordingSha256 = bundleDigest(recordingBytes, meta);
-    bundleUploadPaths = [
-      resolved.metaPath,
-      ...meta.documents.map((doc) => bundleDocumentPath(resolved.dir, doc.n)),
-    ];
-    if (embedded) {
-      const playerBundleSha = html.match(/<!-- ui-verify:bundle:([a-f0-9]{64}) -->/)?.[1];
-      if (playerBundleSha !== recordingSha256) {
-        throw new Error("Player and recording data differ");
-      }
-      const embeddedRecording = validateRecording(
-        JSON.parse(gunzipSync(Buffer.from(embedded, "base64")).toString("utf8")),
-      );
-      if (
-        embeddedRecording.documents.length !== recording.documents.length ||
-        embeddedRecording.documents.some((doc, idx) => {
-          const expectedDoc = recording.documents[idx];
-          return (
-            !expectedDoc ||
-            doc.documentId !== expectedDoc.documentId ||
-            (doc.url ?? "") !== (expectedDoc.url ?? "") ||
-            hash(JSON.stringify(doc.events)) !== hash(JSON.stringify(expectedDoc.events))
-          );
-        })
-      ) {
-        throw new Error("Player and recording data differ");
-      }
-    }
-  } else {
-    recording = await readBundleAsRecording(resolved.filePath);
-    recordingSha256 = hash(await fs.readFile(resolved.filePath));
-    if (embedded && hash(Buffer.from(embedded, "base64")) !== recordingSha256) {
-      throw new Error("Player and recording data differ");
-    }
-  }
-  const report = {
-    ...planReplaySteps(recording, { maxSteps }),
-    context: details,
-    recordingSha256,
-  };
-  await fs.mkdir(outDir, { recursive: true });
-  if ((await fs.readdir(outDir)).length) throw new Error("Step evidence directory must be empty");
-  await fs.mkdir(path.join(outDir, "screenshots"));
-
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
-    serviceWorkers: "block",
-  });
-  try {
-    // Serve only the packaged player. All replay resource requests are denied.
-    const playerURL = "https://replay-evidence.invalid/player.html";
-    await context.route("**/*", (route) =>
-      route.request().url() === playerURL
-        ? route.fulfill({ contentType: "text/html", body: html })
-        : route.abort(),
-    );
-    const page = await context.newPage();
-    await page.goto(playerURL);
-    const hasFilePlayer = await page.evaluate(() => Boolean(window.uiVerifyFilePlayer));
-    if (hasFilePlayer) {
-      const uploadAndWait = async (files: string | string[]) => {
-        await page.setInputFiles("#file", files);
-        await page.waitForFunction(
-          () => {
-            const statusText = document.querySelector("#status")?.textContent ?? "";
-            if (statusText.startsWith("Cannot load replay:")) {
-              throw new Error(statusText);
-            }
-            const loaded = window.uiVerifyFilePlayer?.recording;
-            if (!loaded) return false;
-            const firstHasSnapshot = loaded.documents[0]?.events.some((e) => e.type === 2) ?? false;
-            return !firstHasSnapshot || Boolean(window.uiVerifyFilePlayer?.player);
-          },
-          null,
-          { timeout: 10_000 },
-        );
-      };
-      if (bundleUploadPaths && recording.documents.length > 0) {
-        await uploadAndWait(bundleUploadPaths);
-      } else if (!bundleUploadPaths) {
-        const tempUploadDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-steps-upload-"));
-        try {
-          const uploadPath = path.join(tempUploadDir, "replay.json");
-          await fs.writeFile(uploadPath, JSON.stringify(recording), { mode: 0o600 });
-          await uploadAndWait(uploadPath);
-        } finally {
-          await fs.rm(tempUploadDir, { recursive: true, force: true });
-        }
-      }
-    } else {
-      await page.waitForFunction(() => Boolean(window.uiVerifyReplayPlayer), null, {
-        timeout: 10_000,
-      });
-    }
-    await page.addStyleTag({
-      content: hasFilePlayer
-        ? "#screen{overflow:visible;border:0}body{margin:0}body>*:not(.player-frame){display:none!important}.player-frame{border:0;border-radius:0}#empty,#playbackTools,.rr-controller{display:none!important}"
-        : "#screen{overflow:visible;border:0}body{margin:0}body>*:not(#screen){display:none!important}",
-    });
-    let imageBytes = 0;
-    for (const step of report.steps) {
-      const doc = recording.documents[step.documentIndex];
-      if (!doc) throw new Error(`Missing document ${step.documentIndex}`);
-      const viewport = recordedViewport(doc.events);
-      const width = Math.max(320, Math.min(1920, viewport?.width || 1280));
-      const height = Math.max(240, Math.min(1080, viewport?.height || 800));
-      await page.setViewportSize({ width: width + 64, height: height + 200 });
-      await page.selectOption("#documents", String(step.documentIndex), { force: true });
-      for (const [phase, frame] of [
-        ["before", step.before],
-        ["after", step.after],
-      ] as const) {
-        if (!frame.available) continue;
-        const view = await page.evaluate(
-          async ({ timestamp }: { timestamp: number }) => {
-            const player =
-              window.uiVerifyReplayPlayer?.player ??
-              window.uiVerifyFilePlayer?.player?.getReplayer();
-            if (!player) {
-              return { width: undefined, height: undefined, rendered: false, text: "" };
-            }
-            const start = player.getMetaData().startTime;
-            player.pause(timestamp - start);
-            await new Promise((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(resolve)),
-            );
-            const iframe = document.querySelector<HTMLIFrameElement>("#screen iframe");
-            return {
-              width: iframe?.width,
-              height: iframe?.height,
-              rendered: Boolean(iframe?.contentDocument?.body),
-              text: iframe?.contentDocument?.body?.innerText?.slice(0, 2000) ?? "",
-            };
-          },
-          { timestamp: frame.timestamp },
-        );
-        if (!view.rendered) throw new Error(`Replay frame unavailable for ${step.id} ${phase}`);
-        const relative = `screenshots/${step.id}-${phase}.png`;
-        const iframe = page.locator("#screen iframe");
-        const bounds = await iframe.boundingBox();
-        if (!bounds) throw new Error(`Replay iframe bounds unavailable for ${step.id} ${phase}`);
-        const image = await page.screenshot({
-          clip: {
-            x: bounds.x,
-            y: bounds.y,
-            width: Math.min(width, bounds.width),
-            height: Math.min(height, bounds.height),
-          },
-          timeout: 10_000,
-        });
-        if (imageBytes + image.length > 16_000_000) {
-          frame.available = false;
-          frame.reason = "Screenshot bundle reached its 16MB limit.";
-          continue;
-        }
-        imageBytes += image.length;
-        await fs.writeFile(path.join(outDir, relative), image);
-        frame.image = { path: relative, sha256: hash(image), bytes: image.length };
-        frame.viewport = {
-          width: Math.min(width, bounds.width),
-          height: Math.min(height, bounds.height),
-        };
-        frame.renderedText = view.text;
-        if (Number(view.width) > width || Number(view.height) > height) {
-          step.limitations.push("Screenshot cropped to the 1920x1080 viewport limit.");
-        }
-      }
-    }
-  } finally {
-    await context.close();
-  }
-
-  await writeJSON(path.join(outDir, "steps.json"), report);
-  const intro = `Source: ${report.source}; build: ${report.testedCommit}; recording SHA-256: ${report.recordingSha256}.\n${Object.entries(
-    details,
-  )
-    .map(([key, value]) => `${key}: ${value}`)
-    .join(
-      "\n",
-    )}\nScreenshots: ${report.screenshotSource}.\n${report.selection}\n${report.limitations.join("\n")}`;
-  const time = (t: number) => new Date(t).toISOString();
-  const markdown =
-    `# Replay step evidence\n\n${intro}\n\n` +
-    report.steps
-      .map(
-        (s) =>
-          `## ${s.id}\n\n${s.description}\n\nDocument ${s.documentIndex + 1}, event ${s.eventIndex}, ${time(s.timestamp)}.\n${s.limitations.join("\n")}\n\n` +
-          ([
-            ["before", s.before],
-            ["after", s.after],
-          ] as const)
-            .map(
-              ([phase, frame]) =>
-                `${phase}: ${time(frame.timestamp)}. Checkpoint: ${frame.checkpoint ? time(frame.checkpoint.timestamp) : "unavailable"}.\n\n${frame.image ? `![${phase} reconstructed frame](${frame.image.path})` : `Screenshot unavailable: ${frame.reason}`}\n`,
-            )
-            .join("\n"),
-      )
-      .join("\n");
-  await fs.writeFile(path.join(outDir, "steps.md"), markdown);
-
-  const cards = report.steps
-    .map(
-      (s) =>
-        `<article><h2>${escapeHTML(s.id)}</h2><p>${escapeHTML(s.description)}</p><small>Document ${s.documentIndex + 1} · event ${s.eventIndex} · ${time(s.timestamp)}</small><p>${escapeHTML(s.limitations.join(" "))}</p><div class="pair">` +
-        ([
-          ["before", s.before],
-          ["after", s.after],
-        ] as const)
-          .map(
-            ([phase, frame]) =>
-              `<figure><figcaption>${phase} · ${time(frame.timestamp)}</figcaption>${frame.image ? `<img loading="lazy" alt="${phase} reconstructed frame" src="${frame.image.path}">` : `<p>${escapeHTML(frame.reason)}</p>`}</figure>`,
-          )
-          .join("") +
-        "</div></article>",
-    )
-    .join("");
-  await fs.writeFile(
-    path.join(outDir, "index.html"),
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"><title>Replay step evidence</title><style>body{overflow-wrap:anywhere;font:16px system-ui;margin:2rem auto;padding:0 1rem;max-width:1300px;color:#172033;background:#f5f6f8}article{background:white;padding:1rem;margin:1rem 0;border:1px solid #ccd3dc;border-radius:8px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:1rem}figure{margin:0;min-width:0}img{box-sizing:border-box;width:100%;border:1px solid #ccd3dc}small,figcaption{color:#4d5768}pre{white-space:pre-wrap}@media(max-width:700px){.pair{grid-template-columns:1fr}}</style><h1>Replay step evidence</h1><pre>${escapeHTML(intro)}</pre>${cards}</html>`,
-  );
-
-  const files: Array<{ path: string; sha256: string; bytes: number }> = [];
-  const relativePaths = [
-    "steps.json",
-    "steps.md",
-    "index.html",
-    ...report.steps.flatMap((s) =>
-      [s.before.image?.path, s.after.image?.path].filter((p): p is string => typeof p === "string"),
-    ),
-  ];
-  for (const relative of relativePaths) {
-    const data = await fs.readFile(path.join(outDir, relative));
-    files.push({ path: relative, sha256: hash(data), bytes: data.length });
-  }
-  return {
-    steps: report.steps.length,
-    totalMarkers: report.totalMarkers,
-    recordingSha256: report.recordingSha256,
-    files,
   };
 }

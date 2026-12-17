@@ -6,11 +6,11 @@ import { parseArgs } from "node:util";
 import { trimErrorDetail } from "./capture/reporter.ts";
 import { runCheck } from "./check.ts";
 import { runLook } from "./look.ts";
-import { packageVideo } from "./media.ts";
+import { runVideo } from "./render/encode.ts";
+import { MAX_FPS, MIN_FPS } from "./render/frames.ts";
 import {
   VERB_CAPS_MS,
   command,
-  formatBytes,
   isErrnoCode,
   isShuttingDown,
   withCap,
@@ -355,35 +355,29 @@ async function runVideoVerb(args: string[]): Promise<VerbResult> {
     timing = values.timing;
   }
   const fps =
-    values.fps !== undefined ? parsePositiveInt(values.fps, "fps", 1, 60) : undefined;
+    values.fps !== undefined ? parsePositiveInt(values.fps, "fps", MIN_FPS, MAX_FPS) : undefined;
   const maxBytes =
     values["max-bytes"] !== undefined
       ? parsePositiveInt(values["max-bytes"], "max-bytes", 100_000, 100_000_000)
       : 8_000_000;
 
-  return withCap(VERB_CAPS_MS.video, async (signal) => {
-    const review = await packageVideo(runDir, maxBytes, {
-      keepDebug: values["keep-debug"] === true,
-      ...(fps !== undefined ? { fps } : {}),
-      ...(timing !== undefined ? { timing } : {}),
-      signal,
-    });
-    const videoFile = path.join(runDir, review.path);
-    const lines = [
-      `FILE ${videoFile}`,
-      `RUN ${runDir}  ${formatBytes(review.bytes)}, ${review.duration.toFixed(1)}s`,
-      "RESULT 1 video encoded",
-    ];
-    return {
-      exitCode: 0,
-      lines,
-      json: {
-        exitCode: 0,
-        runDir,
-        ...review,
-      },
-    };
+  const result = await runVideo({
+    runDir,
+    maxBytes,
+    keepDebug: values["keep-debug"] === true,
+    ...(fps !== undefined ? { fps } : {}),
+    ...(timing !== undefined ? { timing } : {}),
   });
+  return {
+    exitCode: result.exitCode,
+    lines: result.lines,
+    json: {
+      exitCode: result.exitCode,
+      runDir: result.runDir,
+      ...result.review,
+      render: result.render,
+    },
+  };
 }
 
 async function resolveVideoPath(target: string): Promise<string> {
@@ -643,8 +637,8 @@ const VERBS = {
     run: runDoctor,
   },
   video: {
-    summary: "Render review.mp4 and review.json from a run",
-    usage: "video <run> [--timing skip-idle|real] [--fps N] [--max-bytes N] [--keep-debug]",
+    summary: "Render review.mp4, review.json, and render.json from a run",
+    usage: `video <run> [--timing skip-idle|real] [--fps ${MIN_FPS}-${MAX_FPS}] [--max-bytes N] [--keep-debug]`,
     run: runVideoVerb,
   },
   open: {

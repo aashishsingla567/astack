@@ -1,6 +1,6 @@
 Third-party notices for bundled rrweb recorder/replayer assets.
 
-rrweb, rrweb-player, rrweb-snapshot, rrdom, @rrweb/types, @rrweb/utils, @rrweb/replay and @rrweb/packer (MIT)
+rrweb, rrweb-snapshot, rrdom, @rrweb/types, @rrweb/utils, @rrweb/replay and @rrweb/packer (MIT)
 MIT License
 
 Copyright (c) 2018 Contributors (https://github.com/rrweb-io/rrweb/graphs/contributors)

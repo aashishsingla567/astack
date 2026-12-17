@@ -1,6 +1,6 @@
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
-import { renderFps } from "../../src/render-video.ts";
+import { renderFps } from "../../src/render/encode.ts";
 import type { CellRect } from "./capture.ts";
 
 export interface Image {

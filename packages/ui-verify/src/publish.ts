@@ -32,7 +32,7 @@ export function replayComment(cases: PublishCase[]): string {
           `| ${c.id} | ${c.replay?.status ?? "not-configured"}; ${c.replay?.documents ?? 0} documents; ${c.replay?.bytes ?? 0} compressed bytes |`,
       )
       .join("\n") +
-    "\n\nEach recorded case has a standalone HTML player, .json.gz events and a bounded .txt timeline for LLMs. Replay status is separate from assertions and MP4 coverage."
+    "\n\nEach recorded case retains its streamed rrweb bundle (meta.json and doc-*.jsonl.gz). Replay status is separate from assertions and MP4 coverage."
   );
 }
 
