@@ -139,7 +139,7 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
       evidenceStatus: "complete-per-page",
       planned: 1,
       counts: { passed: 1 },
-      cases: [{ id: "c1", outcome: "passed", evidenceStatus: "complete-per-page" }],
+      cases: [{ id: "c1", title: "c1", outcome: "passed", evidenceStatus: "complete-per-page" }],
     }),
   ]);
 

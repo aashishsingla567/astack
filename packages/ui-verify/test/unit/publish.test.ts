@@ -97,6 +97,7 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
       cases: [
         {
           id: "CASE-1",
+          title: "CASE-1",
           outcome: "passed",
           evidenceStatus: "complete-per-page",
           replay: { provider: "rrweb", status: "recorded", documents: 1, bytes: 1234 },
@@ -242,7 +243,7 @@ else{console.error('Unexpected gh call',a);process.exit(1);}
       evidenceStatus: "complete-per-page",
       planned: 1,
       counts: { passed: 1 },
-      cases: [{ id: "form-1", outcome: "passed", evidenceStatus: "complete-per-page" }],
+      cases: [{ id: "form-1", title: "form-1", outcome: "passed", evidenceStatus: "complete-per-page" }],
     });
     return runDir;
   };

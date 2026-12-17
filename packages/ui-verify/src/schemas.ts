@@ -15,22 +15,33 @@ export class SchemaError extends Error {
   override name = "SchemaError";
 }
 
-/** Formats Zod validation issues with the target label and offending field path. */
-export function formatZodIssues(error: z.ZodError, what: string): string {
+function formatIssuePath(segments: ReadonlyArray<PropertyKey>): string {
+  let out = "";
+  for (const segment of segments) {
+    if (typeof segment === "number") {
+      out += `[${segment}]`;
+    } else {
+      const key = String(segment);
+      out += out ? `.${key}` : key;
+    }
+  }
+  return out;
+}
+
+/** Formats Zod validation issues with each offending field path. */
+export function formatZodIssues(error: z.ZodError): string {
   const issues = error.issues.slice(0, 3).map((issue) => {
-    const pathStr = issue.path
-      .map((segment) => (typeof segment === "number" ? `[${segment}]` : `.${String(segment)}`))
-      .join("");
-    return `${what}${pathStr}: ${issue.message}`;
+    const pathStr = formatIssuePath(issue.path);
+    return pathStr ? `${pathStr}: ${issue.message}` : issue.message;
   });
-  return issues.length > 0 ? issues.join("; ") : `${what}: validation failed`;
+  return issues.length > 0 ? issues.join("; ") : "validation failed";
 }
 
 /** Parses `value` against `schema`, throwing `SchemaError` naming `what` and the failing field. */
 export function parse<S extends z.ZodType>(schema: S, value: unknown, what: string): z.infer<S> {
   const result = schema.safeParse(value);
   if (result.success) return result.data;
-  throw new SchemaError(`Invalid ${what}: ${formatZodIssues(result.error, what)}`, {
+  throw new SchemaError(`Invalid ${what}: ${formatZodIssues(result.error)}`, {
     cause: result.error,
   });
 }
@@ -97,29 +108,6 @@ export const statePayloadSchema = z.strictObject({
 });
 export type StatePayload = z.infer<typeof statePayloadSchema>;
 
-export const markerPayloadSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("navigation"), url: z.unknown().optional() }),
-  z.strictObject({ kind: z.literal("click"), target: z.unknown().optional() }),
-  z.strictObject({
-    kind: z.literal("input"),
-    target: z.unknown().optional(),
-    value: z.unknown().optional(),
-  }),
-  z.strictObject({ kind: z.literal("submit"), target: z.unknown().optional() }),
-  z.strictObject({ kind: z.literal("error"), message: z.unknown().optional() }),
-  z.strictObject({
-    kind: z.literal("http-error"),
-    url: z.unknown().optional(),
-    status: z.unknown().optional(),
-  }),
-  statePayloadSchema,
-  z.strictObject({ kind: z.literal("capture-error"), message: z.string() }),
-  z.strictObject({ kind: z.literal("step-begin"), id: z.string() }),
-  z.strictObject({ kind: z.literal("step-end"), id: z.string() }),
-  z.strictObject({ kind: z.literal("end") }),
-]);
-export type MarkerPayload = z.infer<typeof markerPayloadSchema>;
-
 export const metaViewportSchema = z.looseObject({
   width: z.number(),
   height: z.number(),
@@ -154,6 +142,17 @@ export const recordingSchema = z.strictObject({
   captureErrors: z.array(z.string()).optional(),
 });
 export type Recording = z.infer<typeof recordingSchema>;
+
+export const legacyReplayDocumentSchema = z.strictObject({
+  ...replayDocumentSchema.shape,
+  url: z.string().default(""),
+});
+
+export const legacyRecordingSchema = z.strictObject({
+  ...recordingSchema.shape,
+  source: z.string().default("manual"),
+  documents: z.array(legacyReplayDocumentSchema),
+});
 
 // ---------------------------------------------------------------------------
 // Bundle metadata and browser batch payload
@@ -279,7 +278,7 @@ export const replayFilesSchema = z.strictObject({
 export type ReplayFiles = z.infer<typeof replayFilesSchema>;
 
 export const replaySummarySchema = z.strictObject({
-  provider: z.string().optional(),
+  provider: z.literal("rrweb").optional(),
   status: z.string().optional(),
   atMs: z.number().optional(),
   reason: z.string().optional(),
@@ -461,16 +460,28 @@ export const verdictRecordSchema = z.discriminatedUnion("kind", [
 ]);
 export type VerdictRecord = z.infer<typeof verdictRecordSchema>;
 
+export const resultReplaySummarySchema = z.strictObject({
+  ...replaySummarySchema.shape,
+  provider: z.literal("rrweb"),
+});
+
 export const resultCaseSchema = z.strictObject({
   id: z.string(),
-  title: z.string().optional(),
+  title: z.string(),
   outcome: z.string(),
-  evidenceStatus: z.string().optional(),
+  evidenceStatus: z.string(),
   requirement: z.string().optional(),
   expected: z.string().optional(),
-  replay: replaySummarySchema.optional(),
+  replay: resultReplaySummarySchema.optional(),
 });
 export type ResultCaseEntry = z.infer<typeof resultCaseSchema>;
+
+const legacyResultCaseSchema = z.strictObject({
+  ...resultCaseSchema.shape,
+  title: z.string().optional(),
+  evidenceStatus: z.string().optional(),
+  replay: replaySummarySchema.optional(),
+});
 
 export const resultRuntimeSchema = z.strictObject({
   toolkit: z.string(),
@@ -514,7 +525,11 @@ export const resultSchema = z.strictObject({
 });
 export type ResultJson = z.infer<typeof resultSchema>;
 
-export const packageResultSchema = resultSchema.partial().required({
+const legacyResultBase = resultSchema.partial().extend({
+  cases: z.array(legacyResultCaseSchema),
+});
+
+export const packageResultSchema = legacyResultBase.required({
   id: true,
   runDir: true,
   cases: true,
@@ -532,20 +547,20 @@ export const publishResultSchema = resultSchema.partial().required({
 });
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
-export const stageResultSchema = resultSchema.partial().required({
+export const stageResultSchema = legacyResultBase.required({
   id: true,
   identity: true,
   cases: true,
 });
 
-export const candidateResultSchema = resultSchema.partial().required({
+export const candidateResultSchema = legacyResultBase.required({
   finishedAt: true,
   identity: true,
   cases: true,
 });
 export type CandidateResult = z.infer<typeof candidateResultSchema>;
 
-export const renderResultSchema = resultSchema.partial().required({
+export const renderResultSchema = legacyResultBase.required({
   cases: true,
 });
 
@@ -750,21 +765,22 @@ const SCHEMA_ALIASES: Record<string, SchemaName> = {
   "ui-verify.json": "config",
 };
 
+function isSchemaName(key: string): key is SchemaName {
+  return Object.hasOwn(NAMED_SCHEMAS, key);
+}
+
 /** Returns every canonical schema name accepted by `ui-verify schema <name>`. */
 export function schemaNames(): SchemaName[] {
-  return Object.keys(NAMED_SCHEMAS).filter((key): key is SchemaName => Object.hasOwn(NAMED_SCHEMAS, key));
+  return Object.keys(NAMED_SCHEMAS).filter(isSchemaName);
 }
 
 /** Resolves a canonical schema name or file alias (such as `result.json`) to its canonical key. */
 export function resolveSchemaName(raw: string): SchemaName | null {
-  if (Object.hasOwn(NAMED_SCHEMAS, raw)) {
-    const matched = schemaNames().find((name) => name === raw);
-    if (matched) return matched;
-  }
+  if (isSchemaName(raw)) return raw;
   return Object.hasOwn(SCHEMA_ALIASES, raw) ? (SCHEMA_ALIASES[raw] ?? null) : null;
 }
 
 /** Generates a JSON Schema document for the named schema using Zod 4 `z.toJSONSchema`. */
 export function jsonSchemaFor(name: SchemaName): Record<string, unknown> {
-  return z.toJSONSchema(NAMED_SCHEMAS[name]);
+  return z.toJSONSchema(NAMED_SCHEMAS[name], { io: name === "config" ? "input" : "output" });
 }

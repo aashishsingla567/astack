@@ -503,3 +503,43 @@ test("streamBundleDocumentFromMeta enforces digests against verified meta and pa
     /missing sha256/,
   );
 });
+
+test("readBundleAsRecording restores legacy .json/.json.gz defaults while rejecting unknown keys", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-legacy-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+
+  const legacyPayload = {
+    version: 1,
+    provider: "rrweb",
+    documents: [
+      {
+        documentId: "doc-legacy-1",
+        events: [{ type: 2, timestamp: 100, data: {} }],
+      },
+    ],
+  };
+  const jsonPath = path.join(root, "legacy.json");
+  const gzPath = path.join(root, "legacy.json.gz");
+  await fs.writeFile(jsonPath, JSON.stringify(legacyPayload));
+  await fs.writeFile(gzPath, gzipSync(JSON.stringify(legacyPayload)));
+
+  for (const filePath of [jsonPath, gzPath]) {
+    const rec = await readBundleAsRecording(filePath);
+    assert.equal(rec.source, "manual");
+    assert.equal(rec.documents[0]?.url, "");
+  }
+
+  const badTop = path.join(root, "bad-top.json");
+  await fs.writeFile(badTop, JSON.stringify({ ...legacyPayload, extraField: 1 }));
+  await assert.rejects(readBundleAsRecording(badTop), /extraField/);
+
+  const badDoc = path.join(root, "bad-doc.json");
+  await fs.writeFile(
+    badDoc,
+    JSON.stringify({
+      ...legacyPayload,
+      documents: [{ ...legacyPayload.documents[0], extraDocField: 1 }],
+    }),
+  );
+  await assert.rejects(readBundleAsRecording(badDoc), /extraDocField/);
+});

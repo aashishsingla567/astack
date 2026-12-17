@@ -171,6 +171,14 @@ test("cli schema prints JSON Schema via z.toJSONSchema and ends with RESULT", as
   const payload = parse(schemaJsonSchema, JSON.parse(jsonRun.stdout), "schema --json output");
   assert.equal(payload.name, "config");
   assert.equal(payload.schema.additionalProperties, false);
+  const configRequired = Array.isArray(payload.schema.required) ? payload.schema.required : [];
+  for (const defaulted of ["readyUrl", "testsDir", "serverTimeoutMs", "caseTimeoutMs", "artifactsDir"]) {
+    assert.equal(
+      configRequired.includes(defaulted),
+      false,
+      `config schema must not mark defaulted field ${defaulted} as required`,
+    );
+  }
 
   const unknown = await command([process.execPath, "run", cliPath, "schema", "bogus"], {
     cwd: packageDir,

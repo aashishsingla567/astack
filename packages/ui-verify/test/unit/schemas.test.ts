@@ -12,6 +12,7 @@ import {
   renderReportSchema,
   replayBatchPayloadSchema,
   resolveSchemaName,
+  resultCaseSchema,
   resultSchema,
   rrwebEventSchema,
   schemaNames,
@@ -118,6 +119,7 @@ test("strict boundary schemas reject unknown keys and name file and field in Sch
       (error: unknown) =>
         error instanceof SchemaError &&
         error.message.includes(label) &&
+        !error.message.includes(`${label}: ${label}`) &&
         error.message.includes("unexpectedField"),
     );
   }
@@ -127,8 +129,39 @@ test("strict boundary schemas reject unknown keys and name file and field in Sch
     (error: unknown) =>
       error instanceof SchemaError &&
       error.message.includes("meta.json") &&
+      !error.message.includes("meta.json: meta.json") &&
       error.message.includes("documents[0].n"),
   );
+});
+
+test("resultCaseSchema requires title, evidenceStatus, and literal replay.provider 'rrweb'", () => {
+  const baseCase = {
+    id: "case-1",
+    title: "form > saves",
+    outcome: "passed",
+    evidenceStatus: "complete-per-page",
+  };
+  assert.doesNotThrow(() =>
+    parse(
+      resultCaseSchema,
+      { ...baseCase, replay: { provider: "rrweb", status: "recorded", documents: 1, bytes: 100 } },
+      "result case",
+    ),
+  );
+  assert.throws(
+    () => parse(resultCaseSchema, { id: "case-1", outcome: "passed", evidenceStatus: "complete-per-page" }, "result case"),
+    (error: unknown) => error instanceof SchemaError && error.message.includes("title"),
+  );
+  assert.throws(
+    () => parse(resultCaseSchema, { id: "case-1", title: "form > saves", outcome: "passed" }, "result case"),
+    (error: unknown) => error instanceof SchemaError && error.message.includes("evidenceStatus"),
+  );
+  for (const badReplay of [{ status: "recorded" }, { provider: "other", status: "recorded" }]) {
+    assert.throws(
+      () => parse(resultCaseSchema, { ...baseCase, replay: badReplay }, "result case"),
+      (error: unknown) => error instanceof SchemaError && error.message.includes("replay.provider"),
+    );
+  }
 });
 
 test("rrwebEventSchema keeps extra rrweb envelope keys and rejects malformed envelopes", () => {
@@ -139,9 +172,14 @@ test("rrwebEventSchema keeps extra rrweb envelope keys and rejects malformed env
   );
   assert.equal(parsed.delay, 50);
 
+  // Updated for Nit 8: parse prints the label once while retaining the field path.
   assert.throws(
     () => parse(rrwebEventSchema, { type: 2.5, timestamp: 1000 }, "rrweb event"),
-    (error: unknown) => error instanceof SchemaError && error.message.includes("rrweb event.type"),
+    (error: unknown) =>
+      error instanceof SchemaError &&
+      error.message.includes("rrweb event") &&
+      !error.message.includes("rrweb event: rrweb event") &&
+      error.message.includes("type"),
   );
 });
 
@@ -149,8 +187,11 @@ test("named schema registry resolves aliases and produces valid JSON Schema obje
   assert.equal(resolveSchemaName("result.json"), "result");
   assert.equal(resolveSchemaName("ui-verify.json"), "config");
   assert.equal(resolveSchemaName("nonexistent"), null);
+  assert.equal(resolveSchemaName("toString"), null);
+  assert.equal(resolveSchemaName("constructor"), null);
 
   for (const name of schemaNames()) {
+    assert.equal(resolveSchemaName(name), name);
     const jsonSchema = jsonSchemaFor(name);
     assert.equal(typeof jsonSchema.$schema, "string");
   }

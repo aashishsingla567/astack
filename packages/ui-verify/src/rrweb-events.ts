@@ -1,18 +1,13 @@
 // Readers for the rrweb event shapes ui-verify depends on. rrweb event `data` is kept
 // as unknown in recordings; these checks narrow it where a field is read.
 import {
-  actionPayloadSchema,
   incrementalSourceSchema,
   markerDataSchema,
   markerKindSchema,
   metaViewportSchema,
-  statePayloadSchema,
-  type ActionPayload,
   type MarkerData,
   type RrwebEvent,
 } from "./schemas.ts";
-
-export { actionPayloadSchema as actionPayload, statePayloadSchema as statePayload, type ActionPayload };
 
 export const EventType = { FullSnapshot: 2, IncrementalSnapshot: 3, Meta: 4, Custom: 5 } as const;
 

@@ -11,8 +11,8 @@ import {
   bundleMetaSchema,
   bundleStatusSchema,
   errorMessage,
+  legacyRecordingSchema,
   parse,
-  recordingSchema,
   rrwebEventSchema,
   type BundleDocumentMeta,
   type BundleMeta,
@@ -667,7 +667,7 @@ async function readGunzipText(filePath: string): Promise<string> {
 }
 
 function validateUncappedRecording(raw: unknown): Recording {
-  return parse(recordingSchema, raw, "rrweb recording");
+  return parse(legacyRecordingSchema, raw, "rrweb recording");
 }
 
 /** Reads a `Recording` from an already-validated `BundleMeta`, verifying every document digest. */

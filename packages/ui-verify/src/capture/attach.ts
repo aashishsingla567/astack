@@ -113,7 +113,7 @@ export async function attachCapture(
       const task = (async () => {
         const parsedBatch = replayBatchPayloadSchema.safeParse(value);
         if (!parsedBatch.success) {
-          return recordFailure(`Invalid replay batch: ${formatZodIssues(parsedBatch.error, "batch")}`);
+          return recordFailure(`Invalid replay batch: ${formatZodIssues(parsedBatch.error)}`);
         }
         const batch: ReplayBatchPayload = parsedBatch.data;
         if (!/^[\da-f-]{36}$/.test(batch.documentId)) {
