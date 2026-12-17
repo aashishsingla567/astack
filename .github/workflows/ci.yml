@@ -73,6 +73,12 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # The fixture server runs TypeScript under Node, which needs Node 22.18 or newer.
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -95,6 +101,12 @@ jobs:
           mkdir -p .ui-verify/fidelity
           cp "$RUNNER_TEMP/candidate-update.log" .ui-verify/fidelity/candidate-update.log
           cp examples/deviations/thresholds.json .ui-verify/fidelity/candidate-thresholds.json
+
+      # Runs after the gate so a failing browser test never skips the candidate
+      # baseline, and a failing gate never hides browser test results.
+      - name: Run browser tests
+        if: ${{ !cancelled() }}
+        run: bun run test:browser
 
       - name: Upload fidelity report
         if: failure()
