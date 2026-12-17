@@ -6,12 +6,11 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const srcDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src");
-const ALLOWED_EXTERNAL = new Set(["zod", "rrweb", "rrweb-player", "@playwright/test", "@playwright/test/reporter"]);
+const ALLOWED_EXTERNAL = new Set(["zod", "rrweb", "@playwright/test", "@playwright/test/reporter"]);
 const ALLOWED: Record<string, readonly string[]> = {
   util: [],
   schemas: [],
   fsutil: [],
-  cards: [], // Legacy PR 2 raster card helper (removed in PR 3)
   "evidence-comment": [],
   "globals.d": ["schemas"],
   "rrweb-events": ["schemas"],
@@ -24,20 +23,47 @@ const ALLOWED: Record<string, readonly string[]> = {
   "capture/reporter": ["schemas", "capture/identity"],
   "capture/attach": ["bundle", "project", "schemas", "capture/recorder", "util"],
   "capture/fixture": ["schemas", "capture/attach", "capture/identity", "capture/reporter", "util"],
-  "replay-skip": ["rrweb-events", "schemas"], // Legacy PR 2 skip math (moves to frames in PR 3)
-  "replay-player": ["project", "replay-skip"], // Legacy PR 2 HTML player (removed in PR 3)
-  replay: ["bundle", "project", "rrweb-events", "schemas"], // Legacy PR 2 replay helper (removed in PR 3)
-  "replay-steps": ["bundle", "replay", "fsutil", "proc", "rrweb-events", "schemas"], // Legacy PR 2 step planner (removed/moved in PR 3)
-  encode: ["proc", "cards", "schemas"], // Legacy PR 2 encoder (rewritten in PR 3)
-  "render-video": ["bundle", "proc", "project", "replay-player", "replay", "encode", "replay-skip", "rrweb-events", "schemas"], // Legacy PR 2 renderer (replaced in PR 3)
-  media: ["fsutil", "proc", "project", "encode", "render-video", "schemas"], // Legacy PR 2 packager (removed in PR 3)
-  "replay-artifact": ["fsutil", "proc", "replay-steps", "schemas"], // Legacy PR 2 stager (removed in PR 3)
-  "scripts/stage-pr-replays": ["proc", "project", "replay-artifact", "schemas"], // Legacy PR 2 script (removed in PR 3)
+  replay: ["project", "rrweb-events", "schemas"],
+  "replay-steps": ["replay", "rrweb-events", "schemas"],
+  "render/plugins": [],
+  "render/frames": ["rrweb-events", "schemas"],
+  "render/page": ["project", "render/plugins"],
+  "render/session": [
+    "bundle",
+    "proc",
+    "project",
+    "render/frames",
+    "render/page",
+    "rrweb-events",
+    "schemas",
+    "util",
+  ],
+  "render/encode": [
+    "fsutil",
+    "proc",
+    "project",
+    "render/frames",
+    "render/session",
+    "schemas",
+    "util",
+  ],
   publish: ["fsutil", "proc", "project", "evidence-comment", "schemas"],
   check: ["bundle", "capture/overlay", "capture/reporter", "proc", "project", "schemas", "util"],
   look: ["proc", "project", "schemas"],
   record: ["bundle", "capture/attach", "proc", "project"],
-  cli: ["capture/reporter", "check", "look", "media", "proc", "project", "publish", "record", "schemas", "util"],
+  cli: [
+    "capture/reporter",
+    "check",
+    "look",
+    "proc",
+    "project",
+    "publish",
+    "record",
+    "render/encode",
+    "render/frames",
+    "schemas",
+    "util",
+  ],
 };
 const toKey = (filePath: string) => path.relative(srcDir, filePath).replace(/\\/g, "/").replace(/\.ts$/, "");
 const walkTs = (dir: string): string[] =>

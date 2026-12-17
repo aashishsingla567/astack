@@ -13,7 +13,7 @@ import {
   type ReplayBrowserContext,
   type ReplayPageLike,
 } from "../../src/capture/attach.ts";
-import { readableTimeline, writeReplay } from "../../src/replay.ts";
+import { readableTimeline } from "../../src/replay.ts";
 import type { Recording, RrwebEvent } from "../../src/schemas.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -113,29 +113,6 @@ test("capture stops cleanly at the compressed ceiling and rejects subsequent bat
   assert.deepEqual(
     firstDoc.events.map((e) => e.timestamp),
     [1000, 1100],
-  );
-});
-
-test("writeReplay writes durable local files and unsafe text stays escaped data", async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-replay-"));
-  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
-  const outDir = path.join(root, "out");
-  const result = await writeReplay(recording(), outDir, "case-1", {
-    outcome: "failed",
-    requirement: "</script><script>alert(1)</script>",
-    expected: "Saved amount 42",
-  });
-  assert.equal(result.status, "recorded");
-  assert.match(
-    await fs.readFile(path.join(outDir, result.files.timeline), "utf8"),
-    /Saved amount 40/,
-  );
-  assert.ok(result.files.bundle);
-  assert.ok(result.files.player);
-  assert.ok(
-    !(await fs.readFile(path.join(outDir, result.files.player), "utf8")).includes(
-      "</script><script>alert(1)",
-    ),
   );
 });
 

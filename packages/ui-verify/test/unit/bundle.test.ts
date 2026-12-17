@@ -19,7 +19,6 @@ import {
   writeBundleFromRecording,
 } from "../../src/bundle.ts";
 import { renderCheckVerdicts, type CheckBundleInfo } from "../../src/check.ts";
-import { writeReplay } from "../../src/replay.ts";
 import { isRecord } from "../../src/util.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -428,9 +427,9 @@ test("bundle records per-document sha256 on stream close and rejects tampered do
   await fs.writeFile(path.join(bundleDir, "meta.json"), JSON.stringify(rawMeta));
   await assert.rejects(readBundleAsRecording(bundleDir), /missing sha256/);
 
-  // writeReplay binds the inline HTML player to meta + document digests.
+  // bundleDigest deterministically incorporates meta bytes and document digests.
   const reportDir = path.join(root, "report");
-  await writeReplay(
+  await writeBundleFromRecording(
     {
       version: 1,
       provider: "rrweb",
@@ -450,11 +449,20 @@ test("bundle records per-document sha256 on stream close and rejects tampered do
       ],
     },
     reportDir,
+    { caseId: "CASE-DIG" },
   );
   const reportMetaBytes = await fs.readFile(path.join(reportDir, "meta.json"));
   const reportMeta = await readBundleMeta(reportDir);
-  const playerHtml = await fs.readFile(path.join(reportDir, "replay.html"), "utf8");
-  assert.ok(playerHtml.includes(`<!-- ui-verify:bundle:${bundleDigest(reportMetaBytes, reportMeta)} -->`));
+  const digestOne = bundleDigest(reportMetaBytes, reportMeta);
+  assert.match(digestOne, /^[a-f0-9]{64}$/);
+  assert.equal(bundleDigest(reportMetaBytes, reportMeta), digestOne);
+  const alteredDoc = reportMeta.documents[0];
+  assert.ok(alteredDoc);
+  const digestTwo = bundleDigest(reportMetaBytes, {
+    ...reportMeta,
+    documents: [{ ...alteredDoc, sha256: "f".repeat(64) }],
+  });
+  assert.notEqual(digestTwo, digestOne);
 });
 
 test("streamBundleDocumentFromMeta enforces digests against verified meta and page truncation avoids fake budget timestamps", async () => {

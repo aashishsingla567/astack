@@ -1,19 +1,32 @@
-import { test, afterEach } from "bun:test";
+import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { PNG } from "pngjs";
 import { gzipSync } from "node:zlib";
 import { writeBundleFromRecording } from "../../src/bundle.ts";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, hash, readJSON } from "../../src/proc.ts";
-import { packageVideo } from "../../src/media.ts";
-import { launchChromium, renderReplayFrames, renderVideo } from "../../src/render-video.ts";
-import { writeReplay } from "../../src/replay.ts";
-import { writeReplayPlayer } from "../../src/replay-player.ts";
-import { writeReplaySteps } from "../../src/replay-steps.ts";
-import { parse, z } from "../../src/schemas.ts";
+import { launchChromium } from "../../src/project.ts";
+import { packageVideo, runVideo } from "../../src/render/encode.ts";
+import { RENDER_ORIGIN, RENDER_PAGE_URL, renderPageDocument } from "../../src/render/page.ts";
+import { renderRecordingToPngs } from "../../src/render/session.ts";
+import {
+  checkJsonSchema,
+  packagedReviewMetadataSchema,
+  parse,
+  renderReportSchema,
+  videoJsonSchema,
+  z,
+  type Recording,
+} from "../../src/schemas.ts";
 import { syntheticRecording } from "./synthetic-replay.ts";
+
+const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const distCliPath = path.join(packageDir, "dist/cli.js");
+const fixtureDir = path.join(packageDir, "examples/fixture");
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -23,155 +36,322 @@ afterEach(async () => {
   }
 });
 
-const tmp = async (name: string) => {
+const tmp = async (name: string): Promise<string> => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), name));
   cleanups.push(() => fs.rm(dir, { recursive: true, force: true }));
   return dir;
 };
+
 const browserForTest = async () => {
   const browser = await launchChromium();
   cleanups.push(() => browser.close());
   return browser;
 };
-const frameHashes = async (dir: string) =>
-  Promise.all(
-    (await fs.readdir(dir))
-      .sort()
-      .map(async (name) => hash(await fs.readFile(path.join(dir, name)))),
-  );
 
 const publishedResultSchema = z.object({
   review: z.object({ sha256: z.string() }),
 });
 
-test("frames are identical across renders and skip the idle stretch", async () => {
-  const browser = await browserForTest();
-  const root = await tmp("ui-verify-frames-");
-  const render = (name: string) =>
-    renderReplayFrames(browser, syntheticRecording([300, 5000, 300]), path.join(root, name));
-  const [first] = await render("a");
-  const [second] = await render("b");
-  assert.ok(first);
-  assert.ok(second);
-  assert.deepEqual(await frameHashes(first.dir), await frameHashes(second.dir));
-  assert.equal(first.skippedSeconds, 5);
-  // 5.8s of replay, but under 2s of frames at 10 fps.
-  assert.ok(first.duration < 2, `${first.duration}s`);
-  const distinct = new Set(await frameHashes(first.dir));
-  assert.ok(distinct.size >= 4, "every step text must appear");
-}, 60_000);
+const ffprobeStreamSchema = z.object({
+  format: z.object({ duration: z.string() }),
+  streams: z
+    .array(
+      z.object({
+        codec_name: z.string(),
+        pix_fmt: z.string().optional(),
+        color_space: z.string().optional(),
+        width: z.number(),
+        height: z.number(),
+        nb_frames: z.string(),
+      }),
+    )
+    .min(1),
+});
 
-test("render-video turns a replay file into an MP4 with case card and mapping", async () => {
-  const browser = await browserForTest();
-  const root = await tmp("ui-verify-render-");
-  const file = path.join(root, "replay.json.gz");
-  await fs.writeFile(file, gzipSync(JSON.stringify(syntheticRecording())));
-  const out = path.join(root, "out", "replay.mp4");
-  const result = await renderVideo(file, out, { browser });
-  assert.deepEqual(
-    result.mapping.map((m) => m.kind),
-    ["case-card", "replay-render"],
-  );
-  assert.ok(result.duration < result.replaySeconds);
-  assert.deepEqual(await fs.readdir(path.dirname(out)), ["replay.mp4"]);
-  const probe = await command([
+async function ffprobeVideo(videoPath: string) {
+  const res = await command([
     "ffprobe",
     "-v",
     "error",
+    "-select_streams",
+    "v:0",
     "-show_entries",
-    "stream=codec_name,width,height",
+    "format=duration:stream=codec_name,pix_fmt,color_space,width,height,nb_frames",
     "-of",
-    "csv=p=0",
-    out,
+    "json",
+    videoPath,
   ]);
-  assert.equal(probe.stdout.trim(), "h264,1280,800");
+  return parse(ffprobeStreamSchema, JSON.parse(res.stdout), `ffprobe ${videoPath}`);
+}
+
+async function setupFixtureCopy(prefix: string): Promise<string> {
+  const root = await tmp(prefix);
+  await fs.cp(fixtureDir, root, { recursive: true });
+  await fs.rm(path.join(root, ".ui-verify"), { recursive: true, force: true });
+  await writeJSON(path.join(root, "package.json"), { type: "module" });
+
+  const nm = path.join(root, "node_modules");
+  await fs.mkdir(path.join(nm, "@aashishsingla567"), { recursive: true });
+  for (const entry of await fs.readdir(path.join(packageDir, "node_modules"))) {
+    if (entry === "@aashishsingla567") continue;
+    await fs.symlink(
+      path.join(packageDir, "node_modules", entry),
+      path.join(nm, entry),
+      "dir",
+    );
+  }
+  await fs.symlink(packageDir, path.join(nm, "@aashishsingla567", "ui-verify"), "dir");
+  return root;
+}
+
+test("double render is byte-identical, reuses clean frames, and renders the +Ns skipped badge", async () => {
+  const browser = await browserForTest();
+  const rec = syntheticRecording([300, 5000, 300]);
+
+  const first = await renderRecordingToPngs(browser, rec, {
+    fps: 24,
+    includeCard: false,
+  });
+  const second = await renderRecordingToPngs(browser, rec, {
+    fps: 24,
+    includeCard: false,
+  });
+
+  const hashesOne = first.frames.map((png) => hash(png));
+  const hashesTwo = second.frames.map((png) => hash(png));
+  assert.deepEqual(hashesOne, hashesTwo);
+  assert.equal(first.result.frames, first.prepared.plan.steps.length);
+  assert.ok(first.result.reusedFrames > 0, `expected reused frames, got ${first.result.reusedFrames}`);
+  assert.deepEqual(first.result.assetMisses, []);
+  assert.deepEqual(first.result.unsettled, []);
+
+  // Verify the "+5s skipped" badge frames exist and visually differ from neighboring unbadged frames.
+  const badgeStepIndex = first.prepared.plan.steps.findIndex(
+    (s) => s.kind === "replay" && s.skippedBadge === "+5s skipped",
+  );
+  assert.ok(badgeStepIndex > 0, "expected a +5s skipped badge frame");
+  const firstFrameHash = hashesOne[0];
+  const badgeFrameHash = hashesOne[badgeStepIndex];
+  assert.ok(firstFrameHash && badgeFrameHash);
+  assert.notEqual(badgeFrameHash, firstFrameHash);
+
+  const distinct = new Set(hashesOne);
+  assert.ok(distinct.size >= 4, `expected at least 4 distinct frames, got ${distinct.size}`);
 }, 60_000);
 
-test("package renders rrweb cases from their replays, never from native video", async () => {
-  const root = await tmp("ui-verify-package-");
-  const runDir = path.join(await fs.realpath(root), "1700000000000-abcdef12");
-  await fs.mkdir(path.join(runDir, "replays"), { recursive: true });
-  const events = gzipSync(JSON.stringify(syntheticRecording()));
-  await fs.writeFile(path.join(runDir, "replays/CASE-1.json.gz"), events);
-  const replay = {
-    provider: "rrweb",
-    status: "recorded",
-    documents: 1,
-    files: { events: "replays/CASE-1.json.gz" },
-    sha256: { events: hash(events) },
+test("recorded viewport and DPR render unclamped above 1920x1080 and DPR=2", async () => {
+  const browser = await browserForTest();
+  const base = syntheticRecording([100]);
+  const baseDoc = base.documents[0];
+  assert.ok(baseDoc);
+  const start = baseDoc.events[0]?.timestamp ?? 1_000_000;
+  const metaEvent = {
+    type: 4,
+    timestamp: start,
+    data: { href: "http://fixture.test/", width: 1980, height: 1120 },
   };
-  await writeJSON(path.join(runDir, "result.json"), {
-    id: path.basename(runDir),
-    runDir,
-    cases: [
-      { id: "CASE-1", outcome: "passed", replay },
-      { id: "CASE-2", outcome: "blocked" },
-    ],
-  });
-  await writeJSON(path.join(runDir, "contract.json"), {
-    root: process.cwd(),
-    profile: { replay: { provider: "rrweb" }, viewport: { width: 1280, height: 800 } },
-  });
-  const review = await packageVideo(runDir);
-  assert.equal(review.source, "rrweb-replay");
-  assert.deepEqual(
-    review.mapping.map((m) => m.kind),
-    ["case-card", "replay-render", "case-card"],
-  );
-  const secondMapping = review.mapping[1];
-  assert.ok(secondMapping && secondMapping.kind === "replay-render");
-  assert.equal(secondMapping.sourceSha256, replay.sha256.events);
-  assert.match(review.editing, /not browser pixels/);
-  assert.deepEqual((await fs.readdir(runDir)).sort(), [
-    "contract.json",
-    "replays",
-    "result.json",
-    "review.json",
-    "review.mp4",
-  ]);
-  const published = parse(
-    publishedResultSchema,
-    await readJSON(path.join(runDir, "result.json")),
-    "published result.json",
-  );
-  assert.equal(published.review.sha256, review.sha256);
-}, 60_000);
-
-test("package refuses a replay changed after the run", async () => {
-  const root = await tmp("ui-verify-package-tamper-");
-  const runDir = path.join(await fs.realpath(root), "1700000000000-abcdef12");
-  await fs.mkdir(path.join(runDir, "replays"), { recursive: true });
-  await fs.writeFile(
-    path.join(runDir, "replays/CASE-1.json.gz"),
-    gzipSync(JSON.stringify(syntheticRecording())),
-  );
-  await writeJSON(path.join(runDir, "result.json"), {
-    id: path.basename(runDir),
-    runDir,
-    cases: [
+  const deviceEvent = {
+    type: 5,
+    timestamp: start + 5,
+    data: {
+      tag: "ui-verify",
+      payload: { kind: "device", dpr: 2, viewport: { width: 1980, height: 1120 } },
+    },
+  };
+  const snapshot = baseDoc.events[1];
+  assert.ok(snapshot);
+  const rest = baseDoc.events.slice(2);
+  const hiResRec: Recording = {
+    ...base,
+    documents: [
       {
-        id: "CASE-1",
-        outcome: "passed",
-        replay: {
-          files: { events: "replays/CASE-1.json.gz" },
-          sha256: { events: "0".repeat(64) },
-        },
+        ...baseDoc,
+        events: [metaEvent, deviceEvent, snapshot, ...rest],
       },
     ],
+  };
+
+  const rendered = await renderRecordingToPngs(browser, hiResRec, {
+    fps: 24,
+    includeCard: false,
+    endHoldMs: 0,
   });
-  await writeJSON(path.join(runDir, "contract.json"), {
-    root: process.cwd(),
-    profile: { replay: { provider: "rrweb" } },
-  });
-  await assert.rejects(packageVideo(runDir), /Replay changed/);
+  assert.equal(rendered.prepared.width, 1980);
+  assert.equal(rendered.prepared.height, 1120);
+  assert.equal(rendered.prepared.dpr, 2);
+  const firstPng = rendered.frames[0];
+  assert.ok(firstPng);
+  const decoded = PNG.sync.read(firstPng);
+  assert.equal(decoded.width, 3960);
+  assert.equal(decoded.height, 2240);
 }, 60_000);
 
-test("package renders review video directly from a streamed doc bundle", async () => {
+test("CSP, stripHandlers, and sealed network block injection canaries and record assetMisses", async () => {
+  const browser = await browserForTest();
+  const start = 1_000_000;
+  const canaryRec: Recording = {
+    version: 1,
+    provider: "rrweb",
+    recorderVersion: "2.2.0",
+    runId: "run-canary",
+    caseId: "CASE-CANARY",
+    source: "automated",
+    documents: [
+      {
+        documentId: "doc-canary",
+        url: "http://fixture.test/",
+        events: [
+          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 640, height: 400 } },
+          {
+            type: 2,
+            timestamp: start + 10,
+            data: {
+              node: {
+                type: 0,
+                id: 1,
+                childNodes: [
+                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
+                  {
+                    type: 2,
+                    id: 3,
+                    tagName: "html",
+                    attributes: {},
+                    childNodes: [
+                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
+                      {
+                        type: 2,
+                        id: 5,
+                        tagName: "body",
+                        attributes: {},
+                        childNodes: [
+                          {
+                            type: 2,
+                            id: 6,
+                            tagName: "img",
+                            attributes: {
+                              id: "canary-img",
+                              src: "https://off-route.invalid/pixel.png",
+                              onerror: "window.__canary('img')",
+                            },
+                            childNodes: [],
+                          },
+                          {
+                            type: 2,
+                            id: 7,
+                            tagName: "a",
+                            attributes: {
+                              id: "canary-link",
+                              href: "javascript:window.__canary('href')",
+                            },
+                            childNodes: [{ type: 3, id: 8, textContent: "Canary Link" }],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+              initialOffset: { left: 0, top: 0 },
+            },
+          },
+          {
+            type: 3,
+            timestamp: start + 120,
+            data: {
+              source: 0,
+              texts: [],
+              attributes: [{ id: 6, attributes: { onerror: "window.__canary('mut')" } }],
+              removes: [],
+              adds: [],
+            },
+          },
+          {
+            type: 5,
+            timestamp: start + 200,
+            data: { tag: "ui-verify", payload: { kind: "end" } },
+          },
+        ],
+      },
+    ],
+  };
+
+  // Part A: drive the render page directly with an exposed Playwright canary binding.
+  const bundle = await renderPageDocument({ width: 640, height: 400 });
+  const context = await browser.newContext({
+    viewport: { width: 640, height: 400 },
+    serviceWorkers: "block",
+  });
+  cleanups.push(() => context.close());
+
+  const canaryCalls: string[] = [];
+  await context.exposeBinding("__canary", (_source, label: unknown) => {
+    canaryCalls.push(String(label));
+  });
+
+  const abortedUrls: string[] = [];
+  const docNdjson = canaryRec.documents[0]?.events.map((e) => JSON.stringify(e)).join("\n") ?? "";
+  await context.route("**/*", async (route) => {
+    const url = route.request().url();
+    if (url.startsWith(RENDER_ORIGIN)) {
+      await route.fallback();
+      return;
+    }
+    abortedUrls.push(url);
+    await route.abort("blockedbyclient");
+  });
+  await context.route(`${RENDER_ORIGIN}/events/**`, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/x-ndjson", body: docNdjson });
+  });
+  await context.route(RENDER_PAGE_URL, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      headers: { "content-security-policy": bundle.csp },
+      body: bundle.html,
+    });
+  });
+
+  const page = await context.newPage();
+  await page.goto(RENDER_PAGE_URL, { waitUntil: "domcontentloaded" });
+  const attrs = await page.evaluate(async () => {
+    const api = window.uiVerifyRender;
+    if (!api) throw new Error("missing render api");
+    await api.loadDocument("doc-0");
+    api.seek(150);
+    const iframe = document.querySelector("#replayer-root iframe");
+    const doc = iframe instanceof HTMLIFrameElement ? iframe.contentDocument : null;
+    const img = doc?.getElementById("canary-img");
+    const link = doc?.getElementById("canary-link");
+    if (link instanceof HTMLElement) {
+      link.click();
+    }
+    return {
+      imgOnerror: img?.getAttribute("onerror") ?? null,
+      linkHref: link?.getAttribute("href") ?? null,
+    };
+  });
+  assert.equal(attrs.imgOnerror, null);
+  assert.equal(attrs.linkHref, null);
+  assert.deepEqual(canaryCalls, []);
+  assert.ok(abortedUrls.includes("https://off-route.invalid/pixel.png"));
+
+  // Part B: renderRecordingToPngs counts the off-route asset request in result.assetMisses.
+  const rendered = await renderRecordingToPngs(browser, canaryRec, {
+    fps: 24,
+    includeCard: false,
+    endHoldMs: 0,
+  });
+  assert.ok(rendered.result.assetMisses.includes("https://off-route.invalid/pixel.png"));
+}, 60_000);
+
+test("packageVideo and runVideo render streamed bundles with case cards and reject tampered docs", async () => {
+  const browser = await browserForTest();
   const root = await tmp("ui-verify-package-bundle-");
-  const runDir = path.join(await fs.realpath(root), "1700000000000-abcdef99");
+  const runDir = path.join(await fs.realpath(root), "20261217-1200-abcd1234");
   const caseDir = path.join(runDir, "cases/CASE-1");
-  await writeBundleFromRecording(syntheticRecording(), caseDir, { caseId: "CASE-1" });
+  await writeBundleFromRecording(syntheticRecording([300, 3000]), caseDir, { caseId: "CASE-1" });
   const metaBytes = await fs.readFile(path.join(caseDir, "meta.json"));
+
   await writeJSON(path.join(runDir, "result.json"), {
     id: path.basename(runDir),
     runDir,
@@ -184,129 +364,242 @@ test("package renders review video directly from a streamed doc bundle", async (
           sha256: { bundle: hash(metaBytes) },
         },
       },
+      { id: "CASE-2", outcome: "blocked" },
     ],
   });
   await writeJSON(path.join(runDir, "contract.json"), {
     root: process.cwd(),
-    profile: { replay: { provider: "rrweb" }, viewport: { width: 1280, height: 800 } },
+    profile: { replay: { provider: "rrweb" } },
   });
-  const review = await packageVideo(runDir);
-  assert.equal(review.source, "rrweb-replay");
-  const mapping = review.mapping[1];
-  assert.ok(mapping && mapping.kind === "replay-render");
-  assert.equal(mapping.sourceSha256, hash(metaBytes));
-  assert.ok((await fs.readdir(caseDir)).includes("doc-1.jsonl.gz"));
 
-  // Tampering with doc-1.jsonl.gz after packaging fails loudly even when meta.json matches sha256.
+  const videoRes = await runVideo({ runDir, browser, fps: 24 });
+  assert.equal(videoRes.exitCode, 0);
+  assert.equal(videoRes.lines.at(-1), "RESULT 1 video encoded");
+  assert.equal(videoRes.review.fps, 24);
+  assert.equal(videoRes.review.timing, "skip-idle");
+  assert.deepEqual(
+    videoRes.review.mapping.map((m) => m.kind),
+    ["case-card", "replay-render", "case-card"],
+  );
+  assert.equal(videoRes.review.frames?.length, videoRes.render.frames);
+  assert.deepEqual(videoRes.render.unsettled, []);
+  assert.deepEqual(videoRes.render.assetMisses, []);
+
+  const probe = await ffprobeVideo(path.join(runDir, "review.mp4"));
+  assert.equal(probe.streams[0]?.codec_name, "h264");
+  assert.equal(probe.streams[0]?.pix_fmt, "yuv420p");
+  assert.equal(probe.streams[0]?.color_space, "bt709");
+  assert.equal(Number(probe.streams[0]?.nb_frames), videoRes.render.frames);
+
+  const published = parse(
+    publishedResultSchema,
+    await readJSON(path.join(runDir, "result.json")),
+    "published result.json",
+  );
+  assert.equal(published.review.sha256, videoRes.review.sha256);
+
+  // Tampering with doc-1.jsonl.gz fails loudly even when meta.json matches sha256.
   const firstLine = JSON.stringify({ type: 2, timestamp: 1, data: {} }) + "\n";
   await fs.writeFile(path.join(caseDir, "doc-1.jsonl.gz"), gzipSync(firstLine));
   await fs.rm(path.join(runDir, "review.mp4"), { force: true });
-  await assert.rejects(packageVideo(runDir), /Replay changed/);
+  await assert.rejects(packageVideo(runDir, 8_000_000, { browser }), /Replay changed/);
 }, 60_000);
 
-test("writeReplaySteps validates bundle-to-player binding and loads standalone player via temp file", async () => {
+test("runVideo records unsettled frames in render.json, emits NOTE lines, and exits 2", async () => {
   const browser = await browserForTest();
-  const root = await tmp("ui-verify-steps-bundle-");
-  const baseRec = syntheticRecording();
-  const doc = baseRec.documents[0];
-  assert.ok(doc);
-  const firstSnap = doc.events[1];
-  assert.ok(firstSnap);
-  doc.events.splice(2, 0, {
-    type: 5,
-    timestamp: firstSnap.timestamp + 20,
-    data: { tag: "ui-verify", payload: { kind: "click", target: "Paragraph" } },
+  const root = await tmp("ui-verify-unsettled-");
+  const runDir = path.join(await fs.realpath(root), "20261217-1201-abcd1234");
+  const start = 1_000_000;
+  const slowImgRec: Recording = {
+    version: 1,
+    provider: "rrweb",
+    recorderVersion: "2.2.0",
+    runId: "run-unsettled",
+    caseId: "CASE-SLOW",
+    source: "automated",
+    documents: [
+      {
+        documentId: "doc-slow",
+        url: "http://fixture.test/",
+        events: [
+          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 640, height: 400 } },
+          {
+            type: 2,
+            timestamp: start + 10,
+            data: {
+              node: {
+                type: 0,
+                id: 1,
+                childNodes: [
+                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
+                  {
+                    type: 2,
+                    id: 3,
+                    tagName: "html",
+                    attributes: {},
+                    childNodes: [
+                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
+                      {
+                        type: 2,
+                        id: 5,
+                        tagName: "body",
+                        attributes: {},
+                        childNodes: [
+                          {
+                            type: 2,
+                            id: 6,
+                            tagName: "img",
+                            attributes: { src: "https://slow-asset.invalid/photo.png" },
+                            childNodes: [],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+              initialOffset: { left: 0, top: 0 },
+            },
+          },
+          {
+            type: 5,
+            timestamp: start + 150,
+            data: { tag: "ui-verify", payload: { kind: "end" } },
+          },
+        ],
+      },
+    ],
+  };
+
+  const caseDir = path.join(runDir, "cases/CASE-SLOW");
+  await writeBundleFromRecording(slowImgRec, caseDir, { caseId: "CASE-SLOW" });
+  const metaBytes = await fs.readFile(path.join(caseDir, "meta.json"));
+  await writeJSON(path.join(runDir, "result.json"), {
+    id: path.basename(runDir),
+    runDir,
+    cases: [
+      {
+        id: "CASE-SLOW",
+        outcome: "passed",
+        replay: {
+          files: { bundle: "cases/CASE-SLOW/meta.json" },
+          sha256: { bundle: hash(metaBytes) },
+        },
+      },
+    ],
+  });
+  await writeJSON(path.join(runDir, "contract.json"), {
+    root: process.cwd(),
+    profile: { replay: { provider: "rrweb" } },
   });
 
-  const reportDir = path.join(root, "report");
-  await writeReplay(baseRec, reportDir);
-
-  const playerDir = path.join(root, "player");
-  await writeReplayPlayer(playerDir);
-
-  const stepsFromInline = await writeReplaySteps(
-    path.join(reportDir, "meta.json"),
-    path.join(reportDir, "replay.html"),
-    path.join(root, "steps-inline"),
-    { browser },
+  const ONE_BY_ONE_PNG = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
   );
-  assert.equal(stepsFromInline.steps, 1);
+  const res = await runVideo({
+    runDir,
+    browser,
+    fps: 24,
+    settleTimeoutMs: 1,
+    installAssetRoutes: async (context) => {
+      let closed = false;
+      const timers = new Set<ReturnType<typeof setTimeout>>();
+      context.on("close", () => {
+        closed = true;
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+      });
+      await context.route("https://slow-asset.invalid/**", (route) => {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          if (closed) return;
+          void route.fulfill({
+            status: 200,
+            contentType: "image/png",
+            body: ONE_BY_ONE_PNG,
+          });
+        }, 150);
+        timers.add(timer);
+      });
+    },
+  });
 
-  const stepsFromFilePlayer = await writeReplaySteps(
-    path.join(reportDir, "meta.json"),
-    path.join(playerDir, "index.html"),
-    path.join(root, "steps-file"),
-    { browser },
-  );
-  assert.equal(stepsFromFilePlayer.steps, 1);
-  assert.equal(stepsFromFilePlayer.recordingSha256, stepsFromInline.recordingSha256);
+  assert.equal(res.exitCode, 2);
+  assert.ok(res.render.unsettled.length > 0);
+  assert.ok(res.lines.some((line) => /^NOTE frame \d+ unsettled: /.test(line)));
+  assert.match(res.lines.at(-1) ?? "", /^RESULT undecidable \(\d+ unsettled frames?\)$/);
 
-  // Mismatched inline player or arbitrary HTML without uiVerifyFilePlayer must be rejected for bundles.
-  const otherDir = path.join(root, "other-report");
-  await writeReplay(syntheticRecording([100, 200]), otherDir);
-  await assert.rejects(
-    writeReplaySteps(
-      path.join(reportDir, "meta.json"),
-      path.join(otherDir, "replay.html"),
-      path.join(root, "steps-mismatch"),
-      { browser },
-    ),
-    /Player and recording data differ/,
+  const diskRender = parse(
+    renderReportSchema,
+    await readJSON(path.join(runDir, "render.json")),
+    "render.json",
   );
-
-  const bogusHtml = path.join(root, "bogus.html");
-  await fs.writeFile(bogusHtml, "<!doctype html><html><body>not a player</body></html>");
-  await assert.rejects(
-    writeReplaySteps(
-      path.join(reportDir, "meta.json"),
-      bogusHtml,
-      path.join(root, "steps-bogus"),
-      { browser },
-    ),
-    /Player and recording data differ/,
-  );
+  assert.equal(diskRender.unsettled.length, res.render.unsettled.length);
 }, 60_000);
 
-test("renderReplayFrames and writeReplaySteps handle multi-document bundles directly without temp copies", async () => {
-  const browser = await browserForTest();
-  const root = await tmp("ui-verify-multi-doc-bundle-");
-  const firstRec = syntheticRecording([100]);
-  const secondRec = syntheticRecording([120]);
-  const firstDoc = firstRec.documents[0];
-  const secondDoc = secondRec.documents[0];
-  assert.ok(firstDoc && secondDoc);
-  const firstSnap = firstDoc.events[1];
-  const secondSnap = secondDoc.events[1];
-  assert.ok(firstSnap && secondSnap);
-  firstDoc.events.splice(2, 0, {
-    type: 5,
-    timestamp: firstSnap.timestamp + 20,
-    data: { tag: "ui-verify", payload: { kind: "click", target: "Doc 1 action" } },
+test("fixture E2E encodes valid skip-idle and real-timing MP4s with exact ffprobe frame counts", async () => {
+  await fs.access(distCliPath);
+  const root = await setupFixtureCopy("ui-verify-fixture-video-");
+
+  const checkRes = await command(["node", distCliPath, "check", "--json"], { cwd: root });
+  assert.equal(checkRes.code, 0);
+  const checkJson = parse(checkJsonSchema, JSON.parse(checkRes.stdout), "check --json");
+  assert.equal(checkJson.counts.passed, 3);
+
+  const skipRun = await command(["node", distCliPath, "video", checkJson.runDir, "--json"], {
+    cwd: root,
   });
-  secondDoc.documentId = "document-two";
-  secondDoc.url = "http://fixture.test/second";
-  secondDoc.events.splice(2, 0, {
-    type: 5,
-    timestamp: secondSnap.timestamp + 20,
-    data: { tag: "ui-verify", payload: { kind: "click", target: "Doc 2 action" } },
-  });
-  const multiRec = { ...firstRec, documents: [firstDoc, secondDoc] };
-
-  const bundleDir = path.join(root, "bundle");
-  await writeBundleFromRecording(multiRec, bundleDir, { caseId: "CASE-MULTI" });
-
-  const clips = await renderReplayFrames(browser, bundleDir, path.join(root, "frames"));
-  assert.equal(clips.length, 2);
-  assert.equal(clips[0]?.documentIndex, 0);
-  assert.equal(clips[1]?.documentIndex, 1);
-
-  const playerDir = path.join(root, "player");
-  await writeReplayPlayer(playerDir);
-  const steps = await writeReplaySteps(
-    path.join(bundleDir, "meta.json"),
-    path.join(playerDir, "index.html"),
-    path.join(root, "steps"),
-    { browser },
+  assert.equal(skipRun.code, 0);
+  const skipJson = parse(videoJsonSchema, JSON.parse(skipRun.stdout), "video skip-idle --json");
+  const skipReview = parse(
+    packagedReviewMetadataSchema,
+    await readJSON(path.join(checkJson.runDir, "review.json")),
+    "review.json",
   );
-  assert.equal(steps.steps, 2);
-}, 60_000);
+  const skipRender = parse(
+    renderReportSchema,
+    await readJSON(path.join(checkJson.runDir, "render.json")),
+    "render.json",
+  );
+  assert.equal(skipJson.exitCode, 0);
+  assert.equal(skipReview.fps, 30);
+  assert.equal(skipReview.timing, "skip-idle");
+  assert.equal(skipRender.unsettled.length, 0);
+  assert.equal(skipReview.frames?.length, skipRender.frames);
+
+  const skipProbe = await ffprobeVideo(path.join(checkJson.runDir, "review.mp4"));
+  assert.equal(skipProbe.streams[0]?.codec_name, "h264");
+  assert.equal(skipProbe.streams[0]?.pix_fmt, "yuv420p");
+  assert.equal(skipProbe.streams[0]?.color_space, "bt709");
+  assert.equal(Number(skipProbe.streams[0]?.nb_frames), skipRender.frames);
+
+  const realRun = await command(
+    ["node", distCliPath, "video", checkJson.runDir, "--timing", "real", "--fps", "24", "--json"],
+    { cwd: root },
+  );
+  assert.equal(realRun.code, 0);
+  const realJson = parse(videoJsonSchema, JSON.parse(realRun.stdout), "video real --json");
+  const realReview = parse(
+    packagedReviewMetadataSchema,
+    await readJSON(path.join(checkJson.runDir, "review.json")),
+    "review.json",
+  );
+  const realRender = parse(
+    renderReportSchema,
+    await readJSON(path.join(checkJson.runDir, "render.json")),
+    "render.json",
+  );
+  assert.equal(realJson.exitCode, 0);
+  assert.equal(realReview.fps, 24);
+  assert.equal(realReview.timing, "real");
+  assert.equal(realRender.fps, 24);
+  assert.equal(realRender.unsettled.length, 0);
+  assert.equal(realReview.frames?.length, realRender.frames);
+
+  const realProbe = await ffprobeVideo(path.join(checkJson.runDir, "review.mp4"));
+  assert.equal(realProbe.streams[0]?.codec_name, "h264");
+  assert.equal(realProbe.streams[0]?.pix_fmt, "yuv420p");
+  assert.equal(realProbe.streams[0]?.color_space, "bt709");
+  assert.equal(Number(realProbe.streams[0]?.nb_frames), realRender.frames);
+}, 120_000);

@@ -140,6 +140,8 @@ test("cli rejects unknown verbs and unknown flags with ERROR and RESULT", async 
 
   for (const removedFlag of [
     ["video", "/tmp/unused-run", "--dpr", "2"],
+    ["video", "/tmp/unused-run", "--fps", "10"],
+    ["video", "/tmp/unused-run", "--fps", "61"],
     ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--allow-candidate"],
     ["publish", "--run", "/tmp/unused-run", "--pr", "https://github.com/o/r/pull/1", "--max-upload-bytes", "10000001"],
   ]) {
