@@ -77,7 +77,7 @@ export interface RenderSessionResult {
 export interface RenderSessionOptions {
   settleTimeoutMs?: number;
   signal?: AbortSignal;
-  /** PR 5 seam: register HAR and blob asset routes (with fallback to asset-miss abort). */
+  /** Extra asset routes, registered ahead of the catch-all abort. */
   installAssetRoutes?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -435,7 +435,7 @@ export async function renderFrameStream(
       return route.abort();
     });
 
-    // 2. PR 5 seam: blob route (uv-assets.invalid/<sha>) and HAR route (notFound: "fallback").
+    // 2. Extra asset routes (fall back via route.fallback() on miss).
     if (installAssetRoutes) {
       await installAssetRoutes(context);
     }

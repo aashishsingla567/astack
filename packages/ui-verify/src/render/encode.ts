@@ -119,8 +119,6 @@ export function computeMaxBitrate(
 export interface EncodeSessionOptions {
   outPath: string;
   fps?: number;
-  width: number;
-  height: number;
   plannedFrames: number;
   maxBytes?: number;
   signal?: AbortSignal;
@@ -129,7 +127,7 @@ export interface EncodeSessionOptions {
 
 /**
  * Streams PNG buffers into a single `ffmpeg -f image2pipe -c:v png` process using the
- * `review` H.264 profile (yuv420p, veryfast, CRF 23, bt709 tags, faststart) and checks
+ * `review` H.264 profile (yuv420p, veryfast, CRF 23, bt709, faststart) and checks
  * byte budget + `ffprobe nb_frames == plannedFrames`.
  */
 export async function encodePngPipe(
@@ -139,8 +137,6 @@ export async function encodePngPipe(
   const {
     outPath,
     fps = DEFAULT_FPS,
-    width,
-    height,
     plannedFrames,
     maxBytes = 8_000_000,
     signal,
@@ -155,12 +151,11 @@ export async function encodePngPipe(
     throw new Error("Cannot encode zero planned frames");
   }
 
-  const bitrate = computeMaxBitrate(maxBytes, plannedFrames, fps);
+  const bitrate = Math.min(computeMaxBitrate(maxBytes, plannedFrames, fps), 1_000_000_000);
   const resolvedOut = path.resolve(outPath);
   await fs.mkdir(path.dirname(resolvedOut), { recursive: true });
   const tempOut = `${resolvedOut}.${process.pid}.${Date.now()}.tmp.mp4`;
 
-  const needsEvenPad = width % 2 !== 0 || height % 2 !== 0;
   const ffmpegArgs = [
     "ffmpeg",
     "-hide_banner",
@@ -175,7 +170,8 @@ export async function encodePngPipe(
     String(fps),
     "-i",
     "-",
-    ...(needsEvenPad ? ["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"] : []),
+    "-vf",
+    "pad=ceil(iw/2)*2:ceil(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
     "-an",
     "-c:v",
     "libx264",
@@ -545,8 +541,6 @@ async function assembleRunVideo(
       {
         outPath: output,
         fps: effectiveFps,
-        width: prepared.width,
-        height: prepared.height,
         plannedFrames: prepared.plan.steps.length,
         maxBytes,
         signal,

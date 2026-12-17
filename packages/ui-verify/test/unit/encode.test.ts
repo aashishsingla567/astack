@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PNG } from "pngjs";
 import { writeJSON } from "../../src/fsutil.ts";
+import { command } from "../../src/proc.ts";
 import {
   assertVideoProbe,
   computeMaxBitrate,
+  encodePngPipe,
   packageVideo,
   verifyEncodedVideo,
 } from "../../src/render/encode.ts";
@@ -109,4 +112,51 @@ test("computeMaxBitrate enforces the 500kbps readability floor", () => {
   assert.equal(computeMaxBitrate(8_000_000, 300, 30), 5_760_000);
   assert.throws(() => computeMaxBitrate(100_000, 600, 30), /Video budget too small/);
   assert.throws(() => computeMaxBitrate(8_000_000, 0, 30), /Cannot encode zero frames/);
+});
+
+test("encodePngPipe converts RGB input with bt709 color matrix within +-3 per channel", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bt709-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const outPath = path.join(root, "solid.mp4");
+  const rawPath = path.join(root, "frame0.rgb");
+
+  const width = 32;
+  const height = 32;
+  const png = new PNG({ width, height });
+  for (let i = 0; i < png.data.length; i += 4) {
+    png.data[i] = 0x33;
+    png.data[i + 1] = 0x66;
+    png.data[i + 2] = 0xcc;
+    png.data[i + 3] = 0xff;
+  }
+  const pngBuf = PNG.sync.write(png);
+
+  await encodePngPipe({ outPath, fps: 30, plannedFrames: 1 }, async (writeFrame) => {
+    await writeFrame(pngBuf);
+  });
+
+  await command([
+    "ffmpeg",
+    "-v",
+    "error",
+    "-i",
+    outPath,
+    "-frames:v",
+    "1",
+    "-f",
+    "rawvideo",
+    "-pix_fmt",
+    "rgb24",
+    rawPath,
+  ]);
+  const raw = await fs.readFile(rawPath);
+  assert.equal(raw.length, width * height * 3);
+  const offset = (16 * width + 16) * 3;
+  const r = raw[offset];
+  const g = raw[offset + 1];
+  const b = raw[offset + 2];
+  assert.ok(r !== undefined && g !== undefined && b !== undefined);
+  assert.ok(Math.abs(r - 0x33) <= 3, `expected R near ${0x33}, got ${r}`);
+  assert.ok(Math.abs(g - 0x66) <= 3, `expected G near ${0x66}, got ${g}`);
+  assert.ok(Math.abs(b - 0xcc) <= 3, `expected B near ${0xcc}, got ${b}`);
 });

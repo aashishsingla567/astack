@@ -603,3 +603,162 @@ test("fixture E2E encodes valid skip-idle and real-timing MP4s with exact ffprob
   assert.equal(realProbe.streams[0]?.color_space, "bt709");
   assert.equal(Number(realProbe.streams[0]?.nb_frames), realRender.frames);
 }, 120_000);
+
+test("full-snapshot canvas with rr_dataURL renders its solid colour on frame 0", async () => {
+  const browser = await browserForTest();
+  const canvasPng = new PNG({ width: 64, height: 64 });
+  for (let i = 0; i < canvasPng.data.length; i += 4) {
+    canvasPng.data[i] = 0xe0;
+    canvasPng.data[i + 1] = 0x40;
+    canvasPng.data[i + 2] = 0x20;
+    canvasPng.data[i + 3] = 0xff;
+  }
+  const dataUrl = `data:image/png;base64,${PNG.sync.write(canvasPng).toString("base64")}`;
+  const start = 1_000_000;
+  const rec: Recording = {
+    version: 1,
+    provider: "rrweb",
+    recorderVersion: "2.2.0",
+    runId: "run-canvas",
+    caseId: "CASE-CANVAS",
+    source: "automated",
+    documents: [
+      {
+        documentId: "doc-canvas",
+        url: "http://fixture.test/",
+        events: [
+          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
+          {
+            type: 2,
+            timestamp: start + 10,
+            data: {
+              node: {
+                type: 0,
+                id: 1,
+                childNodes: [
+                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
+                  {
+                    type: 2,
+                    id: 3,
+                    tagName: "html",
+                    attributes: {},
+                    childNodes: [
+                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
+                      {
+                        type: 2,
+                        id: 5,
+                        tagName: "body",
+                        attributes: { style: "margin:0;padding:0" },
+                        childNodes: [
+                          {
+                            type: 2,
+                            id: 6,
+                            tagName: "canvas",
+                            attributes: {
+                              id: "snap-canvas",
+                              width: "64",
+                              height: "64",
+                              style: "display:block",
+                              rr_dataURL: dataUrl,
+                            },
+                            childNodes: [],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+              initialOffset: { left: 0, top: 0 },
+            },
+          },
+          {
+            type: 5,
+            timestamp: start + 100,
+            data: { tag: "ui-verify", payload: { kind: "end" } },
+          },
+        ],
+      },
+    ],
+  };
+
+  const rendered = await renderRecordingToPngs(browser, rec, {
+    fps: 24,
+    includeCard: false,
+    endHoldMs: 0,
+  });
+  assert.deepEqual(rendered.result.unsettled, []);
+  const frame0 = rendered.frames[0];
+  assert.ok(frame0);
+  const decoded = PNG.sync.read(frame0);
+  const canvasIdx = (32 * decoded.width + 32) * 4;
+  assert.equal(decoded.data[canvasIdx], 0xe0);
+  assert.equal(decoded.data[canvasIdx + 1], 0x40);
+  assert.equal(decoded.data[canvasIdx + 2], 0x20);
+  const outsideIdx = (150 * decoded.width + 150) * 4;
+  assert.equal(decoded.data[outsideIdx], 0xff);
+  assert.equal(decoded.data[outsideIdx + 1], 0xff);
+  assert.equal(decoded.data[outsideIdx + 2], 0xff);
+}, 60_000);
+
+test("runVideo pads odd device widths at DPR 1.5 and exits 0", async () => {
+  const browser = await browserForTest();
+  const root = await tmp("ui-verify-dpr-odd-");
+  const runDir = path.join(await fs.realpath(root), "20261218-0100-abcd1234");
+  const base = syntheticRecording([100]);
+  const baseDoc = base.documents[0];
+  assert.ok(baseDoc);
+  const start = baseDoc.events[0]?.timestamp ?? 1_000_000;
+  const metaEvent = {
+    type: 4,
+    timestamp: start,
+    data: { href: "http://fixture.test/", width: 1350, height: 800 },
+  };
+  const deviceEvent = {
+    type: 5,
+    timestamp: start + 5,
+    data: {
+      tag: "ui-verify",
+      payload: { kind: "device", dpr: 1.5, viewport: { width: 1350, height: 800 } },
+    },
+  };
+  const snapshot = baseDoc.events[1];
+  assert.ok(snapshot);
+  const oddRec: Recording = {
+    ...base,
+    documents: [
+      {
+        ...baseDoc,
+        events: [metaEvent, deviceEvent, snapshot, ...baseDoc.events.slice(2)],
+      },
+    ],
+  };
+
+  const caseDir = path.join(runDir, "cases/CASE-ODD");
+  await writeBundleFromRecording(oddRec, caseDir, { caseId: "CASE-ODD" });
+  const metaBytes = await fs.readFile(path.join(caseDir, "meta.json"));
+  await writeJSON(path.join(runDir, "result.json"), {
+    id: path.basename(runDir),
+    runDir,
+    cases: [
+      {
+        id: "CASE-ODD",
+        outcome: "passed",
+        replay: {
+          files: { bundle: "cases/CASE-ODD/meta.json" },
+          sha256: { bundle: hash(metaBytes) },
+        },
+      },
+    ],
+  });
+
+  const res = await runVideo({ runDir, browser, fps: 24 });
+  assert.equal(res.exitCode, 0);
+  const probe = await ffprobeVideo(path.join(runDir, "review.mp4"));
+  const stream = probe.streams[0];
+  assert.ok(stream);
+  assert.equal(stream.width % 2, 0);
+  assert.equal(stream.width, 2026);
+  assert.equal(stream.height, 1200);
+  assert.equal(Number(stream.nb_frames), res.render.frames);
+}, 60_000);

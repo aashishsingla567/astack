@@ -153,12 +153,8 @@ function installRenderPageRuntime(
     out.push(rootDoc);
     const iframes = rootDoc.querySelectorAll("iframe");
     for (const iframe of iframes) {
-      try {
-        if (iframe.contentDocument) {
-          collectDocuments(iframe.contentDocument, out);
-        }
-      } catch {
-        // Cross-origin iframe contentDocument is unreadable; ignore.
+      if (iframe.contentDocument) {
+        collectDocuments(iframe.contentDocument, out);
       }
     }
   }
@@ -227,29 +223,19 @@ function installRenderPageRuntime(
   function hashCanvas(canvas: HTMLCanvasElement): string {
     if (canvas.width === 0 || canvas.height === 0) return "0x0";
     const ctx = canvas.getContext("2d");
-    if (ctx) {
-      try {
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        const words = new Uint32Array(
-          pixels.buffer,
-          pixels.byteOffset,
-          pixels.byteLength >>> 2,
-        );
-        let h = 2166136261;
-        for (let i = 0; i < words.length; i++) {
-          h ^= words[i] ?? 0;
-          h = Math.imul(h, 16777619) >>> 0;
-        }
-        return `${canvas.width}x${canvas.height}:${h}`;
-      } catch {
-        // Fall through to toDataURL if canvas readback throws.
-      }
+    if (!ctx) return canvas.toDataURL();
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const words = new Uint32Array(
+      pixels.buffer,
+      pixels.byteOffset,
+      pixels.byteLength >>> 2,
+    );
+    let h = 2166136261;
+    for (let i = 0; i < words.length; i++) {
+      h ^= words[i] ?? 0;
+      h = Math.imul(h, 16777619) >>> 0;
     }
-    try {
-      return canvas.toDataURL();
-    } catch {
-      return `${canvas.width}x${canvas.height}:tainted`;
-    }
+    return `${canvas.width}x${canvas.height}:${h}`;
   }
 
   function isCanvasLike(node: unknown): node is HTMLCanvasElement {
@@ -337,7 +323,6 @@ function installRenderPageRuntime(
         throw new Error("No document loaded in render page");
       }
       castCount = 0;
-      canvasTouched.clear();
       replayer.pause(offsetMs + 1);
       currentTimeMs = offsetMs;
       return {
@@ -533,7 +518,7 @@ ${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><d
   return { html, csp, nonce };
 }
 
-/** Temporary shim for `test/fidelity` until job B switches the gate to `renderPageDocument`. */
+/** Returns the render page HTML with default dimensions. */
 export async function replayPlayerHTML(): Promise<string> {
   return (await renderPageDocument()).html;
 }
