@@ -82,6 +82,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Build and Node smoke check
+        run: |
+          bun run build
+          node dist/cli.js doctor --for check
+
       - name: Run replay fidelity gate
         id: gate
         run: bun run test:fidelity
