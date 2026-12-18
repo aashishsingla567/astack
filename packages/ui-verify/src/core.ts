@@ -32,6 +32,20 @@ export async function writeJSON(file: string, value: unknown): Promise<void> {
   await fs.rename(temp, file);
 }
 
+/** Runs every task in order even when one fails, then reports every failure under `label`. */
+export async function runAll(tasks: Array<() => Promise<void>>, label: string): Promise<void> {
+  const errors: unknown[] = [];
+  for (const task of tasks) {
+    try {
+      await task();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, label);
+}
+
 export async function command(
   argv: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; allowFailure?: boolean } = {},

@@ -1,0 +1,8 @@
+{
+  "title": "Fixture account form",
+  "cues": [
+    { "id": "intro", "step": "title", "say": "This walkthrough saves an account in the fixture form." },
+    { "id": "save", "step": "save", "say": "Enter a name and save. The confirmation shows the saved amount." },
+    { "id": "keyboard", "step": "keyboard", "say": "Press Enter in the amount field to save from the keyboard.", "caption": "Press Enter in the amount field to save again." }
+  ]
+}

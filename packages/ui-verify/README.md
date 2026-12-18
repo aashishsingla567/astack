@@ -50,6 +50,10 @@ Each `page-video` case records a Playwright context video (`recordVideo` with `s
 - `open --run DIR` opens `review.mp4`. Inspect case traces with `npx playwright trace` or `npx playwright show-trace`.
 - See [design decisions](docs/decisions.md) for trade-offs and boundaries.
 
+## Walkthrough videos
+
+`withWalkthrough` (from `@aashishsingla567/ui-verify/walkthrough`) records a scenario with Playwright's screencast and writes step markers. `ui-verify walkthrough build --dir DIR [--voice-config FILE]` assembles a narrated MP4 with captions, chapters and loudness-normalised audio. The voice config is `silent`, `command` (an argv such as `espeak-ng -w {out} {text}`) or `files`. It is read from `FILE`, else `DIR/voice.json`, else silent. `ui-verify walkthrough verify --dir DIR --level quick|full` checks the output. Recording uses the project's own `playwright test`. The `product-video` skill covers the workflow.
+
 ## Package checks
 
 Run inside `packages/ui-verify` (install Chromium once with `bunx playwright install --with-deps chromium` before `test:browser`):
