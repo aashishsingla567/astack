@@ -23,6 +23,8 @@ const scenario: Scenario = async ({ page, walk }) => {
       document.body.style.background = "#0000ff";
     }),
   );
+  // The title card covers the page, so the blue frame needs time on screen first.
+  await walk.hold(600);
   await walk.step("title", () => walk.title());
   await walk.step("save", () => page.getByRole("button", { name: "Save" }).click());
   await walk.step("name", async () => {
@@ -103,7 +105,7 @@ test.describe("walkthrough", () => {
     await command([
       "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
       "-i", path.join(dir, "capture.webm"),
-      "-vf", `fps=${fps},crop=1:1:0:0`,
+      "-vf", `fps=${fps},format=rgb24,crop=1:1:0:0`,
       "-f", "rawvideo", "-pix_fmt", "rgb24", rgb,
     ]);
     const pixels = await fs.readFile(rgb);
