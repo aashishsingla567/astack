@@ -104,8 +104,21 @@ export async function run(contractFile: string) {
       browserName: "chromium",
       headless: true,
       viewport,
-      video: profile.captureMode === "full-page" ? { mode: "on", size: viewport } : "off",
-      trace: profile.debugArtifacts ? "retain-on-failure" : "off",
+      video:
+        profile.captureMode === "full-page"
+          ? { mode: "on", size: viewport, show: { actions: { position: "top-right" } } }
+          : "off",
+      trace:
+        profile.captureMode === "full-page"
+          ? {
+              mode: "on",
+              screenshots: true,
+              snapshots: { dom: true, aria: true, screen: true },
+              sources: false,
+            }
+          : profile.debugArtifacts
+            ? "retain-on-failure"
+            : "off",
       screenshot: profile.debugArtifacts ? "only-on-failure" : "off",
       storageState: auth?.path ?? { cookies: [], origins: [] },
       ignoreHTTPSErrors: false,

@@ -13,8 +13,11 @@ import type { Browser } from "@playwright/test";
 import { array } from "./schema.ts";
 import {
   isRecord,
+  recordedTraceSchema,
+  recordedVideoSchema,
   reviewMappingEntrySchema,
   type PackagedReviewMetadata,
+  type RecordedTrace,
   type RetentionMode,
   type VideoSource,
 } from "./types.ts";
@@ -23,6 +26,7 @@ interface PackageCaseRecord {
   id: string;
   outcome: string;
   videos: VideoSource[];
+  traces: RecordedTrace[];
   replay?: {
     files?: { events?: string };
     sha256?: { events?: string };
@@ -60,20 +64,17 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
     }
     const rawVideos = Array.isArray(item.videos) ? item.videos : [];
     const videos: VideoSource[] = rawVideos.map((v) => {
-      if (
-        !isRecord(v) ||
-        typeof v.path !== "string" ||
-        typeof v.duration !== "number" ||
-        typeof v.sha256 !== "string"
-      ) {
+      if (!recordedVideoSchema.is(v)) {
         throw new Error(`Invalid video metadata for case ${item.id}`);
       }
-      return {
-        path: v.path,
-        duration: v.duration,
-        sha256: v.sha256,
-        ...(typeof v.retained === "boolean" ? { retained: v.retained } : {}),
-      };
+      return v;
+    });
+    const rawTraces = Array.isArray(item.traces) ? item.traces : [];
+    const traces: RecordedTrace[] = rawTraces.map((t) => {
+      if (!recordedTraceSchema.is(t)) {
+        throw new Error(`Invalid trace metadata for case ${item.id}`);
+      }
+      return t;
     });
     const replay = isRecord(item.replay)
       ? {
@@ -99,6 +100,7 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
       id: item.id,
       outcome: item.outcome,
       videos,
+      traces,
       ...(replay !== undefined ? { replay } : {}),
       raw: item,
     };
@@ -302,6 +304,30 @@ async function assemble(
             sourceEnd: source.duration,
           },
         });
+      }
+      if (c.traces.length) {
+        if (!/^[A-Z][A-Z0-9_-]*$/.test(c.id)) {
+          throw new Error(`Invalid case ID for trace archive: ${c.id}`);
+        }
+        const tracesDir = path.join(runDir, "traces");
+        await fs.mkdir(tracesDir, { recursive: true });
+        const packagedTraces: RecordedTrace[] = [];
+        for (const [index, trace] of c.traces.entries()) {
+          const input = path.resolve(runDir, trace.path);
+          if (
+            !input.startsWith(runDir + path.sep) ||
+            hash(await fs.readFile(input)) !== trace.sha256
+          ) {
+            throw new Error("Trace changed or leaves the bundle");
+          }
+          const relative = `traces/${index === 0 ? c.id : `${c.id}-${index + 1}`}.zip`;
+          const target = path.join(runDir, relative);
+          if (input !== target) await fs.copyFile(input, target);
+          packagedTraces.push({ path: relative, sha256: trace.sha256, retained: true });
+        }
+        c.raw.traces = packagedTraces;
+        const primary = packagedTraces[0];
+        if (primary) c.raw.trace = primary.path;
       }
       clips.push(
         {

@@ -132,8 +132,6 @@ try {
     UI_VERIFY_BASE_URL: values.URL,
     UI_VERIFY_RUN_ID: values.RUN_ID,
     UI_VERIFY_RUN_DIR: values.RUN_DIR,
-    UI_VERIFY_NATIVE_VIDEO: job.profile.nativeVideo ? "1" : "",
-    UI_VERIFY_REPLAY_CONFIG: job.profile.replay ? JSON.stringify(job.profile.replay) : "",
     UI_VERIFY_TESTED_HEAD: job.testedHead ?? "",
     UI_VERIFY_TESTED_IDENTITY: job.testedIdentity ? JSON.stringify(job.testedIdentity) : "",
     CI: "1",

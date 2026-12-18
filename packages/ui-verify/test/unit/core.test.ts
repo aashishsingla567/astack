@@ -8,6 +8,7 @@ import {
   verifyContract,
   inside,
   writeJSON,
+  readJSON,
   gitIdentity,
   command,
   bindRuntime,
@@ -20,6 +21,7 @@ import {
   parseContract,
 } from "../../src/core.ts";
 import { run } from "../../src/run.ts";
+import { packageVideo } from "../../src/media.ts";
 import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
 import { cleanCompact } from "../../src/cleanup.ts";
 import { parsePR } from "../../src/publish.ts";
@@ -51,7 +53,6 @@ test("freeze binds spec, imported helper, profile and manifest", async () => {
     projects: ["chromium"],
     runCommand: ["node", "{OVERLAY}"],
     server: { command: ["node", "server", "{PORT}"], identityHeader: "x-run" },
-    replay: { provider: "rrweb" },
   });
   await writeJSON(manifest, {
     version: 1,
@@ -87,18 +88,18 @@ test("freeze binds spec, imported helper, profile and manifest", async () => {
   }
   await fs.writeFile(path.join(root, "helper.ts"), "export const value=40;");
   await assert.rejects(verifyContract(contract), /Frozen executable input changed/);
-  // Without rrweb, video evidence needs the explicit native opt-in; the two cannot be combined.
+  // Removed profile keys fail explicitly instead of silently falling back.
   const original: unknown = JSON.parse(await fs.readFile(profile, "utf8"));
   assert.ok(isRecord(original));
-  const { replay: _removed, ...without } = original;
-  await writeJSON(profile, without);
-  await assert.rejects(freeze(profile, manifest, path.join(root, "c2.json")), /nativeVideo/);
-  await writeJSON(profile, { ...without, nativeVideo: true });
-  await freeze(profile, manifest, path.join(root, "c3.json"));
+  await writeJSON(profile, { ...original, replay: { provider: "rrweb" } });
+  await assert.rejects(
+    freeze(profile, manifest, path.join(root, "c2.json")),
+    /delete.*`replay`|`replay`.*delete/i,
+  );
   await writeJSON(profile, { ...original, nativeVideo: true });
   await assert.rejects(
-    freeze(profile, manifest, path.join(root, "c4.json")),
-    /only for profiles without rrweb/,
+    freeze(profile, manifest, path.join(root, "c3.json")),
+    /delete.*`nativeVideo`|`nativeVideo`.*delete/i,
   );
 });
 test("no assertion, duplicates, missing cases and expected failures cannot pass", async () => {
@@ -358,7 +359,6 @@ test("auth state rejects expired cookies, loose modes, malformed schemas, and co
     approved: true,
     root: ".",
     stateMode: "fixture",
-    replay: { provider: "rrweb" },
     playwrightConfig: "playwright.config.ts",
     projects: ["chromium"],
     runCommand: ["node", "{OVERLAY}"],
@@ -665,4 +665,119 @@ await fs.writeFile(
   assert.ok(isRecord(receipt.auth));
   assert.equal(receipt.auth.file, authRel);
   assert.deepEqual(receipt.auth.cookies, [{ name: "sid", domain: "127.0.0.1" }]);
+});
+
+test("reconcile verifies native video and trace attachments and package retains traces/<CASE-ID>.zip", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-trace-pkg-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const runDir = path.join(root, "1700000000000-abcdef12");
+  const artifactsDir = path.join(runDir, "artifacts", "case-1");
+  await fs.mkdir(artifactsDir, { recursive: true });
+  const videoPath = path.join(artifactsDir, "video.webm");
+  await command([
+    "ffmpeg",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=blue:s=320x240:d=0.3",
+    "-c:v",
+    "libvpx",
+    videoPath,
+  ]);
+  const tracePath = path.join(artifactsDir, "trace-1.zip");
+  const traceBytes = Buffer.from("PK\x03\x04synthetic-trace");
+  await fs.writeFile(tracePath, traceBytes);
+
+  const contract: ReconcileContract = {
+    root,
+    manifest: {
+      cases: [{ id: "CASE-1", file: "spec.ts", evidence: "page-video", minimumVideos: 1 }],
+    },
+  };
+  const missingTrace = await reconcile(
+    contract,
+    {
+      status: "passed",
+      tests: [
+        {
+          id: "CASE-1",
+          file: path.join(root, "spec.ts"),
+          status: "passed",
+          expectedStatus: "passed",
+          assertions: 1,
+          attachments: [{ name: "video", contentType: "video/webm", path: videoPath }],
+        },
+      ],
+    },
+    runDir,
+  );
+  assert.equal(missingTrace.cases[0]?.evidenceStatus, "incomplete");
+  assert.equal(missingTrace.evidenceStatus, "incomplete");
+
+  const reconciled = await reconcile(
+    contract,
+    {
+      status: "passed",
+      tests: [
+        {
+          id: "CASE-1",
+          file: path.join(root, "spec.ts"),
+          status: "passed",
+          expectedStatus: "passed",
+          assertions: 1,
+          attachments: [
+            { name: "video", contentType: "video/webm", path: videoPath },
+            { name: "trace", contentType: "application/zip", path: tracePath },
+          ],
+        },
+      ],
+    },
+    runDir,
+  );
+  assert.equal(reconciled.cases[0]?.evidenceStatus, "complete-per-page");
+  assert.equal(reconciled.cases[0]?.traces.length, 1);
+  assert.equal(reconciled.cases[0]?.traces[0]?.sha256, hash(traceBytes));
+
+  await writeJSON(path.join(runDir, "contract.json"), {
+    root,
+    profile: { viewport: { width: 320, height: 240 } },
+  });
+  await writeJSON(path.join(runDir, "result.json"), {
+    id: path.basename(runDir),
+    runDir,
+    cases: reconciled.cases,
+  });
+
+  const debugReview = await packageVideo(runDir, 8_000_000, { keepDebug: true });
+  assert.equal(debugReview.source, "native-video");
+  const packagedTrace = path.join(runDir, "traces", "CASE-1.zip");
+  assert.deepEqual(await fs.readFile(packagedTrace), traceBytes);
+  const debugResult = await readJSON(path.join(runDir, "result.json"));
+  assert.ok(isRecord(debugResult) && Array.isArray(debugResult.cases));
+  const firstDebugCase = debugResult.cases[0];
+  assert.ok(isRecord(firstDebugCase));
+  assert.equal(firstDebugCase.trace, "traces/CASE-1.zip");
+  assert.deepEqual(firstDebugCase.traces, [
+    { path: "traces/CASE-1.zip", sha256: hash(traceBytes), retained: true },
+  ]);
+
+  await fs.writeFile(packagedTrace, "tampered");
+  await fs.rm(path.join(runDir, "review.mp4"));
+  await assert.rejects(packageVideo(runDir), /Trace changed/);
+
+  await fs.writeFile(packagedTrace, traceBytes);
+  const review = await packageVideo(runDir);
+  assert.equal(review.source, "native-video");
+  assert.deepEqual((await fs.readdir(runDir)).sort(), [
+    "contract.json",
+    "result.json",
+    "review.json",
+    "review.mp4",
+    "traces",
+  ]);
+  assert.deepEqual(await fs.readFile(packagedTrace), traceBytes);
 });

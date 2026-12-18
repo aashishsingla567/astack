@@ -7,6 +7,7 @@ import type {
   CaseOutcome,
   EvidenceStatus,
   RawTestReport,
+  RecordedTrace,
   RecordedVideo,
   ReplayOptions,
   ReplaySummary,
@@ -26,7 +27,7 @@ export interface ReconcileCaseSpec {
 
 export interface ReconcileContract {
   root: string;
-  profile?: { replay?: ReplayOptions };
+  profile?: { version?: number; replay?: ReplayOptions };
   manifest: { cases: ReconcileCaseSpec[] };
 }
 
@@ -35,6 +36,7 @@ export interface ReconciledCase extends ReconcileCaseSpec {
   reasons: string[];
   attempt: TestAttempt | undefined;
   videos: RecordedVideo[];
+  traces: RecordedTrace[];
   evidenceStatus: EvidenceStatus;
   replay?: ReplaySummary;
 }
@@ -66,6 +68,7 @@ export async function reconcile(
     let outcome: CaseOutcome;
     const reasons: string[] = [];
     const videos: RecordedVideo[] = [];
+    const traces: RecordedTrace[] = [];
     const attempt = matches[0];
     if (!matches.length || !attempt) {
       outcome = "blocked";
@@ -119,6 +122,24 @@ export async function reconcile(
         reasons.push(`Recording is invalid: ${errorMessage(e)}`);
       }
     }
+    const resolvedRunDir = await fs.realpath(runDir).catch(() => path.resolve(runDir));
+    for (const attachment of attempt?.attachments ?? []) {
+      if (attachment.name !== "trace") continue;
+      try {
+        const realTrace = await fs.realpath(attachment.path);
+        if (!realTrace.startsWith(resolvedRunDir + path.sep)) {
+          throw new Error("Trace is outside the owned run directory");
+        }
+        const bytes = await fs.readFile(realTrace);
+        if (!bytes.length) throw new Error("Empty trace");
+        traces.push({
+          path: path.relative(resolvedRunDir, realTrace),
+          sha256: hash(bytes),
+        });
+      } catch (e) {
+        reasons.push(`Trace is invalid: ${errorMessage(e)}`);
+      }
+    }
     let replay: ReplaySummary | undefined;
     if (contract.profile?.replay) {
       const attachments =
@@ -162,10 +183,15 @@ export async function reconcile(
       reasons.push(
         `Recording count below planned minimum: ${tracks}/${planned.minimumVideos ?? 1}`,
       );
+    if (planned.evidence === "page-video" && !contract.profile?.replay && !traces.length) {
+      reasons.push("Trace is missing for page-video case");
+    }
     const evidenceStatus: EvidenceStatus =
       planned.evidence === "none"
         ? "not-required"
-        : tracks && !reasons.some((r) => r.startsWith("Recording"))
+        : tracks &&
+            (Boolean(contract.profile?.replay) || traces.length > 0) &&
+            !reasons.some((r) => r.startsWith("Recording") || r.startsWith("Trace"))
           ? "complete-per-page"
           : "incomplete";
     cases.push({
@@ -174,6 +200,7 @@ export async function reconcile(
       reasons,
       attempt,
       videos,
+      traces,
       evidenceStatus,
       ...(replay ? { replay } : {}),
     });

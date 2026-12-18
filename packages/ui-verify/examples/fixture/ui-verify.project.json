@@ -3,7 +3,6 @@
   "approved": true,
   "root": ".",
   "stateMode": "fixture",
-  "nativeVideo": true,
   "playwrightConfig": "playwright.config.ts",
   "projects": ["chromium"],
   "runCommand": [

@@ -132,9 +132,6 @@ export const profileSchema = object({
   timeoutMs: optional(number),
   caseTimeoutMs: optional(number),
   artifacts: optional(string),
-  replay: optional(replayOptionsSchema),
-  // Opt-in Playwright page video for profiles without rrweb; rrweb profiles render video from the replay.
-  nativeVideo: optional(boolean),
 });
 export type Profile = Infer<typeof profileSchema>;
 
@@ -251,6 +248,13 @@ export const recordedVideoSchema = object({
 });
 export type RecordedVideo = Infer<typeof recordedVideoSchema>;
 export type VideoSource = RecordedVideo;
+
+export const recordedTraceSchema = object({
+  path: string,
+  sha256: string,
+  retained: optional(boolean),
+});
+export type RecordedTrace = Infer<typeof recordedTraceSchema>;
 
 export const testAttachmentSchema = object({
   name: string,
