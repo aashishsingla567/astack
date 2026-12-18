@@ -21,6 +21,9 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Install root dependencies
         run: bun install --frozen-lockfile
 
