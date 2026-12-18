@@ -86,6 +86,22 @@ export async function reconcile(
       reasons.push("No required runtime expect assertions were recorded");
     } else outcome = "passed";
     for (const attachment of attempt?.attachments ?? []) {
+      if (attachment.name === "trace") {
+        try {
+          if (!attachment.path.startsWith(runDir + path.sep)) {
+            throw new Error("Trace is outside the owned run directory");
+          }
+          const bytes = await fs.readFile(attachment.path);
+          if (!bytes.length) throw new Error("Empty trace");
+          traces.push({
+            path: path.relative(runDir, attachment.path),
+            sha256: hash(bytes),
+          });
+        } catch (e) {
+          reasons.push(`Trace is invalid: ${errorMessage(e)}`);
+        }
+        continue;
+      }
       if (attachment.name !== "video" && !attachment.contentType.startsWith("video/")) continue;
       try {
         const parsed: unknown = JSON.parse(
@@ -116,26 +132,9 @@ export async function reconcile(
         reasons.push(`Recording is invalid: ${errorMessage(e)}`);
       }
     }
-    for (const attachment of attempt?.attachments ?? []) {
-      if (attachment.name !== "trace") continue;
-      try {
-        if (!attachment.path.startsWith(runDir + path.sep)) {
-          throw new Error("Trace is outside the owned run directory");
-        }
-        const bytes = await fs.readFile(attachment.path);
-        if (!bytes.length) throw new Error("Empty trace");
-        traces.push({
-          path: path.relative(runDir, attachment.path),
-          sha256: hash(bytes),
-        });
-      } catch (e) {
-        reasons.push(`Trace is invalid: ${errorMessage(e)}`);
-      }
-    }
-    const tracks = videos.length;
-    if (planned.evidence === "page-video" && tracks < (planned.minimumVideos ?? 1))
+    if (planned.evidence === "page-video" && videos.length < (planned.minimumVideos ?? 1))
       reasons.push(
-        `Recording count below planned minimum: ${tracks}/${planned.minimumVideos ?? 1}`,
+        `Recording count below planned minimum: ${videos.length}/${planned.minimumVideos ?? 1}`,
       );
     if (planned.evidence === "page-video" && !traces.length) {
       reasons.push("Trace is missing for page-video case");
@@ -143,8 +142,7 @@ export async function reconcile(
     const evidenceStatus: EvidenceStatus =
       planned.evidence === "none"
         ? "not-required"
-        : tracks &&
-            traces.length > 0 &&
+        : videos.length &&
             !reasons.some((r) => r.startsWith("Recording") || r.startsWith("Trace"))
           ? "complete-per-page"
           : "incomplete";

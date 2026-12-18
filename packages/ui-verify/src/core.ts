@@ -390,11 +390,10 @@ export function parseProfile(raw: unknown, root: string): Profile {
     }
     captureMode = raw.captureMode;
   }
-  if (Object.hasOwn(raw, "replay") && raw.replay !== undefined) {
-    throw new Error("Profile key `replay` was removed; delete `replay` from the profile");
-  }
-  if (Object.hasOwn(raw, "nativeVideo") && raw.nativeVideo !== undefined) {
-    throw new Error("Profile key `nativeVideo` was removed; delete `nativeVideo` from the profile");
+  for (const key of ["replay", "nativeVideo"]) {
+    if (key in raw) {
+      throw new Error(`Profile key \`${key}\` was removed; delete it from the profile`);
+    }
   }
   if (raw.stateMode !== "fixture") {
     throw new Error(
@@ -472,9 +471,6 @@ export function parseProfile(raw: unknown, root: string): Profile {
   if (raw.artifacts !== undefined && typeof raw.artifacts !== "string") {
     throw new Error("artifacts must be a relative project path");
   }
-  if (raw.showReportCommand !== undefined && !isStringArray(raw.showReportCommand)) {
-    throw new Error("showReportCommand must be a string array");
-  }
   if (raw.timeoutMs !== undefined && typeof raw.timeoutMs !== "number") {
     throw new Error("timeoutMs must be a number");
   }
@@ -506,7 +502,6 @@ export function parseProfile(raw: unknown, root: string): Profile {
       ...(isStringRecord(raw.server.env) ? { env: raw.server.env } : {}),
     },
     ...(viewport !== undefined ? { viewport } : {}),
-    ...(isStringArray(raw.showReportCommand) ? { showReportCommand: raw.showReportCommand } : {}),
     ...(typeof raw.timeoutMs === "number" ? { timeoutMs: raw.timeoutMs } : {}),
     ...(typeof raw.caseTimeoutMs === "number" ? { caseTimeoutMs: raw.caseTimeoutMs } : {}),
     ...(typeof raw.artifacts === "string" ? { artifacts: raw.artifacts } : {}),

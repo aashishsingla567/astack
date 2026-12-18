@@ -3,13 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { readJSON, writeJSON, freeze, command, loadProfile, expand, inside } from "./core.ts";
+import { readJSON, writeJSON, freeze, command, loadProfile } from "./core.ts";
 import { run } from "./run.ts";
 import { packageVideo } from "./media.ts";
 import { cleanCompact } from "./cleanup.ts";
 import { publish } from "./publish.ts";
-import { array, errorMessage, isRecord, object, optional, parse, string } from "./schema.ts";
-import { recordedTraceSchema } from "./types.ts";
+import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
 
 const [, , operation, ...args] = process.argv;
 const flags: Record<string, string | true> = {};
@@ -57,30 +56,8 @@ function assertPlaywrightVersion(version: string): void {
   }
 }
 
-async function pathExists(target: string): Promise<boolean> {
-  return fs.access(target).then(
-    () => true,
-    (error: unknown) => {
-      if (isRecord(error) && error.code === "ENOENT") return false;
-      throw error;
-    },
-  );
-}
 const openResultSchema = object({
   runDir: string,
-  retention: optional(string),
-  cases: optional(
-    array(
-      object({
-        id: string,
-        trace: optional(string),
-        traces: optional(array(recordedTraceSchema)),
-      }),
-    ),
-  ),
-});
-const openContractSchema = object({
-  profileFile: string,
 });
 
 async function probeBinary(binary: string, probeArgs: string[]) {
@@ -116,7 +93,7 @@ async function runSelfDoctor() {
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR [--port 9323]\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -242,57 +219,14 @@ async function main() {
       await readJSON(path.join(path.resolve(needed("run")), "result.json")),
       "result.json",
     );
-    const traceCommands = (result.cases ?? []).flatMap((c) => {
-      const relPaths = c.traces?.map((t) => t.path) ?? (c.trace ? [c.trace] : []);
-      return relPaths.map(
-        (rel) => `npx playwright show-trace ${JSON.stringify(inside(result.runDir, rel))}`,
-      );
-    });
     const video = path.join(result.runDir, "review.mp4");
-    const hasVideo = await pathExists(video);
-    const htmlReport = path.join(result.runDir, "html");
-    const hasHtml = await pathExists(htmlReport);
-    if (result.retention === "compact" || (!hasHtml && hasVideo)) {
-      const opener =
-        process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
-      if (opener) await command([opener, video]);
-      print({
-        video,
-        ...(traceCommands.length ? { traces: traceCommands } : {}),
-        ...(opener ? {} : { next: "Open this MP4 with your local player" }),
-      });
-      return;
-    }
-    const contract = parse(
-      openContractSchema,
-      await readJSON(path.join(result.runDir, "contract.json")),
-      "contract.json",
-    );
-    const profile = await loadProfile(contract.profileFile);
-    if (!profile.profile.showReportCommand) {
-      throw new Error(
-        "Configure showReportCommand using the project-approved task runner and {REPORT}/{PORT} placeholders",
-      );
-    }
-    if (traceCommands.length) print({ traces: traceCommands });
-    const { spawn } = await import("node:child_process");
-    const argv = expand(profile.profile.showReportCommand, {
-      REPORT: htmlReport,
-      PORT: optionalFlag("port") ?? "9323",
-    });
-    const executable = argv[0];
-    if (!executable) throw new Error("showReportCommand must not be empty");
-    const child = spawn(executable, argv.slice(1), {
-      cwd: profile.root,
-      stdio: "inherit",
-      shell: false,
-    });
-    const stop = () => child.kill("SIGTERM");
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-    process.exitCode = await new Promise<number>((resolve, reject) => {
-      child.on("error", reject);
-      child.on("close", (code) => resolve(code ?? 1));
+    await fs.access(video);
+    const opener =
+      process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
+    if (opener) await command([opener, video]);
+    print({
+      video,
+      ...(opener ? {} : { next: "Open this MP4 with your local player" }),
     });
     return;
   }

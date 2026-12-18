@@ -38,8 +38,8 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `approved`: must be `true` before running.
 - `root`: project root relative to the profile file (defaults to `.`).
 - `stateMode`: must be `"fixture"`. Shared live tenants are rejected in 0.1.
-- `captureMode`: `"scoped"` (default) or `"full-page"`. Scoped mode turns project-level video off and sets Playwright trace to `"retain-on-failure"` only when `debugArtifacts` is `true`, so only `evidence.page()` contexts record video and traces. Full-page mode enables project-level Playwright `video` (with `show.actions` at `"top-right"`) and `trace` (`mode: "on"`, `screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`).
-- `debugArtifacts`: optional boolean. Set `true` to retain Playwright failure traces (in `"scoped"` mode), failure screenshots, and an HTML report.
+- `captureMode`: `"scoped"` (default) or `"full-page"`. Scoped mode turns project-level video and trace `"off"`, so only `evidence.page()` contexts record video and traces. Full-page mode enables project-level Playwright `video` (with `show.actions`) and `trace` (`mode: "on"`, `screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`), and rejects `withEvidence`.
+- `debugArtifacts`: optional boolean. Set `true` to retain Playwright failure screenshots and an HTML report.
 - `playwrightConfig`: relative path to the Playwright config file.
 - `projects`: single-element array naming one safe Chromium project. Projects with dependencies, teardown, or `maintenance`, `stress`, `auth-capture`, or `leak-profile` in their name are rejected.
 - `runCommand`: string array invoking the repository-approved runner and containing `{OVERLAY}`. If the runner is Nx, verify that it forwards arguments before you use it.
@@ -51,9 +51,8 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `timeoutMs`: overall run timeout in milliseconds (default `180000`).
 - `caseTimeoutMs`: per-case Playwright timeout in milliseconds (default `45000`).
 - `artifacts`: relative run directory (default `.ui-verify/runs`). Gitignore it.
-- `showReportCommand`: optional string array for `open` in debug mode, accepting `{REPORT}` and `{PORT}`.
 
-Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `UI_VERIFY_TESTED_HEAD`, `UI_VERIFY_TESTED_IDENTITY`, `CI=1`, and `FORCE_COLOR=0`.
+Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `CI=1`, and `FORCE_COLOR=0`.
 
 The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, `maxFailures: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState` unless `authState` is set. Do not relabel a shared tenant as a fixture.
 
@@ -102,7 +101,7 @@ test("[SAVE-ACCOUNT] save", async ({ evidence }) => {
 
 This factory works in ESM, TypeScript, and CommonJS on Bun 1.3+ and Node 22.18+. For runs outside the CLI, install `@aashishsingla567/ui-verify` locally and import `@aashishsingla567/ui-verify/playwright`.
 
-Each `evidence.page()` call creates an isolated context with `recordVideo` (`showActions` at `"top-right"`) and starts `context.tracing` (`screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`). It copies storage from the unrecorded `context` or from `evidence.page({ storageState })`. It does not copy live DOM state, JavaScript state, or custom context routes. Register any fixture routing on `page.context()` before navigation. Closed popup pages inside the recording context retain their recorded videos, and `evidence.stop(page)` (or fixture teardown) saves both videos and the context trace zip.
+Each `evidence.page()` call creates an isolated context with `recordVideo` (`showActions`) and starts `context.tracing` (`screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`). It copies storage from the unrecorded `context` or from `evidence.page({ storageState })`. It does not copy live DOM state, JavaScript state, or custom context routes. Register any fixture routing on `page.context()` before navigation. Closed popup pages inside the recording context retain their recorded videos, and `evidence.stop(page)` (or fixture teardown) saves both videos and the context trace zip.
 
 Run API logins on the unrecorded `context` (`page.request` on an unrecorded page shares its cookie jar) before calling `evidence.page()` so credentials and login forms stay out of the video and trace. When a test verifies the login flow itself, run it on `evidence.page()` using disposable fixture credentials. Nothing is masked in video or traces, so record only disposable fixture data. Use gitignored owner-only files under `.ui-verify/auth/` with `authState` or `evidence.page({ storageState })`, and never freeze or publish auth files.
 
@@ -142,7 +141,7 @@ Verified `npx playwright trace` subcommands in 1.65.2:
 - `install-skill`: install `SKILL.md` for LLM integration.
 - `help [command]`: display command help.
 
-For graphical trace inspection, run `npx playwright show-trace <trace>` (supports `-b, --browser <browserType>`, `-h, --host <host>`, `-p, --port <port>`, and `--stdin`). `open --run DIR [--port 9323]` opens `review.mp4` for compact runs and prints `{ video, traces }` with `npx playwright show-trace` commands, or runs `showReportCommand` for debug runs.
+For graphical trace inspection, run `npx playwright show-trace <trace>` (supports `-b, --browser <browserType>`, `-h, --host <host>`, `-p, --port <port>`, and `--stdin`). `open --run DIR` opens `review.mp4`.
 
 `clean --profile FILE --keep 1` removes older finalized compact bundles without touching debug runs or runs with `.packaging.lock`. If a run is killed abnormally, inspect `run.lock`, `job.json`, and `process-state.json` before deleting a lock file. Never kill a PID solely because a stale file names it.
 

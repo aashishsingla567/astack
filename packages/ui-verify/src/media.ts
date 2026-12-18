@@ -247,9 +247,6 @@ async function assemble(
       });
     }
     if (c.traces.length) {
-      if (!/^[A-Z][A-Z0-9_-]*$/.test(c.id)) {
-        throw new Error(`Invalid case ID for trace archive: ${c.id}`);
-      }
       const tracesDir = path.join(runDir, "traces");
       await fs.mkdir(tracesDir, { recursive: true });
       const packagedTraces: RecordedTrace[] = [];
@@ -264,11 +261,9 @@ async function assemble(
         const relative = `traces/${index === 0 ? c.id : `${c.id}-${index + 1}`}.zip`;
         const target = path.join(runDir, relative);
         if (input !== target) await fs.copyFile(input, target);
-        packagedTraces.push({ path: relative, sha256: trace.sha256, retained: true });
+        packagedTraces.push({ path: relative, sha256: trace.sha256 });
       }
       c.raw.traces = packagedTraces;
-      const primary = packagedTraces[0];
-      if (primary) c.raw.trace = primary.path;
     }
     clips.push(
       {

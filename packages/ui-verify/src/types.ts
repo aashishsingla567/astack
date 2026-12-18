@@ -10,7 +10,6 @@ import {
   number,
   object,
   optional,
-  parse,
   string,
   union,
   type Infer,
@@ -31,10 +30,6 @@ export const identitySchema = object({
   note: optional(string),
 });
 export type Identity = Infer<typeof identitySchema>;
-
-export function parseIdentity(value: unknown): Identity {
-  return parse(identitySchema, value, "identity");
-}
 
 export const viewportSchema = object({ width: number, height: number });
 export type Viewport = Infer<typeof viewportSchema>;
@@ -112,7 +107,6 @@ export const profileSchema = object({
     env: optional(dictionary(string)),
   }),
   viewport: optional(viewportSchema),
-  showReportCommand: optional(array(string)),
   timeoutMs: optional(number),
   caseTimeoutMs: optional(number),
   artifacts: optional(string),
@@ -166,7 +160,6 @@ export type VideoSource = RecordedVideo;
 export const recordedTraceSchema = object({
   path: string,
   sha256: string,
-  retained: optional(boolean),
 });
 export type RecordedTrace = Infer<typeof recordedTraceSchema>;
 
@@ -283,8 +276,6 @@ export const supervisorJobSchema = object({
   lockFile: optional(string),
   log: string,
   captureModule: string,
-  testedHead: optional(nullable(string)),
-  testedIdentity: optional(identitySchema),
   values: supervisorJobValuesSchema,
 });
 export type SupervisorJob = Infer<typeof supervisorJobSchema>;

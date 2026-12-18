@@ -86,7 +86,7 @@ export function withEvidence(base: typeof test) {
               recordVideo: {
                 dir: testInfo.outputPath("capture"),
                 size,
-                showActions: { position: "top-right" },
+                showActions: {},
               },
               ignoreHTTPSErrors: false,
             });
@@ -99,7 +99,6 @@ export function withEvidence(base: typeof test) {
                 sources: false,
               });
               const page = await captured.newPage();
-              if (!pages.includes(page)) pages.push(page);
               owned.set(page, { index, context: captured, pages, closed: false });
               return page;
             } catch (error) {

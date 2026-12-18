@@ -760,9 +760,8 @@ test("reconcile verifies native video and trace attachments and package retains 
   assert.ok(isRecord(debugResult) && Array.isArray(debugResult.cases));
   const firstDebugCase = debugResult.cases[0];
   assert.ok(isRecord(firstDebugCase));
-  assert.equal(firstDebugCase.trace, "traces/CASE-1.zip");
   assert.deepEqual(firstDebugCase.traces, [
-    { path: "traces/CASE-1.zip", sha256: hash(traceBytes), retained: true },
+    { path: "traces/CASE-1.zip", sha256: hash(traceBytes) },
   ]);
 
   await fs.writeFile(packagedTrace, "tampered");

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { command, writeJSON } from "../../src/core.ts";
-import { array, boolean, literal, nullable, object, parse, string } from "../../src/schema.ts";
+import { boolean, literal, nullable, object, parse, string } from "../../src/schema.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -121,21 +121,16 @@ test("cli doctor --profile requires @playwright/test 1.63 or newer", async () =>
   assert.equal(report.playwright, "1.63.0");
 });
 
-test("cli open opens review.mp4 and prints npx playwright show-trace commands", async () => {
+test("cli open opens review.mp4", async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-open-")));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
   const binDir = path.join(root, "bin");
   const runDir = path.join(root, "run");
   const logFile = path.join(root, "opened.txt");
   await fs.mkdir(binDir, { recursive: true });
-  await fs.mkdir(path.join(runDir, "traces"), { recursive: true });
+  await fs.mkdir(runDir, { recursive: true });
   await fs.writeFile(path.join(runDir, "review.mp4"), "mp4");
-  await fs.writeFile(path.join(runDir, "traces", "CASE-1.zip"), "zip");
-  await writeJSON(path.join(runDir, "result.json"), {
-    runDir,
-    retention: "compact",
-    cases: [{ id: "CASE-1", trace: "traces/CASE-1.zip" }],
-  });
+  await writeJSON(path.join(runDir, "result.json"), { runDir });
   const openerName = process.platform === "darwin" ? "open" : "xdg-open";
   await fs.writeFile(
     path.join(binDir, openerName),
@@ -151,14 +146,11 @@ test("cli open opens review.mp4 and prints npx playwright show-trace commands", 
   });
   assert.equal(result.code, 0);
   const openOutput = parse(
-    object({ video: string, traces: array(string) }),
+    object({ video: string }),
     JSON.parse(result.stdout),
     "open output",
   );
   assert.equal(openOutput.video, path.join(runDir, "review.mp4"));
-  assert.deepEqual(openOutput.traces, [
-    `npx playwright show-trace ${JSON.stringify(path.join(runDir, "traces/CASE-1.zip"))}`,
-  ]);
   if (process.platform === "darwin" || process.platform === "linux") {
     assert.equal(await fs.readFile(logFile, "utf8"), path.join(runDir, "review.mp4"));
   }

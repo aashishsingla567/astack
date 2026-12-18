@@ -106,7 +106,7 @@ export async function run(contractFile: string) {
       viewport,
       video:
         profile.captureMode === "full-page"
-          ? { mode: "on", size: viewport, show: { actions: { position: "top-right" } } }
+          ? { mode: "on", size: viewport, show: { actions: {} } }
           : "off",
       trace:
         profile.captureMode === "full-page"
@@ -160,8 +160,6 @@ export default {
       lockFile,
       log: path.join(runDir, "process.log"),
       captureModule: path.join(here, `capture${ext}`),
-      testedHead: identity.head,
-      testedIdentity: identity,
       values: { ROOT: root, OVERLAY: overlay, URL: url, PORT: port, RUN_DIR: runDir, RUN_ID: id },
     };
     await writeJSON(jobFile, job);
