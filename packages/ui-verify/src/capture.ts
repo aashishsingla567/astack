@@ -4,6 +4,7 @@ import type {
   BrowserContext,
   BrowserContextOptions,
   Page,
+  PlaywrightTestOptions,
   Video,
   test,
 } from "@playwright/test";
@@ -20,12 +21,22 @@ interface OwnedContextEntry {
   closed: boolean;
 }
 
+function isTraceActive(trace: PlaywrightTestOptions["trace"] | undefined): boolean {
+  if (!trace || trace === "off") return false;
+  return typeof trace === "string" ? true : trace.mode !== "off";
+}
+
 /** Extends a project's Playwright `test` instance with scoped `evidence` capture. */
 export function withEvidence(base: typeof test) {
   return base.extend<{ evidence: Evidence }>({
-    evidence: async ({ browser, context }, use, testInfo) => {
-      const owned = new Map<Page, OwnedContextEntry>();
+    evidence: async ({ browser, context, trace }, use, testInfo) => {
       const options = testInfo.project.use;
+      if (isTraceActive(trace) || isTraceActive(options.trace)) {
+        throw new Error(
+          'withEvidence requires scoped capture (set captureMode to "scoped" and Playwright trace to "off")',
+        );
+      }
+      const owned = new Map<Page, OwnedContextEntry>();
       const size = options.viewport ?? { width: 1280, height: 800 };
 
       async function stop(page: Page) {

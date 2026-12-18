@@ -42,3 +42,9 @@ jobs:
               echo "::endgroup::"
             fi
           done
+
+      - name: Run ui-verify browser tests
+        working-directory: packages/ui-verify
+        run: |
+          bunx playwright install --with-deps chromium
+          bun run test:browser

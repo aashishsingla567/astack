@@ -116,18 +116,16 @@ export async function reconcile(
         reasons.push(`Recording is invalid: ${errorMessage(e)}`);
       }
     }
-    const resolvedRunDir = await fs.realpath(runDir).catch(() => path.resolve(runDir));
     for (const attachment of attempt?.attachments ?? []) {
       if (attachment.name !== "trace") continue;
       try {
-        const realTrace = await fs.realpath(attachment.path);
-        if (!realTrace.startsWith(resolvedRunDir + path.sep)) {
+        if (!attachment.path.startsWith(runDir + path.sep)) {
           throw new Error("Trace is outside the owned run directory");
         }
-        const bytes = await fs.readFile(realTrace);
+        const bytes = await fs.readFile(attachment.path);
         if (!bytes.length) throw new Error("Empty trace");
         traces.push({
-          path: path.relative(resolvedRunDir, realTrace),
+          path: path.relative(runDir, attachment.path),
           sha256: hash(bytes),
         });
       } catch (e) {

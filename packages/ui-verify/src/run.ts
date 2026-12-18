@@ -116,9 +116,7 @@ export async function run(contractFile: string) {
               snapshots: { dom: true, aria: true, screen: true },
               sources: false,
             }
-          : profile.debugArtifacts
-            ? "retain-on-failure"
-            : "off",
+          : "off",
       screenshot: profile.debugArtifacts ? "only-on-failure" : "off",
       storageState: auth?.path ?? { cookies: [], origins: [] },
       ignoreHTTPSErrors: false,
