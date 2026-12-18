@@ -14,7 +14,7 @@ Build walkthroughs with [ui-verify walkthrough](../../../packages/ui-verify/READ
 4. Build: `ui-verify walkthrough build --dir <dir> [--voice silent|command|files]`.
 5. Verify: `ui-verify walkthrough verify --dir <dir> --level full`. Every check must PASS. A check that could not run is a FAIL.
 
-Voices: `silent` times each cue by words per minute. `command` runs an argv template with `{text}` and `{out}`, with no shell, for example `--voice-command "say -o {out} {text}"`. `files` reads one `<cue-id>.{wav,mp3,m4a,flac}` per cue, so audio made by an agent or an MCP plugs in there.
+Voices come from `--voice-config FILE`, or from `<dir>/voice.json` when that exists; otherwise timing is silent. `{"kind":"silent"}` times each cue by words per minute. `{"kind":"command","argv":["espeak-ng","-w","{out}","{text}"]}` runs an argv template with `{text}` and `{out}`, with no shell. `{"kind":"files","dir":"voices"}` reads one `<cue-id>.{wav,mp3,m4a,flac}` per cue, so audio made by an agent or an MCP plugs in there.
 
 To re-voice or re-time, edit `script.json` and build again. No re-recording is needed. Changing the title card, colours or fonts needs a new recording.
 

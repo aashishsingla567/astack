@@ -11,7 +11,7 @@ import { publish } from "./publish.ts";
 import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
 import { buildWalkthrough } from "./walkthrough/build.ts";
 import { verifyWalkthrough } from "./walkthrough/verify.ts";
-import type { VoiceSpec } from "./walkthrough/voice.ts";
+import { loadVoiceSpec } from "./walkthrough/voice.ts";
 
 const [, , operation, ...rawArgs] = process.argv;
 // `walkthrough` takes a sub-operation (build or verify) before its flags.
@@ -48,16 +48,6 @@ const optionalFlag = (name: string): string | undefined => {
 
 const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 
-function voiceSpec(): VoiceSpec {
-  const kind = optionalFlag("voice") ?? "silent";
-  if (kind === "silent") return { kind };
-  if (kind === "command") {
-    const argv = needed("voice-command").trim().split(/\s+/);
-    return { kind, argv, voice: optionalFlag("voice-id") ?? "" };
-  }
-  if (kind === "files") return { kind, dir: path.resolve(needed("voice-dir")) };
-  throw new Error("--voice must be silent, command or files");
-}
 const kitRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const pkgVersionSchema = object({ version: string });
@@ -110,7 +100,7 @@ async function runSelfDoctor() {
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough build --dir DIR [--voice silent|command|files] [--voice-command \"say -o {out} {text}\"] [--voice-id ID] [--voice-dir DIR]\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough build --dir DIR [--voice-config FILE]\n  FILE is JSON: {\"kind\":\"silent\"}, {\"kind\":\"command\",\"argv\":[\"espeak-ng\",\"-w\",\"{out}\",\"{text}\"]} or {\"kind\":\"files\",\"dir\":\"voices\"}.\n  Without FILE, DIR/voice.json is used when present, else silent.\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -233,7 +223,7 @@ async function main() {
   if (operation === "walkthrough") {
     const dir = path.resolve(needed("dir"));
     if (walkthroughOperation === "build") {
-      print(await buildWalkthrough(dir, voiceSpec()));
+      print(await buildWalkthrough(dir, await loadVoiceSpec(optionalFlag("voice-config"), dir)));
       return;
     }
     if (walkthroughOperation === "verify") {

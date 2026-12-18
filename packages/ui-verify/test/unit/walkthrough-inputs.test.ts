@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseScript, slugify, type Cue } from "../../src/walkthrough/script.ts";
 import { loadTheme, themeSchema } from "../../src/walkthrough/theme.ts";
-import { silentMs, voiceCues } from "../../src/walkthrough/voice.ts";
+import { loadVoiceSpec, parseVoiceConfig, silentMs, voiceCues } from "../../src/walkthrough/voice.ts";
 
 const cue = { id: "a", step: "a", say: "Hello there." };
 const good = { title: "Demo", cues: [cue] };
@@ -59,9 +59,25 @@ test("command voice needs both {text} and {out} placeholders", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-voice-"));
   try {
     await assert.rejects(
-      voiceCues({ kind: "command", argv: ["say", "{text}"], voice: "" }, [], dir, 150),
+      voiceCues({ kind: "command", argv: ["say", "{text}"] }, [], dir, 150),
       /needs both/,
     );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("voice config accepts its three kinds and rejects unknown keys", () => {
+  assert.deepEqual(parseVoiceConfig({ kind: "silent", wpm: 120 }, "voice.json"), { kind: "silent", wpm: 120 });
+  assert.deepEqual(parseVoiceConfig({ kind: "files", dir: "voices" }, "voice.json"), { kind: "files", dir: "voices" });
+  assert.throws(() => parseVoiceConfig({ kind: "silent", voice: "Daniel" }, "voice.json"), /unknown key/);
+  assert.throws(() => parseVoiceConfig({ kind: "command", argv: "say" }, "voice.json"), /argv/);
+});
+
+test("voice config defaults to silent when voice.json is absent", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-voice-"));
+  try {
+    assert.deepEqual(await loadVoiceSpec(undefined, dir), { kind: "silent" });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
