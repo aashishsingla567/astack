@@ -117,6 +117,16 @@
         "gh-stack"
       ],
       "notes": "Official GitHub gh stack extension skill pinned to v0.3.0."
+    },
+    {
+      "id": "tstack",
+      "repo": "t3dotgg/tstack",
+      "ref": "b4260d887cf22bd26617cdf86847138577d46414",
+      "plugin": "skills",
+      "skills": [
+        "leaving-pr-comments"
+      ],
+      "notes": "Theo Browne's rule for agent-written GitHub comments: a note callout naming the model and the user, then a direct reply."
     }
   ]
 }
