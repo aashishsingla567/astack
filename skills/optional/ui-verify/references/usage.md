@@ -85,7 +85,7 @@ import { createRequire } from "node:module";
 
 const requireCapture = createRequire(`${process.cwd()}/package.json`);
 const { withEvidence } = requireCapture(
-  process.env.UI_VERIFY_CAPTURE_MODULE ?? "@aashishsingla567/ui-verify/playwright",
+  process.env.UI_VERIFY_CAPTURE_MODULE ?? "ui-verify/playwright",
 );
 const test = withEvidence(base);
 
@@ -99,7 +99,7 @@ test("[SAVE-ACCOUNT] save", async ({ evidence }) => {
 });
 ```
 
-This factory works in ESM, TypeScript, and CommonJS on Bun 1.3+ and Node 22.18+. For runs outside the CLI, install `@aashishsingla567/ui-verify` locally and import `@aashishsingla567/ui-verify/playwright`.
+This factory works in ESM, TypeScript, and CommonJS on Bun 1.3+ and Node 22.18+. For runs outside the CLI, install `ui-verify` locally and import `ui-verify/playwright`.
 
 Each `evidence.page()` call creates an isolated context with `recordVideo` (`showActions`) and starts `context.tracing` (`screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`). It copies storage from the unrecorded `context` or from `evidence.page({ storageState })`. It does not copy live DOM state, JavaScript state, or custom context routes. Register any fixture routing on `page.context()` before navigation. Closed popup pages inside the recording context retain their recorded videos, and `evidence.stop(page)` (or fixture teardown) saves both videos and the context trace zip.
 

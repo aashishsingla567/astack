@@ -4,7 +4,7 @@
 //   FIXTURE_URL=http://127.0.0.1:4173 WALKTHROUGH_DIR=<dir> playwright test -c examples/fixture/walkthrough
 //   ui-verify walkthrough build --dir <dir> && ui-verify walkthrough verify --dir <dir>
 import { test as base, expect } from "@playwright/test";
-import { withWalkthrough } from "@aashishsingla567/ui-verify/walkthrough";
+import { withWalkthrough } from "ui-verify/walkthrough";
 
 const test = withWalkthrough(base);
 

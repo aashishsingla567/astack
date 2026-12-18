@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "@aashishsingla567/ui-verify",
+      "name": "ui-verify",
       "devDependencies": {
         "@playwright/test": "1.65.2",
         "@types/bun": "^1.3.10",

@@ -1,8 +1,8 @@
 import { test as base, expect, type Request } from "@playwright/test";
-import type { withEvidence as WithEvidenceFn } from "@aashishsingla567/ui-verify/playwright";
+import type { withEvidence as WithEvidenceFn } from "ui-verify/playwright";
 
 const captureModule: unknown = await import(
-  process.env.UI_VERIFY_CAPTURE_MODULE ?? "@aashishsingla567/ui-verify/playwright"
+  process.env.UI_VERIFY_CAPTURE_MODULE ?? "ui-verify/playwright"
 );
 function isCaptureModule(value: unknown): value is { withEvidence: typeof WithEvidenceFn } {
   return (

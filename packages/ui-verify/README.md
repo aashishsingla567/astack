@@ -36,7 +36,7 @@ ui-verify publish --run /path/printed/by/run \
   --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Specs use the `withEvidence(test)` fixture exported at `@aashishsingla567/ui-verify/playwright`. Set up fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record when `captureMode` is `"scoped"`.
+Specs use the `withEvidence(test)` fixture exported at `ui-verify/playwright`. Set up fixture data first, call `evidence.page()` when the UI flow begins, and call `evidence.stop(page)` when finished (or let fixture teardown stop it). Only those Playwright contexts record when `captureMode` is `"scoped"`.
 
 Each `page-video` case records a Playwright context video (`recordVideo` with `showActions`) and a trace zip (`context.tracing` with screenshots plus DOM, ARIA, and screen snapshots). `package` joins case clips with 0.6-second case title cards into one silent H.264 `review.mp4` for humans and writes `traces/<CASE-ID>.zip` (recorded in `result.json`) for agents. Agents read traces with `npx playwright trace` (`open`, `close`, `actions`, `action`, `requests`, `request`, `console`, `errors`, `snapshot`, `screenshot`, `attachments`, `attachment`, `install-skill`, `help`), and humans can open them with `npx playwright show-trace`. For manual exploratory sessions, use `npx playwright cli` (`open <url>`, `tracing-start`, `tracing-stop`, plus `video-start`, `video-show-actions`, and `video-stop`). Manual sessions are observations, not assertion proof. See [the fixture example](examples/fixture/tests/form.spec.ts).
 
@@ -52,7 +52,7 @@ Each `page-video` case records a Playwright context video (`recordVideo` with `s
 
 ## Walkthrough videos
 
-`withWalkthrough` (from `@aashishsingla567/ui-verify/walkthrough`) records a scenario with Playwright's screencast and writes step markers. `ui-verify walkthrough build --dir DIR [--voice-config FILE]` assembles a narrated MP4 with captions, chapters and loudness-normalised audio. The voice config is `silent`, `command` (an argv such as `espeak-ng -w {out} {text}`) or `files`. It is read from `FILE`, else `DIR/voice.json`, else silent. `ui-verify walkthrough verify --dir DIR --level quick|full` checks the output. Recording uses the project's own `playwright test`. The `product-video` skill covers the workflow.
+`withWalkthrough` (from `ui-verify/walkthrough`) records a scenario with Playwright's screencast and writes step markers. `ui-verify walkthrough build --dir DIR [--voice-config FILE]` assembles a narrated MP4 with captions, chapters and loudness-normalised audio. The voice config is `silent`, `command` (an argv such as `espeak-ng -w {out} {text}`) or `files`. It is read from `FILE`, else `DIR/voice.json`, else silent. `ui-verify walkthrough verify --dir DIR --level quick|full` checks the output. Recording uses the project's own `playwright test`. The `product-video` skill covers the workflow.
 
 ## Package checks
 

@@ -7,11 +7,13 @@ This index lists promoted skills from `skills/core/` and `skills/optional/`. Ski
 Install promoted skills globally with the Skills CLI or the local installer script.
 
 ```bash
-bunx skills add aashishsingla567/astack -g
+bunx skills add <owner>/astack -g
 bun scripts/install.ts
 bun scripts/install.ts --all
 bun scripts/install.ts --skill <name>
 ```
+
+Replace `<owner>` with the GitHub account or fork that hosts the copy you want to install.
 
 ## Core skills
 

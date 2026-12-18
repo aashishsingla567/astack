@@ -270,13 +270,26 @@ describe("parseRecommendedCatalog & parseRootPackageJson", () => {
       version: "0.1.0",
       description: "Skills repo",
       license: "MIT",
-      author: { name: "Aashish Singla", url: "https://github.com/aashishsingla567" },
-      homepage: "https://github.com/aashishsingla567/astack",
-      repository: { type: "git", url: "https://github.com/aashishsingla567/astack.git" },
+      author: { name: "Example Author", url: "https://example.com/astack" },
+      homepage: "https://example.com/astack",
+      repository: { type: "git", url: "https://example.com/astack.git" },
       keywords: ["skills"],
     });
     expect(parsed.version).toBe("0.1.0");
-    expect(parsed.author.name).toBe("Aashish Singla");
+    expect(parsed.author.name).toBe("Example Author");
+    expect(parsed.homepage).toBe("https://example.com/astack");
+    expect(parsed.repositoryUrl).toBe("https://example.com/astack.git");
+
+    const bare = parseRootPackageJson({
+      name: "astack",
+      version: "0.1.0",
+      description: "Skills repo",
+      license: "MIT",
+      author: "Example Author",
+      keywords: [],
+    });
+    expect(bare.homepage).toBeUndefined();
+    expect(bare.repositoryUrl).toBeUndefined();
 
     expect(() => parseRootPackageJson({ name: "astack", version: "bad" })).toThrow(/semver/);
   });
