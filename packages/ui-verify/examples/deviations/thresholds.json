@@ -4,61 +4,61 @@
     "canvas": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 7910
+        "bytes": 8365
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 7910
+        "bytes": 8365
       }
     },
     "charts": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 207830
+        "bytes": 207207
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 206263
+        "bytes": 206659
       }
     },
     "motion": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 43334
+        "bytes": 43679
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 43274
+        "bytes": 43451
       }
     },
     "stream": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 4957922
+        "bytes": 4947771
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 4938411
+        "bytes": 5336798
       }
     },
     "media": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 6354
+        "bytes": 7475
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 6554
+        "bytes": 7475
       }
     },
     "assets": {
       "dpr1": {
         "earliestCut": null,
-        "bytes": 10478
+        "bytes": 10739
       },
       "dpr2": {
         "earliestCut": null,
-        "bytes": 10478
+        "bytes": 10739
       }
     },
     "structure": {
@@ -2481,105 +2481,105 @@
       "class": "temporal",
       "dpr1": {
         "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: diff 88.04% > 0.50%",
-        "maxLagMs": null,
+        "reason": "4/5 rows fail; p2/pixels: diff 4.69% > 0.50%",
+        "maxLagMs": 0,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.8804
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.86885
+            "value": 0.04686
           },
           "p3/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.8877
+            "value": 0.08562
           },
           "p4/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.88102
+            "value": 0.18867
           },
           "p5/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.87761
+            "value": 0.19279
           }
         }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "5/5 rows fail; p1/pixels: diff 88.00% > 0.50%",
+        "reason": "5/5 rows fail; p1/pixels: diff 0.65% > 0.50%",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.92022
+            "value": 0.0381
           },
           "p1/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.88013
+            "value": 0.0065
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.91389
+            "value": 0.1694
           },
           "p2/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.87319
+            "value": 0.15726
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.91046
+            "value": 0.22253
           },
           "p3/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.89111
+            "value": 0.2154
           },
           "p4/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.91668
+            "value": 0.27521
           },
           "p4/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.87646
+            "value": 0.27274
           },
           "p5/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.90967
+            "value": 0.25347
           },
           "p5/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.87854
+            "value": 0.25044
           }
         }
       }
@@ -2658,70 +2658,70 @@
     "assets/font-local": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 22.87% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 22.87% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.20688
+            "value": 0.11998
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.20688
+            "value": 0.11998
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.20688
+            "value": 0.11998
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           }
         }
       }
@@ -2729,70 +2729,70 @@
     "assets/font-remote": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 22.87% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 22.87% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.20688
+            "value": 0.11998
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.20688
+            "value": 0.11998
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.20688
+            "value": 0.11998
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.22866
+            "value": 0
           }
         }
       }
@@ -2871,70 +2871,70 @@
     "assets/img-local": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 92.08% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.92083
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.92083
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.92083
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 91.93% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96582
+            "value": 0.01466
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91929
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96582
+            "value": 0.01466
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91929
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96582
+            "value": 0.01466
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91929
+            "value": 0
           }
         }
       }
@@ -2942,70 +2942,70 @@
     "assets/img-remote": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 91.62% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.9162
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.9162
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.9162
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 91.47% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96381
+            "value": 0.01466
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91466
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96381
+            "value": 0.01466
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91466
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96381
+            "value": 0.01466
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91466
+            "value": 0
           }
         }
       }
@@ -3013,70 +3013,70 @@
     "assets/img-query": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 91.47% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91466
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91466
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91466
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 91.31% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96389
+            "value": 0.01466
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91312
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96389
+            "value": 0.01466
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91312
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96389
+            "value": 0.01466
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.91312
+            "value": 0
           }
         }
       }
@@ -3155,70 +3155,70 @@
     "assets/img-blob": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 95.73% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95725
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95725
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95725
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 95.73% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.98765
+            "value": 0
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95725
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.98765
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95725
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
-              "blur"
+              "ok"
             ],
-            "value": 0.98765
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95725
+            "value": 0
           }
         }
       }
@@ -3226,70 +3226,70 @@
     "assets/img-srcset": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 91.59% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.9159
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.9159
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.9159
+            "value": 0
           }
         }
       },
       "dpr2": {
         "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 95.35% > 0.50%",
+        "reason": "3/3 rows fail; p1/pixels: diff 95.06% > 0.50%",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.98765
+            "value": 0.98519
           },
           "p1/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.95355
+            "value": 0.95062
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.98765
+            "value": 0.98519
           },
           "p2/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.95355
+            "value": 0.95062
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.98765
+            "value": 0.98519
           },
           "p3/pixels": {
             "kinds": [
               "diff"
             ],
-            "value": 0.95355
+            "value": 0.95062
           }
         }
       }
@@ -3297,70 +3297,70 @@
     "assets/css-background": {
       "class": "static",
       "dpr1": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 95.06% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95062
+            "value": 0
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95062
+            "value": 0
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.95062
+            "value": 0
           }
         }
       },
       "dpr2": {
-        "verdict": "known-gap",
-        "reason": "3/3 rows fail; p1/pixels: diff 94.91% > 0.50%",
+        "verdict": "pass",
+        "reason": "",
         "maxLagMs": null,
         "rows": {
           "p1/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96829
+            "value": 0.01466
           },
           "p1/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.94907
+            "value": 0
           },
           "p2/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96829
+            "value": 0.01466
           },
           "p2/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.94907
+            "value": 0
           },
           "p3/blur": {
             "kinds": [
               "blur"
             ],
-            "value": 0.96829
+            "value": 0.01466
           },
           "p3/pixels": {
             "kinds": [
-              "diff"
+              "ok"
             ],
-            "value": 0.94907
+            "value": 0
           }
         }
       }
