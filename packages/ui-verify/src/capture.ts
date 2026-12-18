@@ -26,20 +26,18 @@ function isTraceActive(trace: PlaywrightTestOptions["trace"] | undefined): boole
   return typeof trace === "string" ? true : trace.mode !== "off";
 }
 
-async function runAllRethrowFirst(tasks: Array<() => Promise<void>>): Promise<void> {
-  let firstError: unknown;
-  let hasError = false;
+/** Runs every task in order even when one fails, then reports every failure. */
+async function runAll(tasks: Array<() => Promise<void>>): Promise<void> {
+  const errors: unknown[] = [];
   for (const task of tasks) {
     try {
       await task();
     } catch (error) {
-      if (!hasError) {
-        firstError = error;
-        hasError = true;
-      }
+      errors.push(error);
     }
   }
-  if (hasError) throw firstError;
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, "Evidence capture teardown failed");
 }
 
 /** Extends a project's Playwright `test` instance with scoped `evidence` capture. */
@@ -61,7 +59,7 @@ export function withEvidence(base: typeof test) {
         entry.closed = true;
         const videos = entry.pages.map((p) => p.video()).filter((v): v is Video => v !== null);
         const tracePath = testInfo.outputPath(`trace-${entry.index}.zip`);
-        await runAllRethrowFirst([
+        await runAll([
           () => entry.context.tracing.stop({ path: tracePath }),
           () => entry.context.close(),
         ]);
@@ -109,7 +107,7 @@ export function withEvidence(base: typeof test) {
           stop,
         });
       } finally {
-        await runAllRethrowFirst([...owned.keys()].map((page) => () => stop(page)));
+        await runAll([...owned.keys()].map((page) => () => stop(page)));
       }
     },
   });
