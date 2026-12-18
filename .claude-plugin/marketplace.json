@@ -2,8 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "astack",
   "owner": {
-    "name": "Aashish Singla",
-    "url": "https://github.com/aashishsingla567"
+    "name": "astack contributors"
   },
   "metadata": {
     "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",

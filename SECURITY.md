@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report suspected security issues privately through GitHub Security Advisories on `aashishsingla567/astack` rather than opening a public issue. Include reproduction steps, affected paths, and expected impact.
+Report suspected security issues privately through this repository's GitHub Security Advisories rather than opening a public issue. Include reproduction steps, affected paths, and expected impact.
 
 ## Supply-chain rules
 

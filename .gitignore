@@ -6,3 +6,4 @@ coverage/
 .env
 .env.*
 .ui-verify/
+__pycache__/

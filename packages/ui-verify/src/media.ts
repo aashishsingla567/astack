@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readJSON, writeJSON, hash } from "./core.ts";
+import { readJSON, writeJSON, hash, externalNotice } from "./core.ts";
 import { assertEvenDimensions, encodeClips, type Clip } from "./encode.ts";
 import { array } from "./schema.ts";
 import {
@@ -33,6 +33,7 @@ interface PackageResultRecord {
 
 interface PackageContractRecord {
   viewport: { width: number; height: number };
+  baseURL: string | undefined;
 }
 
 function parsePackageResult(raw: unknown): PackageResultRecord {
@@ -87,7 +88,8 @@ function parsePackageContract(raw: unknown): PackageContractRecord {
     vp && typeof vp.width === "number" && typeof vp.height === "number"
       ? { width: vp.width, height: vp.height }
       : { width: 1280, height: 800 };
-  return { viewport };
+  const baseURL = typeof raw.profile.baseURL === "string" ? raw.profile.baseURL : undefined;
+  return { viewport, baseURL };
 }
 
 const mappingListSchema = array(reviewMappingEntrySchema);
@@ -126,6 +128,7 @@ function parsePriorReview(raw: unknown): PackagedReviewMetadata | null {
     retention,
     mapping: raw.mapping,
     ...(typeof raw.maxBytes === "number" ? { maxBytes: raw.maxBytes } : {}),
+    ...(typeof raw.isolation === "string" ? { isolation: raw.isolation } : {}),
   };
 }
 
@@ -294,6 +297,7 @@ async function assemble(
     editing: "Scoped native capture joined with case cards; no content trimming",
     retention,
     mapping,
+    ...(contract.baseURL === undefined ? {} : { isolation: externalNotice(contract.baseURL) }),
   };
   await writeJSON(path.join(runDir, "review.json"), review);
   result.raw.review = { path: review.path, bytes, sha256: review.sha256 };

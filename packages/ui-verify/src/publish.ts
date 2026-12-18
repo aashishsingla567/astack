@@ -37,6 +37,7 @@ const publishResultSchema = object({
   cases: array(publishCaseSchema),
   retention: optional(string),
   publicationStatus: optional(string),
+  isolation: optional(string),
 });
 export type PublishResult = Infer<typeof publishResultSchema>;
 
@@ -80,7 +81,7 @@ export function commentBody(
   marker: string,
 ): string {
   const candidate = result.identity.dirty || result.identity.head !== pr.head.sha;
-  return `${marker}\n<!-- ui-verify:run:${result.id} -->\n<!-- ui-verify:video:${review.sha256} -->\nUI verification: **${result.executionStatus}**; evidence: **${result.evidenceStatus}**.\n\n${candidate ? "**Local candidate evidence; this does not verify the PR head.**\n\n" : ""}Tested commit: \`${result.identity.head ?? "outside-git"}\`; PR head at publication: \`${pr.head.sha}\`.${result.identity.dirty ? ` Working diff: \`${result.identity.diffHash}\`.` : ""}\n\nRun: \`${result.id}\`; contract: \`${result.contractHash}\`.\n\n${result.planned} planned: ${Object.entries(
+  return `${marker}\n<!-- ui-verify:run:${result.id} -->\n<!-- ui-verify:video:${review.sha256} -->\nUI verification: **${result.executionStatus}**; evidence: **${result.evidenceStatus}**.\n\n${candidate ? "**Local candidate evidence; this does not verify the PR head.**\n\n" : ""}${result.isolation === undefined ? "" : `${result.isolation}.\n\n`}Tested commit: \`${result.identity.head ?? "outside-git"}\`; PR head at publication: \`${pr.head.sha}\`.${result.identity.dirty ? ` Working diff: \`${result.identity.diffHash}\`.` : ""}\n\nRun: \`${result.id}\`; contract: \`${result.contractHash}\`.\n\n${result.planned} planned: ${Object.entries(
     result.counts,
   )
     .map(([k, v]) => `${v} ${k}`)
