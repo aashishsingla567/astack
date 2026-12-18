@@ -21,9 +21,14 @@ const localPath = check<string>((v, at) =>
     : `${at}: expected a local file path`,
 );
 
+const evenPositiveInteger = check<number>((v, at) =>
+  typeof v === "number" && Number.isInteger(v) && v > 0 && v % 2 === 0
+    ? null
+    : `${at}: expected an even positive integer (H.264 needs even sides)`,
+);
 const canvasSchema = strictObject({
-  width: positiveInteger,
-  height: positiveInteger,
+  width: evenPositiveInteger,
+  height: evenPositiveInteger,
   fps: positiveInteger,
 });
 const colorsSchema = strictObject({

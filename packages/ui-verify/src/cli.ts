@@ -9,8 +9,14 @@ import { packageVideo } from "./media.ts";
 import { cleanCompact } from "./cleanup.ts";
 import { publish } from "./publish.ts";
 import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
+import { buildWalkthrough } from "./walkthrough/build.ts";
+import { verifyWalkthrough } from "./walkthrough/verify.ts";
+import type { VoiceSpec } from "./walkthrough/voice.ts";
 
-const [, , operation, ...args] = process.argv;
+const [, , operation, ...rawArgs] = process.argv;
+// `walkthrough` takes a sub-operation (build or verify) before its flags.
+const walkthroughOperation = operation === "walkthrough" ? rawArgs[0] : undefined;
+const args = operation === "walkthrough" ? rawArgs.slice(1) : rawArgs;
 const flags: Record<string, string | true> = {};
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
@@ -41,6 +47,17 @@ const optionalFlag = (name: string): string | undefined => {
 };
 
 const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+
+function voiceSpec(): VoiceSpec {
+  const kind = optionalFlag("voice") ?? "silent";
+  if (kind === "silent") return { kind };
+  if (kind === "command") {
+    const argv = needed("voice-command").trim().split(/\s+/);
+    return { kind, argv, voice: optionalFlag("voice-id") ?? "" };
+  }
+  if (kind === "files") return { kind, dir: path.resolve(needed("voice-dir")) };
+  throw new Error("--voice must be silent, command or files");
+}
 const kitRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const pkgVersionSchema = object({ version: string });
@@ -93,7 +110,7 @@ async function runSelfDoctor() {
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough build --dir DIR [--voice silent|command|files] [--voice-command \"say -o {out} {text}\"] [--voice-id ID] [--voice-dir DIR]\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -212,6 +229,22 @@ async function main() {
       }),
     );
     return;
+  }
+  if (operation === "walkthrough") {
+    const dir = path.resolve(needed("dir"));
+    if (walkthroughOperation === "build") {
+      print(await buildWalkthrough(dir, voiceSpec()));
+      return;
+    }
+    if (walkthroughOperation === "verify") {
+      const level = optionalFlag("level") ?? "full";
+      if (level !== "quick" && level !== "full") throw new Error("--level must be quick or full");
+      const results = await verifyWalkthrough(dir, level);
+      print(results);
+      if (results.some((r) => !r.ok)) process.exitCode = 1;
+      return;
+    }
+    throw new Error("Usage: walkthrough build|verify --dir DIR");
   }
   if (operation === "open") {
     const result = parse(

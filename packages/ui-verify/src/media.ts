@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { readJSON, writeJSON, hash } from "./core.ts";
-import { encodeClips, type Clip } from "./encode.ts";
+import { assertEvenDimensions, encodeClips, type Clip } from "./encode.ts";
 import { array } from "./schema.ts";
 import {
   isRecord,
@@ -219,7 +219,7 @@ async function assemble(
     return prior;
   }
   const { width, height } = contract.viewport;
-  if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
+  assertEvenDimensions(width, height, "evidence");
   const tempDir = path.join(runDir, "review");
   await fs.mkdir(tempDir, { recursive: true });
   const clips: Clip[] = [];
