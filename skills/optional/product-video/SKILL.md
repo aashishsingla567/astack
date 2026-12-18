@@ -10,7 +10,7 @@ Build walkthroughs with [ui-verify walkthrough](../../../packages/ui-verify/READ
 
 1. Write the scenario with `withWalkthrough` from `@aashishsingla567/ui-verify/walkthrough`. Wrap each beat in `walk.step(id, ...)`, and use `walk.title()`, `walk.press(keys)`, `walk.chapter(title)` and `walk.hold(ms)` inside it.
 2. In a work directory outside the repo, add `script.json`: `{title, cues: [{id, step, say, caption?, holdMs?}], pacing?}`. Each cue's `step` names a `walk.step` id. Add an optional `theme.json` (canvas, colours, fonts as local files, logo, title, cursor). Unknown keys fail.
-3. Record with the project's own runner: `WALKTHROUGH_DIR=<dir> playwright test <scenario>`.
+3. Record with the project's own runner: `WALKTHROUGH_DIR=<dir> playwright test <scenario>`. The fixture writes to `WALKTHROUGH_DIR` when it is set, and otherwise to the test's output folder, so always set it. `theme.json` and `script.json` must sit in `<dir>`.
 4. Build: `ui-verify walkthrough build --dir <dir> [--voice silent|command|files]`.
 5. Verify: `ui-verify walkthrough verify --dir <dir> --level full`. Every check must PASS. A check that could not run is a FAIL.
 

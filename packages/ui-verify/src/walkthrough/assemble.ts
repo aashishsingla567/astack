@@ -59,18 +59,24 @@ async function measureLoudness(mix: string): Promise<string> {
   return `measured_I=${body.input_i}:measured_TP=${body.input_tp}:measured_LRA=${body.input_lra}:measured_thresh=${body.input_thresh}:offset=${body.target_offset}:linear=true`;
 }
 
-/** One filter graph: trim each source range, hold its last frame, concatenate, then normalise. */
+/**
+ * One filter graph: resample to the output frame rate, trim each segment by whole frames, hold its
+ * last frame, concatenate, then normalise. Frame counts keep every segment exactly on the EDL.
+ */
 function videoGraph(edl: Edl, canvas: Canvas): string {
   const n = edl.segments.length;
-  const parts = [`[0:v]split=${n}${edl.segments.map((_, i) => `[s${i}]`).join("")}`];
+  const frames = (ms: number) => Math.round((ms * canvas.fps) / 1000);
+  const parts = [
+    `[0:v]fps=${canvas.fps},split=${n}${edl.segments.map((_, i) => `[s${i}]`).join("")}`,
+  ];
   for (const [i, s] of edl.segments.entries()) {
     parts.push(
-      `[s${i}]trim=start=${sec(s.sourceInMs)}:end=${sec(s.sourceOutMs)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${sec(s.holdMs)}[v${i}]`,
+      `[s${i}]trim=start_frame=${frames(s.sourceInMs)}:end_frame=${frames(s.sourceOutMs)},setpts=PTS-STARTPTS,tpad=stop=${frames(s.holdMs)}:stop_mode=clone[v${i}]`,
     );
   }
   const joined = edl.segments.map((_, i) => `[v${i}]`).join("");
   const normal = normalizeFilter(canvas.width, canvas.height, canvas.fps);
-  parts.push(`${joined}concat=n=${n}:v=1:a=0,${normal},tpad=stop_mode=clone:stop_duration=1[outv]`);
+  parts.push(`${joined}concat=n=${n}:v=1:a=0,${normal}[outv]`);
   return parts.join(";");
 }
 

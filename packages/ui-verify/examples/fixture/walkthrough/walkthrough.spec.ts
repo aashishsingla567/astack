@@ -7,7 +7,6 @@ import { test as base, expect } from "@playwright/test";
 import { withWalkthrough } from "@aashishsingla567/ui-verify/walkthrough";
 
 const test = withWalkthrough(base);
-test.use({ walkthroughDir: process.env.WALKTHROUGH_DIR ?? "" });
 
 test("fixture account form walkthrough", async ({ page, walk }) => {
   await walk.step("title", () => walk.title());

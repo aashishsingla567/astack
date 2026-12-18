@@ -36,13 +36,17 @@ export interface EdlInput {
   /** Voice duration per cue ID, from the voice provider. */
   voices: Map<string, { durationMs: number }>;
   audio: boolean;
+  /** Output frame rate. Segment boundaries and cue lengths fall on whole frames. */
+  fps: number;
 }
 
 /**
  * Maps each cue's step range to output time. A cue lasts for the longest of its source range
- * (plus holdMs), its lead, voice and tail, and minCueMs; the last frame is held for the rest.
+ * (plus holdMs), its lead, voice and tail, and minCueMs, rounded to whole frames; the last frame
+ * is held for the rest.
  */
-export function buildEdl({ cues, markers, pacing, voices, audio }: EdlInput): Edl {
+export function buildEdl({ cues, markers, pacing, voices, audio, fps }: EdlInput): Edl {
+  const snap = (ms: number) => (Math.round((ms * fps) / 1000) * 1000) / fps;
   const segments: Segment[] = [];
   let outStart = 0;
   for (const cue of cues) {
@@ -54,17 +58,21 @@ export function buildEdl({ cues, markers, pacing, voices, audio }: EdlInput): Ed
     const voice = voices.get(cue.id);
     if (voice === undefined) throw new Error(`Cue "${cue.id}" has no voice`);
     if (end.tMs < begin.tMs) throw new Error(`Step "${cue.step}" ends before it begins`);
-    const sourceMs = end.tMs - begin.tMs;
-    const length = Math.max(
-      sourceMs + (cue.holdMs ?? 0),
-      pacing.leadMs + voice.durationMs + pacing.tailMs,
-      pacing.minCueMs,
+    const sourceInMs = snap(begin.tMs);
+    const sourceOutMs = snap(end.tMs);
+    const sourceMs = sourceOutMs - sourceInMs;
+    const length = snap(
+      Math.max(
+        sourceMs + (cue.holdMs ?? 0),
+        pacing.leadMs + voice.durationMs + pacing.tailMs,
+        pacing.minCueMs,
+      ),
     );
     segments.push({
       cueId: cue.id,
       text: cue.caption ?? cue.say,
-      sourceInMs: begin.tMs,
-      sourceOutMs: end.tMs,
+      sourceInMs,
+      sourceOutMs,
       holdMs: length - sourceMs,
       outStartMs: outStart,
       voiceMs: voice.durationMs,
@@ -79,7 +87,7 @@ export function buildEdl({ cues, markers, pacing, voices, audio }: EdlInput): Ed
       t < s.sourceInMs ? s.sourceInMs - t : t > s.sourceOutMs ? t - s.sourceOutMs : 0;
     const near = segments.reduce((best, s) => (gap(s) < gap(best) ? s : best));
     const within = Math.min(Math.max(t - near.sourceInMs, 0), near.sourceOutMs - near.sourceInMs);
-    return near.outStartMs + within;
+    return snap(near.outStartMs + within);
   };
   const starts = markers
     .filter((m) => m.kind === "chapter")

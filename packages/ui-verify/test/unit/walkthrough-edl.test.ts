@@ -24,6 +24,7 @@ test("EDL holds the last frame until lead, voice and tail fit", () => {
     pacing: DEFAULT_PACING,
     voices: voices({ a: 2000 }),
     audio: true,
+    fps: 30,
   });
   const segment = edl.segments[0];
   assert.ok(segment);
@@ -40,6 +41,7 @@ test("EDL applies minCueMs and the cue holdMs", () => {
     pacing: DEFAULT_PACING,
     voices: voices({ a: 0 }),
     audio: false,
+    fps: 30,
   });
   assert.equal(edl.durationMs, 1500);
   assert.equal(edl.segments[0]?.holdMs, 1400);
@@ -55,6 +57,7 @@ test("EDL names the cue whose step is missing from the markers", () => {
         pacing: DEFAULT_PACING,
         voices: voices({ a: 0 }),
         audio: false,
+        fps: 30,
       }),
     /Cue "a" needs step "gone"/,
   );
@@ -71,7 +74,30 @@ test("EDL maps chapter markers into output time", () => {
     pacing: DEFAULT_PACING,
     voices: voices({ a: 0, b: 0 }),
     audio: false,
+    fps: 30,
   });
   assert.equal(edl.durationMs, 3000);
   assert.deepEqual(edl.chapters, [{ title: "Second", startMs: 2000, endMs: 3000 }]);
+});
+
+test("EDL puts segment boundaries and cue lengths on the frame grid", () => {
+  const fps = 30;
+  const edl = buildEdl({
+    cues: [cue("a"), cue("b")],
+    markers: [...steps("a", 0, 1010), ...steps("b", 1500, 2333)],
+    pacing: DEFAULT_PACING,
+    voices: voices({ a: 1234, b: 500 }),
+    audio: true,
+    fps,
+  });
+  // A time is on the grid when it is a whole number of frames, where a frame is 1000 / fps ms.
+  const onGrid = (ms: number) => Math.abs((ms * fps) / 1000 - Math.round((ms * fps) / 1000)) < 1e-9;
+  assert.equal(edl.segments.length, 2);
+  assert.equal(edl.segments[0]?.sourceOutMs, 1000);
+  for (const segment of edl.segments) {
+    for (const ms of [segment.sourceInMs, segment.sourceOutMs, segment.outStartMs, segment.outEndMs]) {
+      assert.ok(onGrid(ms), `${ms} ms is off the frame grid`);
+    }
+    assert.ok(onGrid(segment.outEndMs - segment.outStartMs), `${segment.cueId} length is off the grid`);
+  }
 });

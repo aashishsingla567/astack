@@ -21,6 +21,7 @@ export async function buildWalkthrough(dir: string, voice: VoiceSpec) {
     pacing: script.pacing,
     voices,
     audio: voice.kind !== "silent",
+    fps: theme.canvas.fps,
   });
   const slug = slugify(script.title);
   const out = path.join(dir, "out");

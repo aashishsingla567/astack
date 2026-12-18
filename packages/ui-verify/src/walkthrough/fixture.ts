@@ -23,11 +23,15 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 /**
  * Extends the project's Playwright `test` with a `walk` fixture. It records the test page with
  * page.screencast into `<walkthroughDir>/capture.webm` and writes `markers.json` at teardown,
- * even after a failed test. The default directory is the test's output folder.
+ * even after a failed test.
+ *
+ * `walkthroughDir` defaults to the `WALKTHROUGH_DIR` environment variable when it is set, and
+ * otherwise to the `walkthrough` folder in the test's output. Put `theme.json` and `script.json`
+ * in that directory: the theme is read while recording, and `build` reads the script.
  */
 export function withWalkthrough(base: typeof test) {
   return base.extend<{ walkthroughDir: string; walk: Walk }>({
-    walkthroughDir: ["", { option: true }],
+    walkthroughDir: [process.env.WALKTHROUGH_DIR ?? "", { option: true }],
     walk: async ({ page, walkthroughDir }, use, testInfo) => {
       const dir = walkthroughDir || testInfo.outputPath("walkthrough");
       const theme = await loadTheme(dir);
@@ -37,16 +41,22 @@ export function withWalkthrough(base: typeof test) {
         width: theme.canvas.width,
         height: theme.canvas.height,
       };
+      // Frame timestamps and Date.now() are both epoch milliseconds on the browser's wall clock.
+      // ffmpeg makes the first delivered frame time zero, so marks are measured from that frame.
+      let firstFrameMs: number | undefined;
+      const startedMs = Date.now();
       await screencast.start({
         path: path.join(dir, "capture.webm"),
         size,
         fps: theme.canvas.fps,
+        onFrame: ({ timestamp }) => {
+          firstFrameMs ??= timestamp;
+        },
       });
-      const markers: Marker[] = [];
+      const marks: Array<{ marker: Omit<Marker, "tMs">; atMs: number }> = [];
       try {
-        const t0 = performance.now();
         const mark = (marker: Omit<Marker, "tMs">) => {
-          markers.push({ ...marker, tMs: Math.round(performance.now() - t0) });
+          marks.push({ marker, atMs: Date.now() });
         };
         await screencast.showActions({
           cursor: theme.cursor.visible ? "pointer" : "none",
@@ -79,10 +89,9 @@ export function withWalkthrough(base: typeof test) {
           },
           async title() {
             mark({ kind: "title", label: theme.title.heading });
-            await screencast.showOverlay(titleCardHtml(theme), {
-              duration: theme.title.durationMs,
-            });
+            const card = await screencast.showOverlay(titleCardHtml(theme));
             await wait(theme.title.durationMs);
+            await card.dispose();
           },
           async hold(ms) {
             mark({ kind: "hold" });
@@ -91,7 +100,18 @@ export function withWalkthrough(base: typeof test) {
         };
         await use(walk);
       } finally {
-        await runAll([() => screencast.stop(), () => writeMarkers(dir, markers)]);
+        await runAll([
+          () => screencast.stop(),
+          () =>
+            // Marks before the first frame sit at zero, where the video starts.
+            writeMarkers(
+              dir,
+              marks.map(({ marker, atMs }) => ({
+                ...marker,
+                tMs: Math.max(0, Math.round(atMs - (firstFrameMs ?? startedMs))),
+              })),
+            ),
+        ]);
       }
     },
   });
