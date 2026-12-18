@@ -10,6 +10,7 @@ import { cleanCompact } from "./cleanup.ts";
 import { publish } from "./publish.ts";
 import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
 import { buildWalkthrough } from "./walkthrough/build.ts";
+import { chromiumStatus, recordWalkthrough } from "./walkthrough/record.ts";
 import { verifyWalkthrough } from "./walkthrough/verify.ts";
 import { loadVoiceSpec } from "./walkthrough/voice.ts";
 
@@ -79,6 +80,7 @@ async function runSelfDoctor() {
     ? { available: true as const, version: process.versions.bun }
     : await probeBinary("bun", ["--version"]);
   const nodeStatus = await probeBinary("node", ["--version"]);
+  const chromium = await chromiumStatus();
   if (!bunStatus.available && !nodeStatus.available) {
     throw new Error("Neither Bun nor Node runtime is available");
   }
@@ -93,6 +95,9 @@ async function runSelfDoctor() {
       ffmpeg: await probeBinary("ffmpeg", ["-version"]),
       ffprobe: await probeBinary("ffprobe", ["-version"]),
       gh: await probeBinary("gh", ["--version"]),
+      chromium: chromium.installed
+        ? { installed: true, executable: chromium.executable }
+        : { installed: false, next: `Run bunx playwright install chromium in ${kitRoot}` },
     },
   });
 }
@@ -100,7 +105,7 @@ async function runSelfDoctor() {
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE] [--url URL]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough build --dir DIR [--voice-config FILE]\n  FILE is JSON: {\"kind\":\"silent\"}, {\"kind\":\"command\",\"argv\":[\"espeak-ng\",\"-w\",\"{out}\",\"{text}\"]} or {\"kind\":\"files\",\"dir\":\"voices\"}.\n  Without FILE, DIR/voice.json is used when present, else silent.\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved profile with exactly one of server (fixture mode, owned server) or baseURL (external mode, app not isolated). Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE] [--url URL]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough record --url URL --scenario FILE --dir DIR [--headed]\n  FILE is a module whose default export is async ({ page, walk, expect }) => {...}.\nwalkthrough build --dir DIR [--voice-config FILE]\n  FILE is JSON: {\"kind\":\"silent\"}, {\"kind\":\"command\",\"argv\":[\"espeak-ng\",\"-w\",\"{out}\",\"{text}\"]} or {\"kind\":\"files\",\"dir\":\"voices\"}.\n  Without FILE, DIR/voice.json is used when present, else silent.\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved profile with exactly one of server (fixture mode, owned server) or baseURL (external mode, app not isolated). Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -225,6 +230,17 @@ async function main() {
     return;
   }
   if (operation === "walkthrough") {
+    if (walkthroughOperation === "record") {
+      print(
+        await recordWalkthrough({
+          url: needed("url"),
+          scenario: needed("scenario"),
+          dir: needed("dir"),
+          headed: flags.headed === true,
+        }),
+      );
+      return;
+    }
     const dir = path.resolve(needed("dir"));
     if (walkthroughOperation === "build") {
       print(await buildWalkthrough(dir, await loadVoiceSpec(optionalFlag("voice-config"), dir)));
@@ -238,7 +254,7 @@ async function main() {
       if (results.some((r) => !r.ok)) process.exitCode = 1;
       return;
     }
-    throw new Error("Usage: walkthrough build|verify --dir DIR");
+    throw new Error("Usage: walkthrough record|build|verify (see ui-verify help)");
   }
   if (operation === "open") {
     const result = parse(

@@ -4,8 +4,10 @@
   "workspaces": {
     "": {
       "name": "ui-verify",
-      "devDependencies": {
+      "dependencies": {
         "@playwright/test": "1.65.2",
+      },
+      "devDependencies": {
         "@types/bun": "^1.3.10",
         "@types/node": "^22.15.3",
         "typescript": "^5.9.3",

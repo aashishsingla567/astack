@@ -1,42 +1,76 @@
-import { test as base, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { command, writeJSON } from "../../src/core.ts";
-import { buildWalkthrough } from "../../src/walkthrough/build.ts";
-import { withWalkthrough } from "../../src/walkthrough/fixture.ts";
 import { readMarkers } from "../../src/walkthrough/markers.ts";
 import { loadTheme } from "../../src/walkthrough/theme.ts";
-import { verifyWalkthrough } from "../../src/walkthrough/verify.ts";
 
-// A fixed folder under the Playwright output directory, so collection creates nothing in tmp.
-const dir = path.join(os.tmpdir(), "ui-verify-browser-tests", "walkthrough");
-const test = withWalkthrough(base);
-test.use({ walkthroughDir: dir });
+// The CLI runs under Bun, as it does when installed, so `bun` must be on PATH.
+const cli = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
+const app =
+  '<!doctype html><html lang="en"><body style="margin:0;background:#ff0000"><main><h1>Demo</h1><button>Save</button><input aria-label="Name"></main></body></html>';
+// A scenario in the form a project writes, kept outside the package.
+const scenarioSource = `import type { Scenario } from "ui-verify/walkthrough";
+
+const scenario: Scenario = async ({ page, walk }) => {
+  await page.goto("/");
+  await walk.hold(600);
+  await walk.step("paint", () =>
+    page.evaluate(() => {
+      document.body.style.background = "#0000ff";
+    }),
+  );
+  await walk.step("title", () => walk.title());
+  await walk.step("save", () => page.getByRole("button", { name: "Save" }).click());
+  await walk.step("name", async () => {
+    await walk.chapter("Keyboard");
+    await page.getByLabel("Name").focus();
+    await walk.press("Tab");
+  });
+};
+
+export default scenario;
+`;
 
 test.describe("walkthrough", () => {
   test.describe.configure({ mode: "serial" });
-  test.afterAll(() => fs.rm(dir, { recursive: true, force: true }));
+  // A fixed folder under the OS temp directory, so collection creates nothing in the package.
+  const root = path.join(os.tmpdir(), "ui-verify-browser-tests", "walkthrough");
+  const dir = path.join(root, "recording");
+  const scenario = path.join(root, "scenario.ts");
+  const server = http.createServer((_request, response) => {
+    response.setHeader("content-type", "text/html");
+    response.end(app);
+  });
+  let url = "";
 
-  test("records a three-cue walkthrough", async ({ page, walk }) => {
-    await page.setContent(
-      '<body style="margin:0;background:#ff0000"><main><h1>Demo</h1><button>Save</button><input aria-label="Name"></main></body>',
+  test.beforeAll(async () => {
+    await fs.mkdir(root, { recursive: true });
+    await fs.writeFile(scenario, scenarioSource);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("The static server has no TCP port");
+    }
+    url = `http://127.0.0.1:${address.port}`;
+  });
+
+  test.afterAll(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
     );
-    await walk.hold(600);
-    await walk.step("paint", () =>
-      page.evaluate(() => {
-        document.body.style.background = "#0000ff";
-      }),
-    );
-    // The title card covers the page, so the blue frame needs time on screen first.
-    await walk.hold(600);
-    await walk.step("title", () => walk.title());
-    await walk.step("save", () => page.getByRole("button", { name: "Save" }).click());
-    await walk.step("name", async () => {
-      await walk.chapter("Keyboard");
-      await page.getByLabel("Name").focus();
-      await walk.press("Tab");
-    });
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  test("records the scenario with the record CLI", async () => {
+    await command([
+      "bun", cli, "walkthrough", "record", "--url", url, "--scenario", scenario, "--dir", dir,
+    ]);
+    await fs.access(path.join(dir, "capture.webm"));
+    await fs.access(path.join(dir, "markers.json"));
   });
 
   test("builds and verifies the recording at full level", async () => {
@@ -48,9 +82,12 @@ test.describe("walkthrough", () => {
         { id: "name", step: "name", say: "Type a name." },
       ],
     });
-    await buildWalkthrough(dir, { kind: "silent" });
-    const results = await verifyWalkthrough(dir, "full");
-    expect(results.filter((r) => !r.ok)).toEqual([]);
+    await command(["bun", cli, "walkthrough", "build", "--dir", dir]);
+    const verified = await command(
+      ["bun", cli, "walkthrough", "verify", "--dir", dir, "--level", "full"],
+      { allowFailure: true },
+    );
+    expect(verified.code, verified.stdout).toBe(0);
     await fs.access(path.join(dir, "out", "walkthrough-check.mp4"));
     await fs.access(path.join(dir, "out", "walkthrough-check.srt"));
     await fs.access(path.join(dir, "out", "poster.png"));
@@ -66,7 +103,7 @@ test.describe("walkthrough", () => {
     await command([
       "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
       "-i", path.join(dir, "capture.webm"),
-      "-vf", `fps=${fps},format=rgb24,crop=1:1:0:0`,
+      "-vf", `fps=${fps},crop=1:1:0:0`,
       "-f", "rawvideo", "-pix_fmt", "rgb24", rgb,
     ]);
     const pixels = await fs.readFile(rgb);

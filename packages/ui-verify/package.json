@@ -10,7 +10,7 @@
   },
   "exports": {
     "./playwright": "./src/capture.ts",
-    "./walkthrough": "./src/walkthrough/fixture.ts"
+    "./walkthrough": "./src/walkthrough/scenario.ts"
   },
   "scripts": {
     "typecheck": "bunx tsc --noEmit",
@@ -18,8 +18,10 @@
     "test:browser": "playwright test -c test/browser",
     "doctor": "bun run src/cli.ts doctor --self"
   },
+  "dependencies": {
+    "@playwright/test": "1.65.2"
+  },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
     "@types/bun": "^1.3.10",
     "@types/node": "^22.15.3",
     "typescript": "^5.9.3"

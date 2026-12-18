@@ -8,11 +8,12 @@ description: >-
 
 Build walkthroughs with the `ui-verify walkthrough` commands. Run `ui-verify help`. If that is not on PATH, run `bun run <astack-checkout>/packages/ui-verify/src/cli.ts help` and keep that prefix. Use synthetic data only: recordings are not masked.
 
-1. Write the scenario with `withWalkthrough` from `ui-verify/walkthrough`. Wrap each beat in `walk.step(id, ...)`, and use `walk.title()`, `walk.press(keys)`, `walk.chapter(title)` and `walk.hold(ms)` inside it.
-2. In a work directory outside the repo, add `script.json`: `{title, cues: [{id, step, say, caption?, holdMs?}], pacing?}`. Each cue's `step` names a `walk.step` id. Add an optional `theme.json` (canvas, colours, fonts as local files, logo, title, cursor). Unknown keys fail.
-3. Record with the project's own runner: `WALKTHROUGH_DIR=<dir> playwright test <scenario>`. The fixture writes to `WALKTHROUGH_DIR` when it is set, and otherwise to the test's output folder, so always set it. `theme.json` and `script.json` must sit in `<dir>`.
-4. Build: `ui-verify walkthrough build --dir <dir> [--voice-config FILE]`.
-5. Verify: `ui-verify walkthrough verify --dir <dir> --level full`. Every check must PASS. A check that could not run is a FAIL.
+1. Start the app you want to film, or note the URL of the one already running.
+2. Write the scenario outside the repo: a module whose default export is `async ({ page, walk, expect }) => {...}`. Open the app with `page.goto("/")`. Wrap each beat in `walk.step(id, ...)`, and use `walk.title()`, `walk.press(keys)`, `walk.chapter(title)` and `walk.hold(ms)` inside it. `.ts`, `.mts`, `.js` and `.mjs` scenarios load. `examples/walkthrough/scenario.ts` is a template.
+3. Record: `ui-verify walkthrough record --url <URL> --scenario <FILE> --dir <dir> [--headed]`. It runs the ui-verify package's own Playwright and Chromium, so the project needs no Playwright setup. It writes `capture.webm` and `markers.json` into `<dir>`. If `ui-verify doctor --self` reports Chromium missing, run `bunx playwright install chromium` in the package folder.
+4. In `<dir>`, add `script.json`: `{title, cues: [{id, step, say, caption?, holdMs?}], pacing?}`. Each cue's `step` names a `walk.step` id. Add an optional `theme.json` (canvas, colours, fonts as local files, logo, title, cursor). Unknown keys fail. The canvas sets the recording viewport, so set it before recording.
+5. Build: `ui-verify walkthrough build --dir <dir> [--voice-config FILE]`.
+6. Verify: `ui-verify walkthrough verify --dir <dir> --level full`. Every check must PASS. A check that could not run is a FAIL.
 
 Voices come from `--voice-config FILE`, or from `<dir>/voice.json` when that exists; otherwise timing is silent. `{"kind":"silent"}` times each cue by words per minute. `{"kind":"command","argv":["espeak-ng","-w","{out}","{text}"]}` runs an argv template with `{text}` and `{out}`, with no shell. `{"kind":"files","dir":"voices"}` reads one `<cue-id>.{wav,mp3,m4a,flac}` per cue, so audio made by an agent or an MCP plugs in there.
 
