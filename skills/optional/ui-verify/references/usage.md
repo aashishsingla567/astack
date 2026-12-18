@@ -28,7 +28,7 @@ ui-verify publish --run /path/to/runDir \
   --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks local `bun` and `node` runtime availability, `ffmpeg`, `ffprobe`, and `gh`. `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
+Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks local `bun` and `node` runtime availability, `ffmpeg`, `ffprobe`, and `gh`, and reports under `record` whether `walkthrough record` has Node 20+ and Chromium (`record.missing` lists what is absent). `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
 
 ## Profile
 

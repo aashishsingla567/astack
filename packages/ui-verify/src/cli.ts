@@ -10,7 +10,7 @@ import { cleanCompact } from "./cleanup.ts";
 import { publish } from "./publish.ts";
 import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
 import { buildWalkthrough } from "./walkthrough/build.ts";
-import { chromiumStatus, recordWalkthrough } from "./walkthrough/record.ts";
+import { recordReadiness, recordWalkthrough } from "./walkthrough/record.ts";
 import { verifyWalkthrough } from "./walkthrough/verify.ts";
 import { loadVoiceSpec } from "./walkthrough/voice.ts";
 
@@ -80,7 +80,6 @@ async function runSelfDoctor() {
     ? { available: true as const, version: process.versions.bun }
     : await probeBinary("bun", ["--version"]);
   const nodeStatus = await probeBinary("node", ["--version"]);
-  const chromium = await chromiumStatus();
   if (!bunStatus.available && !nodeStatus.available) {
     throw new Error("Neither Bun nor Node runtime is available");
   }
@@ -95,10 +94,8 @@ async function runSelfDoctor() {
       ffmpeg: await probeBinary("ffmpeg", ["-version"]),
       ffprobe: await probeBinary("ffprobe", ["-version"]),
       gh: await probeBinary("gh", ["--version"]),
-      chromium: chromium.installed
-        ? { installed: true, executable: chromium.executable }
-        : { installed: false, next: `Run bunx playwright install chromium in ${kitRoot}` },
     },
+    record: await recordReadiness(),
   });
 }
 

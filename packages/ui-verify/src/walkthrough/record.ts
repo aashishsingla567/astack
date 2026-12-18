@@ -2,15 +2,20 @@ import fs from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
 import { command, parseBaseURL } from "../core.ts";
-import { isRecord } from "../schema.ts";
+import { errorMessage, isRecord } from "../schema.ts";
 import { loadTheme, type Canvas } from "./theme.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const packageRoot = path.resolve(here, "../..");
 const resolver = createRequire(import.meta.url);
 const RUNNER_SPEC = "record-runner.spec.ts";
 const RECORD_TIMEOUT_MS = 15 * 60_000;
+const NODE_MIN_MAJOR = 20;
+/** The message of the launch error when the browser build is not installed. */
+const MISSING_EXECUTABLE = "Executable doesn't exist";
 
 export interface RecordOptions {
   url: string;
@@ -48,9 +53,14 @@ function recordConfig(url: string, canvas: Canvas, headed: boolean, outputDir: s
 
 /**
  * Runs a scenario against a running app with this package's own `@playwright/test`. Playwright
- * runs under Node, because its loader transforms TypeScript scenarios there; Bun loads them as is.
+ * runs under Node, because its loader transforms TypeScript scenarios there.
  */
 export async function recordWalkthrough(options: RecordOptions): Promise<Recording> {
+  if (!(await nodeReady())) {
+    throw new Error(
+      `walkthrough record needs Node ${NODE_MIN_MAJOR}+ on PATH (Playwright's test runner does not run under Bun)`,
+    );
+  }
   const url = parseBaseURL(options.url);
   const scenario = path.resolve(options.scenario);
   const dir = path.resolve(options.dir);
@@ -87,24 +97,38 @@ export async function recordWalkthrough(options: RecordOptions): Promise<Recordi
   return recording;
 }
 
-type ExecutableSource = { executablePath(): string };
-const isExecutableSource = (value: unknown): value is ExecutableSource =>
-  isRecord(value) && typeof value.executablePath === "function";
-
-/** Whether the Chromium that this package's Playwright launches is installed. */
-export async function chromiumStatus(): Promise<{ installed: boolean; executable: string }> {
-  const playwrightPackage = createRequire(resolver.resolve("@playwright/test/package.json"));
-  const playwrightDir = path.dirname(playwrightPackage.resolve("playwright/package.json"));
-  const loaded: unknown = await import(pathToFileURL(path.join(playwrightDir, "index.mjs")).href);
-  const chromium = isRecord(loaded) ? loaded.chromium : undefined;
-  if (!isExecutableSource(chromium)) throw new Error("playwright does not export chromium");
-  const executable = chromium.executablePath();
-  const installed = await fs.access(executable).then(
-    () => true,
+/** Whether `node` on PATH is at least `NODE_MIN_MAJOR`, the runtime Playwright's test runner needs. */
+async function nodeReady(): Promise<boolean> {
+  const probe = await command(["node", "--version"], { allowFailure: true }).catch(
     (error: unknown) => {
-      if (isRecord(error) && error.code === "ENOENT") return false;
+      if (isRecord(error) && error.code === "ENOENT") return null;
       throw error;
     },
   );
-  return { installed, executable };
+  const major = /^v(\d+)\./.exec(probe?.stdout ?? "")?.[1];
+  return probe?.code === 0 && major !== undefined && Number(major) >= NODE_MIN_MAJOR;
+}
+
+/** Whether the headless Chromium that `walkthrough record` launches is installed. */
+async function chromiumInstalled(): Promise<boolean> {
+  const browser = await chromium.launch().then(
+    (launched) => launched,
+    (error: unknown) => {
+      if (errorMessage(error).includes(MISSING_EXECUTABLE)) return null;
+      throw error;
+    },
+  );
+  if (browser === null) return false;
+  await browser.close();
+  return true;
+}
+
+/** What `walkthrough record` needs that this host lacks. `ready` is true when `missing` is empty. */
+export async function recordReadiness(): Promise<{ ready: boolean; missing: string[] }> {
+  const missing: string[] = [];
+  if (!(await nodeReady())) missing.push(`Node ${NODE_MIN_MAJOR}+ on PATH`);
+  if (!(await chromiumInstalled())) {
+    missing.push(`Chromium: run bunx playwright install chromium in ${packageRoot}`);
+  }
+  return { ready: missing.length === 0, missing };
 }
