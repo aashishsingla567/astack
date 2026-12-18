@@ -3,8 +3,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { writeBundleFromRecording } from "../../src/bundle.ts";
-import { parseDprOption, parseOffsetsList, planReplaySteps, runSteps } from "../../src/query.ts";
+import { writeJSON } from "../../src/fsutil.ts";
+import {
+  parseDprOption,
+  parseOffsetsList,
+  planReplaySteps,
+  resolveCaseIdentity,
+  runSteps,
+} from "../../src/query.ts";
 import { prepareCaseRender } from "../../src/render/session.ts";
 import { parse, replayStepPlanSchema, stepsJsonSchema, type Recording, type RrwebEvent } from "../../src/schemas.ts";
 
@@ -202,4 +210,43 @@ test("runSteps works on a bare bundle with no HTML files and parseOffsetsList/pa
       ),
     /stepId/,
   );
+});
+
+test("prepareCaseRender and resolveCaseIdentity derive the same caseId from a .json recording file", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-json-caseid-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const jsonPath = path.join(root, "foo.json");
+  const jsonGzPath = path.join(root, "bar.json.gz");
+  const rec: Recording = {
+    version: 1,
+    provider: "rrweb",
+    source: "automated",
+    caseId: "CASE-1",
+    documents: [
+      {
+        documentId: "doc-1",
+        url: "http://localhost/",
+        events: [
+          { type: 2, timestamp: 1000, data: {} },
+          marker(1100, { kind: "end" }),
+        ],
+      },
+    ],
+  };
+  await writeJSON(jsonPath, rec);
+  await fs.writeFile(jsonGzPath, gzipSync(JSON.stringify(rec)));
+
+  const identity = await resolveCaseIdentity(jsonPath);
+  const prepared = await prepareCaseRender([{ outcome: "recorded", source: jsonPath }]);
+  assert.equal(identity.caseId, "foo");
+  assert.equal(prepared.cases[0]?.caseId, "foo");
+  assert.equal(prepared.cases[0]?.caseId, identity.caseId);
+  assert.equal(prepared.docLoaders.has("0:foo:0"), true);
+
+  const gzIdentity = await resolveCaseIdentity(jsonGzPath);
+  const gzPrepared = await prepareCaseRender([{ outcome: "recorded", source: jsonGzPath }]);
+  assert.equal(gzIdentity.caseId, "bar");
+  assert.equal(gzPrepared.cases[0]?.caseId, "bar");
+  assert.equal(gzPrepared.cases[0]?.caseId, gzIdentity.caseId);
+  assert.equal(gzPrepared.docLoaders.has("0:bar:0"), true);
 });

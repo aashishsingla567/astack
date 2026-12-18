@@ -79,7 +79,7 @@ function makeThresholds(): Thresholds {
   };
 }
 
-test("N-A: compareRecordings never allows a cut before probe index 1", () => {
+test("compareRecordings fails a cut at probe index 0 when the baseline cut at index 1", () => {
   const thresholds = makeThresholds();
 
   const cutBeforeFirst = compareRecordings(
@@ -114,7 +114,7 @@ test("N-A: compareRecordings never allows a cut before probe index 1", () => {
   assert.deepEqual(allowedMargin, []);
 });
 
-test("N-B: freeze-hook-events separates hook mutations from animation-seek-records-nothing", () => {
+test("freeze-hook-events separates hook mutations from animation-seek-records-nothing", () => {
   const doc: ReplayDocument = {
     documentId: "doc-charts",
     events: [
@@ -191,7 +191,7 @@ test("N-B: freeze-hook-events separates hook mutations from animation-seek-recor
   assert.equal(missingFreezeControls[0]?.ok, false);
 });
 
-test("N-C: deterministic temporal rows use their own baseline while unstable and video-vp9 keep cell ceiling", () => {
+test("deterministic temporal rows use their own baseline while unstable and video-vp9 keep cell ceiling", () => {
   const thresholds = makeThresholds();
   const makeCell = (rows: Record<string, { kinds: Array<"ok" | "diff">; value: number }>): {
     class: "temporal";
@@ -210,7 +210,7 @@ test("N-C: deterministic temporal rows use their own baseline while unstable and
       makeCell({
         "p1/pixels": { kinds: ["diff"], value: 0.21651 },
         // Own bound is 0.03093 + max(0.005, 0.03093*0.25) = 0.03866.
-        // 0.05 would pass under the old cell ceiling (p1=0.21651), but must fail now.
+        // Held to its own bound 0.03866, not the cell's 0.21651.
         "p4/pixels": { kinds: ["diff"], value: 0.05 },
       }),
     ],

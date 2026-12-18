@@ -549,6 +549,11 @@ export async function resolveBundleSource(targetPath: string): Promise<ResolvedB
   return { kind: "file", filePath: resolved };
 }
 
+/** Derives the default case id or file stem from a `.json` or `.json.gz` recording path. */
+export function caseIdFromFile(filePath: string): string {
+  return path.basename(filePath).replace(/\.json(\.gz)?$/i, "");
+}
+
 /** Reads and schema-validates `meta.json` from a bundle directory or `meta.json` path. */
 export async function readBundleMeta(bundleDirOrMetaPath: string): Promise<BundleMeta> {
   const source = await resolveBundleSource(bundleDirOrMetaPath);

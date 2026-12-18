@@ -4,6 +4,7 @@ import type { Browser, BrowserContext } from "@playwright/test";
 import {
   bundleDigest,
   bundleMetaSchema,
+  caseIdFromFile,
   readBundleAsRecording,
   readBundleRecordingFromMeta,
   resolveBundleSource,
@@ -314,7 +315,7 @@ function defaultCaseArtifactDir(
   if (resolved.kind === "bundle") {
     return path.join(resolved.dir, suffix);
   }
-  const stem = path.basename(resolved.filePath).replace(/\.json(\.gz)?$/i, "");
+  const stem = caseIdFromFile(resolved.filePath);
   return path.join(path.dirname(resolved.filePath), `${stem}-${suffix}`);
 }
 
@@ -408,7 +409,7 @@ async function renderOffsets(
   };
 }
 
-type CaseIdentity =
+export type CaseIdentity =
   | {
       kind: "bundle";
       caseId: string;
@@ -424,7 +425,7 @@ type CaseIdentity =
       resolved: Extract<Awaited<ReturnType<typeof resolveBundleSource>>, { kind: "file" }>;
     };
 
-async function resolveCaseIdentity(casePath: string): Promise<CaseIdentity> {
+export async function resolveCaseIdentity(casePath: string): Promise<CaseIdentity> {
   const resolved = await resolveBundleSource(casePath);
   if (resolved.kind === "bundle") {
     const metaBytes = await fs.readFile(resolved.metaPath);
@@ -444,7 +445,7 @@ async function resolveCaseIdentity(casePath: string): Promise<CaseIdentity> {
   }
   return {
     kind: "file",
-    caseId: path.basename(resolved.filePath).replace(/\.json(\.gz)?$/i, ""),
+    caseId: caseIdFromFile(resolved.filePath),
     sourcePath: resolved.filePath,
     resolved,
   };

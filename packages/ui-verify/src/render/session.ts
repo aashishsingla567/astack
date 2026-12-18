@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@playwright/test";
 import {
   bundleMetaSchema,
+  caseIdFromFile,
   readBundleAsRecording,
   resolveBundleSource,
   streamBundleDocumentFromMeta,
@@ -300,10 +301,7 @@ export async function prepareCaseRender(
         sha256: item.sha256,
         within: item.within,
       });
-      const caseId =
-        item.caseId ??
-        recording.caseId ??
-        path.basename(resolved.filePath).replace(/\.json(\.gz)?$/i, "");
+      const caseId = item.caseId ?? caseIdFromFile(resolved.filePath);
       const documents = appendRecordingDocs({
         caseIndex,
         caseId,
