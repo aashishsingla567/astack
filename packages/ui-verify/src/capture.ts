@@ -4,7 +4,7 @@ import type {
   BrowserContext,
   BrowserContextOptions,
   Page,
-  PlaywrightTestOptions,
+  PlaywrightWorkerOptions,
   Video,
   test,
 } from "@playwright/test";
@@ -21,7 +21,7 @@ interface OwnedContextEntry {
   closed: boolean;
 }
 
-function isTraceActive(trace: PlaywrightTestOptions["trace"] | undefined): boolean {
+function isTraceActive(trace: PlaywrightWorkerOptions["trace"] | undefined): boolean {
   if (!trace || trace === "off") return false;
   return typeof trace === "string" ? true : trace.mode !== "off";
 }
