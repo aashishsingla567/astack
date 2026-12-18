@@ -5,7 +5,12 @@ import fsp from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
 import { readJSON, writeJSON, expand, childEnv, namedEnv } from "./core.ts";
 import { errorMessage, number, object, optional, parse, string } from "./schema.ts";
-import { supervisorJobSchema, type ProcessState } from "./types.ts";
+import {
+  supervisorJobSchema,
+  type Profile,
+  type ProcessState,
+  type SupervisorJobValues,
+} from "./types.ts";
 
 const jobFile = process.argv[2];
 if (!jobFile) throw new Error("Job file path is required");
@@ -73,45 +78,36 @@ const lockSchema = object({
   supervisorPid: optional(number),
 });
 
-let result: ProcessState & { code: number } = {
-  code: 2,
-  startedAt: new Date().toISOString(),
-  cleanup: "pending",
-};
-try {
-  const values = { ...job.values };
+type ServerSpec = NonNullable<Profile["server"]>;
+
+/** Launches the run-owned server and waits until its readiness probe answers with the run identity. */
+async function startServer(server: ServerSpec, values: SupervisorJobValues): Promise<void> {
   const serverEnv = {
-    ...job.profile.server.env,
+    ...server.env,
     ...namedEnv(process.env, job.profile.env?.server),
     ...namedEnv(process.env, job.profile.env?.serverSecrets),
   };
-  const runnerEnv = {
-    ...job.profile.runEnv,
-    ...namedEnv(process.env, job.profile.env?.runner),
-    ...namedEnv(process.env, job.profile.env?.runnerSecrets),
-  };
-  const server = launch(expand(job.profile.server.command, values), {
+  const child = launch(expand(server.command, values), {
     ...serverEnv,
     PORT: String(values.PORT),
     UI_VERIFY_RUN_ID: values.RUN_ID,
   });
-  result.serverPid = server.pid;
+  result.serverPid = child.pid;
   await writeJSON(job.state, result);
-  const deadline = Date.now() + (job.profile.server.timeoutMs ?? 60000);
+  const deadline = Date.now() + (server.timeoutMs ?? 60000);
   let ready = false;
+  let lastProblem = "no response yet";
   while (Date.now() < deadline && !interrupted) {
-    if (server.launchError) throw server.launchError;
-    if (server.exitCode !== null) throw new Error("Owned server exited before readiness");
+    if (child.launchError) throw child.launchError;
+    if (child.exitCode !== null) throw new Error("Owned server exited before readiness");
     try {
-      const response = await fetch(values.URL + (job.profile.server.readyPath ?? "/"), {
+      const response = await fetch(values.URL + (server.readyPath ?? "/"), {
         signal: AbortSignal.timeout(1500),
         redirect: "error",
       });
+      lastProblem = `HTTP ${response.status}`;
       if (response.ok) {
-        if (
-          job.profile.server.identityHeader &&
-          response.headers.get(job.profile.server.identityHeader) !== values.RUN_ID
-        ) {
+        if (server.identityHeader && response.headers.get(server.identityHeader) !== values.RUN_ID) {
           throw new Error("Server run identity mismatch");
         }
         ready = true;
@@ -119,13 +115,31 @@ try {
       }
     } catch (e) {
       if (errorMessage(e) === "Server run identity mismatch") throw e;
+      lastProblem = errorMessage(e);
     }
     await sleep(150);
   }
   if (!ready) {
-    throw new Error(interrupted ? "Run cancelled before readiness" : "Server readiness timeout");
+    throw new Error(
+      interrupted ? "Run cancelled before readiness" : `Server readiness timeout: ${lastProblem}`,
+    );
   }
   result.readyAt = new Date().toISOString();
+}
+
+let result: ProcessState & { code: number } = {
+  code: 2,
+  startedAt: new Date().toISOString(),
+  cleanup: "pending",
+};
+try {
+  const values = { ...job.values };
+  if (job.profile.server !== undefined) await startServer(job.profile.server, values);
+  const runnerEnv = {
+    ...job.profile.runEnv,
+    ...namedEnv(process.env, job.profile.env?.runner),
+    ...namedEnv(process.env, job.profile.env?.runnerSecrets),
+  };
   const runner = launch(expand(job.profile.runCommand, values), {
     ...runnerEnv,
     UI_VERIFY_CAPTURE_MODULE: job.captureModule,

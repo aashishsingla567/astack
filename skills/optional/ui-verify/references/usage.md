@@ -9,7 +9,7 @@ Run commands from the target application root. Replace `ui-verify` with `bun run
 ```sh
 ui-verify help
 ui-verify doctor --self
-# Only if a profile is absent:
+# Only if a profile is absent (add --url URL to draft an external-app profile):
 ui-verify init --root /path/to/app
 # Configure the draft profile and write or reuse the case manifest and tests.
 ui-verify doctor --profile ./ui-verify.project.json
@@ -37,7 +37,7 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `version`: must be `1`.
 - `approved`: must be `true` before running.
 - `root`: project root relative to the profile file (defaults to `.`).
-- `stateMode`: must be `"fixture"`. Shared live tenants are rejected in 0.1.
+- `stateMode`: `"fixture"` (with `server`, the isolated option) or `"external"` (with `baseURL`). Any other value, or a mismatch with the target field, exits `2`.
 - `captureMode`: `"scoped"` (default) or `"full-page"`. Scoped mode turns project-level video and trace `"off"`, so only `evidence.page()` contexts record video and traces. Full-page mode enables project-level Playwright `video` (with `show.actions`) and `trace` (`mode: "on"`, `screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`), and rejects `withEvidence`.
 - `debugArtifacts`: optional boolean. Set `true` to retain Playwright failure screenshots and an HTML report.
 - `playwrightConfig`: relative path to the Playwright config file.
@@ -46,15 +46,16 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `runEnv`: optional map of explicit non-secret string environment variables for the test runner.
 - `env`: optional `{ "server": [], "serverSecrets": [], "runner": [], "runnerSecrets": [] }` object naming host environment variables passed only to the server or runner child process without storing values in receipts.
 - `authState`: optional path to one owner-only storage state JSON file under `.ui-verify/auth/`.
-- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server. `readyPath` defaults to `/` and must return HTTP 2xx. `identityHeader` is required and must echo `UI_VERIFY_RUN_ID`. `env` accepts explicit non-secret strings.
+- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server, in `fixture` mode only. `readyPath` defaults to `/` and must return HTTP 2xx. `identityHeader` is required and must echo `UI_VERIFY_RUN_ID`. `env` accepts explicit non-secret strings.
+- `baseURL`: an `http` or `https` URL for `external` mode, without credentials. Exactly one of `server` and `baseURL` must be set. No server starts. Before the run creates any state, the URL must answer a GET with a status below 500 within `timeoutMs`, or the run fails with a message that names the URL. External runs record whatever the app shows, so use disposable data only.
 - `viewport`: `{ "width": 1280, "height": 800 }`. Dimensions must be at least `320x240` and even integers for H.264.
 - `timeoutMs`: overall run timeout in milliseconds (default `180000`).
 - `caseTimeoutMs`: per-case Playwright timeout in milliseconds (default `45000`).
 - `artifacts`: relative run directory (default `.ui-verify/runs`). Gitignore it.
 
-Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `CI=1`, and `FORCE_COLOR=0`.
+Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. In `external` mode `{URL}` is the `baseURL` and `{PORT}` is its port. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `CI=1`, and `FORCE_COLOR=0`.
 
-The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, `maxFailures: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState` unless `authState` is set. Do not relabel a shared tenant as a fixture.
+The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, `maxFailures: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState` unless `authState` is set. Do not run `external` mode against data you cannot discard.
 
 ## Manifest and instrumentation
 
@@ -179,4 +180,4 @@ Full PR URL, GitHub CLI authentication with push access, and explicit authorizat
 
 Tested HEAD normally must match the PR head with a clean working tree. `--allow-candidate` adds a local-candidate label when dirty or off-head, and `--allow-incomplete` permits publishing incomplete evidence with an explicit label.
 
-`publish` maintains one marked evidence comment by exact comment ID, uses a temporary staging comment for attachment upload, verifies readback, and deletes stale staging comments. Local publish locks serialize runs only on the same machine.
+External runs add `External app at <url>: not isolated, nothing masked` to `result.json` (`isolation`), `review.json`, and the PR evidence comment. `publish` maintains one marked evidence comment by exact comment ID, uses a temporary staging comment for attachment upload, verifies readback, and deletes stale staging comments. Local publish locks serialize runs only on the same machine.

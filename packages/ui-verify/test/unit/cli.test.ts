@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { command, writeJSON } from "../../src/core.ts";
-import { boolean, literal, nullable, object, parse, string } from "../../src/schema.ts";
+import { boolean, isRecord, literal, nullable, object, parse, string } from "../../src/schema.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -49,6 +49,21 @@ test("cli help prints usage and supported commands", async () => {
   for (const removed of ["replays", "recorder", "player", "import-replay", "render-video", "explain-replay"]) {
     assert.equal(result.stdout.includes(removed), false);
   }
+});
+
+test("cli init --url drafts an external profile with no owned server", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-init-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const result = await command(
+    [process.execPath, "run", cliPath, "init", "--root", root, "--url", "https://app.example.test"],
+    { cwd: packageDir },
+  );
+  assert.equal(result.code, 0);
+  const draft: unknown = JSON.parse(await fs.readFile(path.join(root, "ui-verify.project.json"), "utf8"));
+  assert.ok(isRecord(draft));
+  assert.equal(draft["stateMode"], "external");
+  assert.equal(draft["baseURL"], "https://app.example.test");
+  assert.equal("server" in draft, false);
 });
 
 test("cli doctor --self verifies runtime and host tools", async () => {

@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { readJSON, writeJSON, freeze, command, loadProfile } from "./core.ts";
+import { readJSON, writeJSON, freeze, command, loadProfile, parseBaseURL } from "./core.ts";
 import { run } from "./run.ts";
 import { packageVideo } from "./media.ts";
 import { cleanCompact } from "./cleanup.ts";
@@ -100,7 +100,7 @@ async function runSelfDoctor() {
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough build --dir DIR [--voice-config FILE]\n  FILE is JSON: {\"kind\":\"silent\"}, {\"kind\":\"command\",\"argv\":[\"espeak-ng\",\"-w\",\"{out}\",\"{text}\"]} or {\"kind\":\"files\",\"dir\":\"voices\"}.\n  Without FILE, DIR/voice.json is used when present, else silent.\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE] [--url URL]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough build --dir DIR [--voice-config FILE]\n  FILE is JSON: {\"kind\":\"silent\"}, {\"kind\":\"command\",\"argv\":[\"espeak-ng\",\"-w\",\"{out}\",\"{text}\"]} or {\"kind\":\"files\",\"dir\":\"voices\"}.\n  Without FILE, DIR/voice.json is used when present, else silent.\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved profile with exactly one of server (fixture mode, owned server) or baseURL (external mode, app not isolated). Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -118,17 +118,19 @@ async function main() {
     const names = await fs.readdir(root);
     const config =
       names.find((n) => /^playwright\.config\.[cm]?[jt]s$/.test(n)) ?? "playwright.config.ts";
+    const url = optionalFlag("url");
     await writeJSON(out, {
       version: 1,
       approved: false,
       root: path.relative(path.dirname(out), root) || ".",
-      stateMode: "fixture",
       captureMode: "scoped",
       debugArtifacts: false,
       playwrightConfig: config,
       projects: [],
       runCommand: [],
-      server: { command: [], readyPath: "/", timeoutMs: 60000 },
+      ...(url === undefined
+        ? { stateMode: "fixture", server: { command: [], readyPath: "/", timeoutMs: 60000 } }
+        : { stateMode: "external", baseURL: parseBaseURL(url) }),
       viewport: { width: 1280, height: 800 },
       timeoutMs: 180000,
       caseTimeoutMs: 45000,
@@ -137,7 +139,7 @@ async function main() {
     print({
       profile: out,
       status: "draft",
-      next: "Review repo instructions, fill safe project/runner/server fields, and set approved:true",
+      next: "Review repo instructions, fill safe project and runner fields (and server fields in fixture mode), and set approved:true",
     });
     return;
   }
@@ -166,6 +168,8 @@ async function main() {
       playwright: playwright.version,
       projectRoot: root,
       project: profile.projects[0],
+      stateMode: profile.stateMode,
+      target: profile.baseURL ?? "owned fixture server",
       runCommand: profile.runCommand,
       tools: "ffmpeg and ffprobe available",
       publication: "gh authentication/attachment permission checked only on publish",

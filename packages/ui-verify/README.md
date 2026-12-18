@@ -45,7 +45,8 @@ Each `page-video` case records a Playwright context video (`recordVideo` with `s
 - Default capture records scoped contexts only, uses one H.264 encode pass with case title cards, targets an 8 MB budget (silent), and removes temporary clips and reports after validation while keeping `review.mp4`, `review.json`, `result.json`, and `traces/`.
 - Nothing is masked in video or traces, so record only disposable fixture data.
 - Pass `--keep-debug` to `package` to retain raw recordings and reports, and set `"debugArtifacts": true` in the profile to retain Playwright failure screenshots and HTML reports.
-- Runs require serial Chromium, zero retries, empty initial storage unless `authState` is set, an owned fixture server on an allocated port, and a run-identity response header (`server.identityHeader`). Shared live tenants are rejected.
+- Fixture runs (`stateMode: "fixture"`, `server`) need serial Chromium, zero retries, empty initial storage unless `authState` is set, an owned fixture server on an allocated port, and a run-identity response header (`server.identityHeader`).
+- External runs (`stateMode: "external"`, `baseURL`) start no server and record the app as it is. Each result and PR comment says `External app at <url>: not isolated, nothing masked`, so use disposable data only.
 - `run` exits `0` for passing execution, `1` for test or accounting failures, and `2` for configuration or CLI errors. Failed runs can still be packaged.
 - `open --run DIR` opens `review.mp4`. Inspect case traces with `npx playwright trace` or `npx playwright show-trace`.
 - See [design decisions](docs/decisions.md) for trade-offs and boundaries.
