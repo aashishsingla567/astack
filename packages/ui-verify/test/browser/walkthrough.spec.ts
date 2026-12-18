@@ -75,6 +75,17 @@ test.describe("walkthrough", () => {
     await fs.access(path.join(dir, "markers.json"));
   });
 
+  test("a failing scenario exits 1 and prints Playwright's output", async () => {
+    const failing = path.join(root, "failing.ts");
+    await fs.writeFile(failing, 'export default async () => { throw new Error("scripted failure"); };\n');
+    const failed = await command(
+      ["bun", cli, "walkthrough", "record", "--url", url, "--scenario", failing, "--dir", path.join(root, "failing")],
+      { allowFailure: true },
+    );
+    expect(failed.code, failed.stdout).toBe(1);
+    expect(failed.stdout).toContain("scripted failure");
+  });
+
   test("builds and verifies the recording at full level", async () => {
     await writeJSON(path.join(dir, "script.json"), {
       title: "Walkthrough check",

@@ -42,9 +42,6 @@ export const profileEnvSchema = object({
 });
 export type ProfileEnv = Infer<typeof profileEnvSchema>;
 
-export const stateModeSchema = literal("fixture", "external");
-export type StateMode = Infer<typeof stateModeSchema>;
-
 export const envTargetSchema = literal("server", "runner");
 export type EnvTarget = Infer<typeof envTargetSchema>;
 
@@ -93,7 +90,7 @@ export const profileSchema = object({
   version: number,
   approved: boolean,
   root: optional(string),
-  stateMode: stateModeSchema,
+  stateMode: literal("fixture", "external"),
   captureMode: optional(captureModeSchema),
   debugArtifacts: optional(boolean),
   playwrightConfig: string,

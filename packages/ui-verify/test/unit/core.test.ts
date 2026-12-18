@@ -23,7 +23,7 @@ import {
   parseProfile,
   externalNotice,
 } from "../../src/core.ts";
-import { run, reservePort } from "../../src/run.ts";
+import { assertAnswers, run, reservePort } from "../../src/run.ts";
 import { packageVideo } from "../../src/media.ts";
 import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
 import { cleanCompact } from "../../src/cleanup.ts";
@@ -699,6 +699,24 @@ test("profile needs exactly one of server (fixture) or baseURL (external), match
   rejects({ stateMode: "external", baseURL: "https://user:secret@app.example.test" }, /credentials/);
 });
 
+test("external profile rejects env.server lists, which need an owned server", () => {
+  const external = {
+    version: 1,
+    approved: true,
+    stateMode: "external",
+    baseURL: "https://app.example.test",
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: ["node", "{OVERLAY}"],
+  };
+  const message = /env\.server lists need an owned server \(fixture mode\)/;
+  assert.throws(
+    () => parseProfile({ ...external, env: { serverSecrets: ["DB_PASSWORD"] } }, "/project"),
+    message,
+  );
+  assert.throws(() => parseProfile({ ...external, env: { server: ["NODE_ENV"] } }, "/project"), message);
+});
+
 async function writeExternalProject(root: string, baseURL: string, runner: string): Promise<string> {
   await fs.writeFile(path.join(root, "playwright.config.ts"), "export default { projects: [] };");
   await fs.writeFile(path.join(root, "spec.ts"), "// stub spec");
@@ -799,6 +817,20 @@ test("external baseURL that does not answer fails before any run state exists", 
     (error: unknown) => error instanceof Error && error.message.includes(baseURL),
   );
   await assert.rejects(fs.access(path.join(root, ".ui-verify", "run.lock")));
+});
+
+test("an external app that refuses connections is named refused, not timed out, and keeps its cause", async () => {
+  const baseURL = `http://127.0.0.1:${await reservePort()}`;
+  await assert.rejects(assertAnswers(baseURL, 5000), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(
+      error.message,
+      /^External app at \S+ did not answer: .*(refused|Unable to connect)/i,
+    );
+    assert.doesNotMatch(error.message, /within/);
+    assert.notEqual(error.cause, undefined);
+    return true;
+  });
 });
 
 test("reconcile verifies native video and trace attachments and package retains traces/<CASE-ID>.zip", async () => {

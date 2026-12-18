@@ -498,6 +498,9 @@ export function parseProfile(raw: unknown, root: string): Profile {
   const server = hasServer ? parseServer(raw.server) : undefined;
   const baseURL = hasBaseURL ? parseBaseURL(raw.baseURL) : undefined;
   const env = extractEnvSpec(raw);
+  if (stateMode === "external" && (env?.server !== undefined || env?.serverSecrets !== undefined)) {
+    throw new Error("env.server lists need an owned server (fixture mode)");
+  }
   let authState: string | undefined;
   if (raw.authState !== undefined) {
     if (typeof raw.authState !== "string" || !isAuthStatePath(raw.authState)) {

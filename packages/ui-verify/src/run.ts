@@ -19,7 +19,7 @@ import {
   externalNotice,
 } from "./core.ts";
 import { reconcile } from "./reconcile.ts";
-import { errorMessage, parse } from "./schema.ts";
+import { errorMessage, isRecord, parse } from "./schema.ts";
 import {
   processStateSchema,
   rawTestReportSchema,
@@ -53,13 +53,22 @@ function urlPort(url: string): number {
   return Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
 }
 
+/** Node's fetch reports only "fetch failed" and keeps the reason, like ECONNREFUSED, in `cause`. */
+function failureDetail(error: unknown): string {
+  return isRecord(error) && error.cause !== undefined
+    ? `${errorMessage(error)}: ${errorMessage(error.cause)}`
+    : errorMessage(error);
+}
+
 /** Confirms that an external app answers a GET with a status below 500, before any run state exists. */
 export async function assertAnswers(url: string, timeoutMs: number): Promise<void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }).catch(
     (error: unknown) => {
-      throw new Error(
-        `External app at ${url} did not answer within ${timeoutMs} ms: ${errorMessage(error)}`,
-      );
+      const timedOut = isRecord(error) && error.name === "TimeoutError";
+      const when = timedOut ? ` within ${timeoutMs} ms` : "";
+      throw new Error(`External app at ${url} did not answer${when}: ${failureDetail(error)}`, {
+        cause: error,
+      });
     },
   );
   await response.body?.cancel();

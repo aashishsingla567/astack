@@ -228,14 +228,14 @@ async function main() {
   }
   if (operation === "walkthrough") {
     if (walkthroughOperation === "record") {
-      print(
-        await recordWalkthrough({
-          url: needed("url"),
-          scenario: needed("scenario"),
-          dir: needed("dir"),
-          headed: flags.headed === true,
-        }),
-      );
+      const recorded = await recordWalkthrough({
+        url: needed("url"),
+        scenario: needed("scenario"),
+        dir: needed("dir"),
+        headed: flags.headed === true,
+      });
+      print(recorded);
+      if ("failure" in recorded) process.exitCode = 1;
       return;
     }
     const dir = path.resolve(needed("dir"));
