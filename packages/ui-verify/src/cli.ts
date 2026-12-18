@@ -45,6 +45,27 @@ const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 const kitRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const pkgVersionSchema = object({ version: string });
+
+function assertPlaywrightVersion(version: string): void {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  const major = match ? Number(match[1]) : NaN;
+  const minor = match ? Number(match[2]) : NaN;
+  if (!Number.isInteger(major) || !Number.isInteger(minor) || major < 1 || (major === 1 && minor < 63)) {
+    throw new Error(
+      `@playwright/test ${version} is unsupported; requires @playwright/test >= 1.63.0`,
+    );
+  }
+}
+
+async function pathExists(target: string): Promise<boolean> {
+  return fs.access(target).then(
+    () => true,
+    (error: unknown) => {
+      if (isRecord(error) && error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+}
 const openResultSchema = object({
   runDir: string,
   retention: optional(string),
@@ -154,6 +175,7 @@ async function main() {
       req("@playwright/test/package.json"),
       "@playwright/test/package.json",
     );
+    assertPlaywrightVersion(playwright.version);
     for (const binary of ["ffmpeg", "ffprobe"]) await command([binary, "-version"]);
     print({
       node: process.version,
@@ -227,15 +249,9 @@ async function main() {
       );
     });
     const video = path.join(result.runDir, "review.mp4");
-    const hasVideo = await fs.access(video).then(
-      () => true,
-      () => false,
-    );
+    const hasVideo = await pathExists(video);
     const htmlReport = path.join(result.runDir, "html");
-    const hasHtml = await fs.access(htmlReport).then(
-      () => true,
-      () => false,
-    );
+    const hasHtml = await pathExists(htmlReport);
     if (result.retention === "compact" || (!hasHtml && hasVideo)) {
       const opener =
         process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;

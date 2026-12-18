@@ -84,6 +84,43 @@ test("cli doctor rejects missing or conflicting mode flags with exit code 2", as
   assert.match(conflict.stderr, /not both/);
 });
 
+test("cli doctor --profile requires @playwright/test 1.63 or newer", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-doctor-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  await writeJSON(path.join(root, "package.json"), { name: "fixture", private: true });
+  await fs.writeFile(path.join(root, "playwright.config.ts"), "export default {};\n");
+  const pwPkg = path.join(root, "node_modules", "@playwright", "test", "package.json");
+  await writeJSON(pwPkg, { name: "@playwright/test", version: "1.60.0" });
+  const profileFile = path.join(root, "ui-verify.project.json");
+  await writeJSON(profileFile, {
+    version: 1,
+    approved: true,
+    root: ".",
+    stateMode: "fixture",
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: ["node", "{OVERLAY}"],
+    server: { command: ["node", "server.js", "{PORT}"], identityHeader: "x-run" },
+  });
+
+  const older = await command(
+    [process.execPath, "run", cliPath, "doctor", "--profile", profileFile],
+    { cwd: packageDir, allowFailure: true },
+  );
+  assert.equal(older.code, 2);
+  assert.match(older.stderr, /1\.60\.0/);
+  assert.match(older.stderr, /1\.63\.0/);
+
+  await writeJSON(pwPkg, { name: "@playwright/test", version: "1.63.0" });
+  const current = await command(
+    [process.execPath, "run", cliPath, "doctor", "--profile", profileFile],
+    { cwd: packageDir },
+  );
+  assert.equal(current.code, 0);
+  const report = parse(object({ playwright: string }), JSON.parse(current.stdout), "doctor --profile");
+  assert.equal(report.playwright, "1.63.0");
+});
+
 test("cli open opens review.mp4 and prints npx playwright show-trace commands", async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-open-")));
   cleanups.push(() => fs.rm(root, { recursive: true, force: true }));

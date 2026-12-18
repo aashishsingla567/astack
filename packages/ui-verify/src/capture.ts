@@ -26,6 +26,22 @@ function isTraceActive(trace: PlaywrightTestOptions["trace"] | undefined): boole
   return typeof trace === "string" ? true : trace.mode !== "off";
 }
 
+async function runAllRethrowFirst(tasks: Array<() => Promise<void>>): Promise<void> {
+  let firstError: unknown;
+  let hasError = false;
+  for (const task of tasks) {
+    try {
+      await task();
+    } catch (error) {
+      if (!hasError) {
+        firstError = error;
+        hasError = true;
+      }
+    }
+  }
+  if (hasError) throw firstError;
+}
+
 /** Extends a project's Playwright `test` instance with scoped `evidence` capture. */
 export function withEvidence(base: typeof test) {
   return base.extend<{ evidence: Evidence }>({
@@ -45,11 +61,10 @@ export function withEvidence(base: typeof test) {
         entry.closed = true;
         const videos = entry.pages.map((p) => p.video()).filter((v): v is Video => v !== null);
         const tracePath = testInfo.outputPath(`trace-${entry.index}.zip`);
-        try {
-          await entry.context.tracing.stop({ path: tracePath });
-        } finally {
-          await entry.context.close();
-        }
+        await runAllRethrowFirst([
+          () => entry.context.tracing.stop({ path: tracePath }),
+          () => entry.context.close(),
+        ]);
         for (const video of videos) {
           await testInfo.attach("video", { path: await video.path(), contentType: "video/webm" });
         }
@@ -95,7 +110,7 @@ export function withEvidence(base: typeof test) {
           stop,
         });
       } finally {
-        for (const page of owned.keys()) await stop(page);
+        await runAllRethrowFirst([...owned.keys()].map((page) => () => stop(page)));
       }
     },
   });

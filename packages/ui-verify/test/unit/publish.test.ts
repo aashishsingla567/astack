@@ -5,7 +5,6 @@ import path from "node:path";
 import os from "node:os";
 import { writeJSON, readJSON, hash } from "../../src/core.ts";
 import { publish, stableMarker } from "../../src/publish.ts";
-import { composeEvidenceComment } from "../../src/evidence-comment.ts";
 import { array, number, object, optional, parse, string } from "../../src/schema.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -134,14 +133,11 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   const repacked = await publish(first, "https://github.com/owner/repo/pull/1");
   assert.equal(repacked.status, "published", "Changed video must upload again");
   assert.equal(repacked.commentId, initial.commentId);
-  const withReplay = await readState();
-  const replayCommentTarget = withReplay.comments[0];
-  assert.ok(replayCommentTarget);
-  replayCommentTarget.user.login = "github-actions[bot]";
-  replayCommentTarget.body = composeEvidenceComment("abc123", replayCommentTarget.body, {
-    replay: "Download session replays: https://github.com/owner/repo/actions/runs/1/artifacts/2",
-  });
-  await writeJSON(state, withReplay);
+  const existing = await readState();
+  const botCommentTarget = existing.comments[0];
+  assert.ok(botCommentTarget);
+  botCommentTarget.user.login = "github-actions[bot]";
+  await writeJSON(state, existing);
   const second = await bundle("run-two");
   const updated = await publish(second, "https://github.com/owner/repo/pull/1");
   assert.equal(updated.commentId, initial.commentId);
@@ -149,7 +145,7 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   assert.equal(final.comments.length, 1);
   const finalComment = final.comments[0];
   assert.ok(finalComment);
-  assert.ok(finalComment.body.includes("Download session replays"));
+  assert.ok(finalComment.body.includes("**Review video**"));
   assert.ok(finalComment.body.includes("Verification details"));
   assert.ok(finalComment.body.includes(stableMarker));
   assert.ok(finalComment.body.includes("run-two"));
