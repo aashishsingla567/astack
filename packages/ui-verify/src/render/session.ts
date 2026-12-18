@@ -44,7 +44,7 @@ import {
 } from "./page.ts";
 
 export interface RenderCaseInput {
-  caseId: string;
+  caseId?: string;
   outcome: string;
   source: Recording | string;
   sha256?: string;
@@ -238,16 +238,17 @@ export async function prepareCaseRender(
     signal?.throwIfAborted();
 
     if (typeof item.source !== "string") {
+      const caseId = item.caseId ?? item.source.caseId ?? "REPLAY";
       const documents = appendRecordingDocs({
         caseIndex,
-        caseId: item.caseId,
+        caseId,
         sourcePath: "in-memory",
         recording: item.source,
         tracker,
         docLoaders,
         docEventOffsets,
       });
-      plannedCases.push({ caseId: item.caseId, outcome: item.outcome, documents });
+      plannedCases.push({ caseId, outcome: item.outcome, documents });
       continue;
     }
 
@@ -266,6 +267,7 @@ export async function prepareCaseRender(
         JSON.parse(metaBytes.toString("utf8")),
         "bundle meta.json",
       );
+      const caseId = item.caseId ?? meta.case;
       assertRecorderVersion(meta.recorderVersion);
       const documents: PlannedCaseDocument[] = [];
       for (const [docIndex, docMeta] of meta.documents.entries()) {
@@ -276,7 +278,7 @@ export async function prepareCaseRender(
           eventsForSummary.push(ev);
         }
         const summary = summarizeDocumentTimeline(docIndex, eventsForSummary);
-        const key = docStreamKey(caseIndex, item.caseId, docIndex);
+        const key = docStreamKey(caseIndex, caseId, docIndex);
         docEventOffsets.set(key, summary.eventOffsets);
         docLoaders.set(key, async () => {
           const lines: string[] = [];
@@ -292,15 +294,19 @@ export async function prepareCaseRender(
           summary,
         });
       }
-      plannedCases.push({ caseId: item.caseId, outcome: item.outcome, documents });
+      plannedCases.push({ caseId, outcome: item.outcome, documents });
     } else {
       const recording = await readBundleAsRecording(resolved.filePath, {
         sha256: item.sha256,
         within: item.within,
       });
+      const caseId =
+        item.caseId ??
+        recording.caseId ??
+        path.basename(resolved.filePath).replace(/\.json(\.gz)?$/i, "");
       const documents = appendRecordingDocs({
         caseIndex,
-        caseId: item.caseId,
+        caseId,
         sourcePath: item.source,
         ...(item.sha256 !== undefined ? { sourceSha256: item.sha256 } : {}),
         recording,
@@ -308,7 +314,7 @@ export async function prepareCaseRender(
         docLoaders,
         docEventOffsets,
       });
-      plannedCases.push({ caseId: item.caseId, outcome: item.outcome, documents });
+      plannedCases.push({ caseId, outcome: item.outcome, documents });
     }
   }
 

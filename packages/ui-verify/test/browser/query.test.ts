@@ -18,7 +18,7 @@ import {
   type Recording,
   type RrwebEvent,
 } from "../../src/schemas.ts";
-import { syntheticRecording } from "./synthetic-replay.ts";
+import { snapshotDocument, syntheticRecording } from "./synthetic-replay.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const distCliPath = path.join(packageDir, "dist/cli.js");
@@ -156,61 +156,35 @@ function slowImageRecording(withAction = false): Recording {
     caseId: "CASE-SLOW",
     source: "automated",
     documents: [
-      {
-        documentId: "doc-slow",
-        url: "http://fixture.test/",
-        events: [
-          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
+      snapshotDocument(
+        start,
+        [
           {
             type: 2,
-            timestamp: start + 10,
-            data: {
-              node: {
-                type: 0,
-                id: 1,
-                childNodes: [
-                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-                  {
-                    type: 2,
-                    id: 3,
-                    tagName: "html",
-                    attributes: {},
-                    childNodes: [
-                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                      {
-                        type: 2,
-                        id: 5,
-                        tagName: "body",
-                        attributes: {},
-                        childNodes: [
-                          {
-                            type: 2,
-                            id: 6,
-                            tagName: "img",
-                            attributes: { src: "https://slow-frame.invalid/photo.png" },
-                            childNodes: [],
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-              initialOffset: { left: 0, top: 0 },
-            },
+            id: 6,
+            tagName: "img",
+            attributes: { src: "https://slow-frame.invalid/photo.png" },
+            childNodes: [],
           },
-          ...(withAction
-            ? [
-                {
-                  type: 5,
-                  timestamp: start + 50,
-                  data: { tag: "ui-verify", payload: { kind: "click", target: "Photo" } },
-                },
-              ]
-            : []),
-          { type: 5, timestamp: start + 100, data: { tag: "ui-verify", payload: { kind: "end" } } },
         ],
-      },
+        {
+          documentId: "doc-slow",
+          width: 320,
+          height: 240,
+          extraEvents: [
+            ...(withAction
+              ? [
+                  {
+                    type: 5,
+                    timestamp: start + 50,
+                    data: { tag: "ui-verify", payload: { kind: "click", target: "Photo" } },
+                  },
+                ]
+              : []),
+            { type: 5, timestamp: start + 100, data: { tag: "ui-verify", payload: { kind: "end" } } },
+          ],
+        },
+      ),
     ],
   };
 }
@@ -265,52 +239,27 @@ test("frames writes unique filenames per doc and offset so two --doc values do n
   const baseDoc = syntheticRecording([200]).documents[0];
   assert.ok(baseDoc);
   const start = baseDoc.events[0]?.timestamp ?? 1_000_000;
-  const makeDoc = (index: number, label: string) => ({
-    ...baseDoc,
-    documentId: `doc-${index}`,
-    events: [
-      { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
-      {
-        type: 2,
-        timestamp: start + 10,
-        data: {
-          node: {
-            type: 0,
-            id: 1,
-            childNodes: [
-              { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-              {
-                type: 2,
-                id: 3,
-                tagName: "html",
-                attributes: {},
-                childNodes: [
-                  { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                  {
-                    type: 2,
-                    id: 5,
-                    tagName: "body",
-                    attributes: {},
-                    childNodes: [
-                      {
-                        type: 2,
-                        id: 6,
-                        tagName: "p",
-                        attributes: { style: "font:48px sans-serif" },
-                        childNodes: [{ type: 3, id: 7, textContent: label }],
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-          initialOffset: { left: 0, top: 0 },
+  const makeDoc = (index: number, label: string) =>
+    snapshotDocument(
+      start,
+      [
+        {
+          type: 2,
+          id: 6,
+          tagName: "p",
+          attributes: { style: "font:48px sans-serif" },
+          childNodes: [{ type: 3, id: 7, textContent: label }],
         },
+      ],
+      {
+        documentId: `doc-${index}`,
+        width: 320,
+        height: 240,
+        extraEvents: [
+          { type: 5, timestamp: start + 300, data: { tag: "ui-verify", payload: { kind: "end" } } },
+        ],
       },
-      { type: 5, timestamp: start + 300, data: { tag: "ui-verify", payload: { kind: "end" } } },
-    ],
-  });
+    );
   await writeBundleFromRecording(
     {
       version: 1,
@@ -478,4 +427,16 @@ test("open renders the production page with a range-input scrubber that seeks an
   await toggle.click();
   assert.deepEqual(pageErrors, []);
   assert.equal(await toggle.textContent(), "Play");
+
+  // Opening a bundle path resolves caseId directly from meta.json.
+  const bundleRoot = await tmp("ui-verify-open-bundle-");
+  const bundleDir = path.join(bundleRoot, "case-open");
+  await writeBundleFromRecording(rec, bundleDir, { caseId: "CASE-OPEN-BUNDLE" });
+  const bundleViewer = await openRenderViewer({ source: bundleDir, browser });
+  cleanups.push(() => bundleViewer.close());
+  assert.equal(bundleViewer.sourcePath, bundleDir);
+  await bundleViewer.session.page.waitForFunction(() => {
+    const iframe = document.querySelector("#replayer-root iframe");
+    return iframe instanceof HTMLIFrameElement && iframe.contentDocument?.body?.textContent?.includes("step 0");
+  });
 }, 60_000);

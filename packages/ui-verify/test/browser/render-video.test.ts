@@ -22,7 +22,7 @@ import {
   z,
   type Recording,
 } from "../../src/schemas.ts";
-import { syntheticRecording } from "./synthetic-replay.ts";
+import { snapshotDocument, syntheticRecording } from "./synthetic-replay.ts";
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const distCliPath = path.join(packageDir, "dist/cli.js");
@@ -244,81 +244,53 @@ test("CSP, stripHandlers, and sealed network block injection canaries and record
     caseId: "CASE-CANARY",
     source: "automated",
     documents: [
-      {
-        documentId: "doc-canary",
-        url: "http://fixture.test/",
-        events: [
-          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 640, height: 400 } },
+      snapshotDocument(
+        start,
+        [
           {
             type: 2,
-            timestamp: start + 10,
-            data: {
-              node: {
-                type: 0,
-                id: 1,
-                childNodes: [
-                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-                  {
-                    type: 2,
-                    id: 3,
-                    tagName: "html",
-                    attributes: {},
-                    childNodes: [
-                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                      {
-                        type: 2,
-                        id: 5,
-                        tagName: "body",
-                        attributes: {},
-                        childNodes: [
-                          {
-                            type: 2,
-                            id: 6,
-                            tagName: "img",
-                            attributes: {
-                              id: "canary-img",
-                              src: "https://off-route.invalid/pixel.png",
-                              onerror: "window.__canary('img')",
-                            },
-                            childNodes: [],
-                          },
-                          {
-                            type: 2,
-                            id: 7,
-                            tagName: "a",
-                            attributes: {
-                              id: "canary-link",
-                              href: "javascript:window.__canary('href')",
-                            },
-                            childNodes: [{ type: 3, id: 8, textContent: "Canary Link" }],
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-              initialOffset: { left: 0, top: 0 },
+            id: 6,
+            tagName: "img",
+            attributes: {
+              id: "canary-img",
+              src: "https://off-route.invalid/pixel.png",
+              onerror: "window.__canary('img')",
             },
+            childNodes: [],
           },
           {
-            type: 3,
-            timestamp: start + 120,
-            data: {
-              source: 0,
-              texts: [],
-              attributes: [{ id: 6, attributes: { onerror: "window.__canary('mut')" } }],
-              removes: [],
-              adds: [],
+            type: 2,
+            id: 7,
+            tagName: "a",
+            attributes: {
+              id: "canary-link",
+              href: "javascript:window.__canary('href')",
             },
-          },
-          {
-            type: 5,
-            timestamp: start + 200,
-            data: { tag: "ui-verify", payload: { kind: "end" } },
+            childNodes: [{ type: 3, id: 8, textContent: "Canary Link" }],
           },
         ],
-      },
+        {
+          documentId: "doc-canary",
+          extraEvents: [
+            {
+              type: 3,
+              timestamp: start + 120,
+              data: {
+                source: 0,
+                texts: [],
+                attributes: [{ id: 6, attributes: { onerror: "window.__canary('mut')" } }],
+                removes: [],
+                adds: [],
+              },
+            },
+            {
+              type: 5,
+              timestamp: start + 200,
+              data: { tag: "ui-verify", payload: { kind: "end" } },
+            },
+          ],
+        },
+      ),
     ],
   };
 
@@ -503,56 +475,28 @@ test("runVideo records unsettled frames in render.json, emits NOTE lines, and ex
     caseId: "CASE-SLOW",
     source: "automated",
     documents: [
-      {
-        documentId: "doc-slow",
-        url: "http://fixture.test/",
-        events: [
-          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 640, height: 400 } },
+      snapshotDocument(
+        start,
+        [
           {
             type: 2,
-            timestamp: start + 10,
-            data: {
-              node: {
-                type: 0,
-                id: 1,
-                childNodes: [
-                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-                  {
-                    type: 2,
-                    id: 3,
-                    tagName: "html",
-                    attributes: {},
-                    childNodes: [
-                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                      {
-                        type: 2,
-                        id: 5,
-                        tagName: "body",
-                        attributes: {},
-                        childNodes: [
-                          {
-                            type: 2,
-                            id: 6,
-                            tagName: "img",
-                            attributes: { src: "https://slow-asset.invalid/photo.png" },
-                            childNodes: [],
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-              initialOffset: { left: 0, top: 0 },
-            },
-          },
-          {
-            type: 5,
-            timestamp: start + 150,
-            data: { tag: "ui-verify", payload: { kind: "end" } },
+            id: 6,
+            tagName: "img",
+            attributes: { src: "https://slow-asset.invalid/photo.png" },
+            childNodes: [],
           },
         ],
-      },
+        {
+          documentId: "doc-slow",
+          extraEvents: [
+            {
+              type: 5,
+              timestamp: start + 150,
+              data: { tag: "ui-verify", payload: { kind: "end" } },
+            },
+          ],
+        },
+      ),
     ],
   };
 
@@ -708,62 +652,37 @@ test("full-snapshot canvas with rr_dataURL renders its solid colour on frame 0",
     caseId: "CASE-CANVAS",
     source: "automated",
     documents: [
-      {
-        documentId: "doc-canvas",
-        url: "http://fixture.test/",
-        events: [
-          { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
+      snapshotDocument(
+        start,
+        [
           {
             type: 2,
-            timestamp: start + 10,
-            data: {
-              node: {
-                type: 0,
-                id: 1,
-                childNodes: [
-                  { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-                  {
-                    type: 2,
-                    id: 3,
-                    tagName: "html",
-                    attributes: {},
-                    childNodes: [
-                      { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                      {
-                        type: 2,
-                        id: 5,
-                        tagName: "body",
-                        attributes: { style: "margin:0;padding:0" },
-                        childNodes: [
-                          {
-                            type: 2,
-                            id: 6,
-                            tagName: "canvas",
-                            attributes: {
-                              id: "snap-canvas",
-                              width: "64",
-                              height: "64",
-                              style: "display:block",
-                              rr_dataURL: dataUrl,
-                            },
-                            childNodes: [],
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                ],
-              },
-              initialOffset: { left: 0, top: 0 },
+            id: 6,
+            tagName: "canvas",
+            attributes: {
+              id: "snap-canvas",
+              width: "64",
+              height: "64",
+              style: "display:block",
+              rr_dataURL: dataUrl,
             },
-          },
-          {
-            type: 5,
-            timestamp: start + 100,
-            data: { tag: "ui-verify", payload: { kind: "end" } },
+            childNodes: [],
           },
         ],
-      },
+        {
+          documentId: "doc-canvas",
+          width: 320,
+          height: 240,
+          bodyAttributes: { style: "margin:0;padding:0" },
+          extraEvents: [
+            {
+              type: 5,
+              timestamp: start + 100,
+              data: { tag: "ui-verify", payload: { kind: "end" } },
+            },
+          ],
+        },
+      ),
     ],
   };
 

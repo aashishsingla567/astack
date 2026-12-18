@@ -804,13 +804,11 @@ export async function openRenderViewer(
 ): Promise<OpenedRenderViewer> {
   const sourcePath =
     typeof options.source === "string" ? path.resolve(options.source) : "in-memory";
-  const caseId =
-    typeof options.source === "string"
-      ? (await resolveCaseIdentity(options.source)).caseId
-      : (options.source.caseId ?? "REPLAY");
 
-  const prepared = await prepareCaseRender([{ caseId, outcome: "recorded", source: options.source }]);
-  const firstDoc = (prepared.cases[0]?.documents ?? []).find(
+  const prepared = await prepareCaseRender([{ outcome: "recorded", source: options.source }]);
+  const caseEntry = prepared.cases[0];
+  const caseId = caseEntry?.caseId ?? "REPLAY";
+  const firstDoc = (caseEntry?.documents ?? []).find(
     (d) => d.summary.snapshotTimestamp !== null,
   );
   if (!firstDoc) {

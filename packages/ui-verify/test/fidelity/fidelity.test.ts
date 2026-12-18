@@ -32,6 +32,7 @@ import {
   type Image,
 } from "./compare.ts";
 import { openRenderer, productionRenderOptions, renderDpr, type Renderer } from "./render.ts";
+import { snapshotDocument } from "../browser/synthetic-replay.ts";
 import {
   applies,
   cellKey,
@@ -607,57 +608,31 @@ async function checkUnsettledProbeControl(
       provider: "rrweb",
       recorderVersion: "2.2.0",
       documents: [
-        {
-          documentId: "doc-unsettled-control",
-          url: "http://fixture.test/",
-          events: [
-            { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 320, height: 240 } },
+        snapshotDocument(
+          start,
+          [
             {
               type: 2,
-              timestamp: start + 10,
-              data: {
-                node: {
-                  type: 0,
-                  id: 1,
-                  childNodes: [
-                    { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-                    {
-                      type: 2,
-                      id: 3,
-                      tagName: "html",
-                      attributes: {},
-                      childNodes: [
-                        { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                        {
-                          type: 2,
-                          id: 5,
-                          tagName: "body",
-                          attributes: {},
-                          childNodes: [
-                            {
-                              type: 2,
-                              id: 6,
-                              tagName: "img",
-                              attributes: { src: "https://unsettled-control.invalid/hang.png" },
-                              childNodes: [],
-                            },
-                          ],
-                        },
-                      ],
-                    },
-                  ],
-                },
-                initialOffset: { left: 0, top: 0 },
-              },
+              id: 6,
+              tagName: "img",
+              attributes: { src: "https://unsettled-control.invalid/hang.png" },
+              childNodes: [],
             },
-            {
-              type: 5,
-              timestamp: start + 20,
-              data: { tag: probeTag, payload: { id: "p1", dpr: 1, viewport: { width: 320, height: 240 } } },
-            },
-            { type: 5, timestamp: start + 100, data: { tag: "ui-verify", payload: { kind: "end" } } },
           ],
-        },
+          {
+            documentId: "doc-unsettled-control",
+            width: 320,
+            height: 240,
+            extraEvents: [
+              {
+                type: 5,
+                timestamp: start + 20,
+                data: { tag: probeTag, payload: { id: "p1", dpr: 1, viewport: { width: 320, height: 240 } } },
+              },
+              { type: 5, timestamp: start + 100, data: { tag: "ui-verify", payload: { kind: "end" } } },
+            ],
+          },
+        ),
       ],
     },
     shots: [

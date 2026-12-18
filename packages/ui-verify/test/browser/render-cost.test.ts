@@ -5,6 +5,7 @@ import { launchChromium } from "../../src/project.ts";
 import { planDocumentFrames, summarizeDocumentTimeline } from "../../src/render/frames.ts";
 import { openRenderSession, prepareCaseRender, type RenderSession } from "../../src/render/session.ts";
 import type { Recording, RrwebEvent } from "../../src/schemas.ts";
+import { snapshotDocument } from "./synthetic-replay.ts";
 
 const SEEK_BUDGET_MS = 5;
 const FPS = 30;
@@ -60,72 +61,13 @@ function solidCanvasDataUrl(width: number, height: number, red: number): string 
 function buildTenMinuteRecording(): Recording {
   const start = 1_000_000;
   const initialCanvasUrl = solidCanvasDataUrl(300, 150, 16);
-  const events: RrwebEvent[] = [
-    { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 1280, height: 800 } },
-    {
-      type: 2,
-      timestamp: start + 10,
-      data: {
-        node: {
-          type: 0,
-          id: 1,
-          childNodes: [
-            { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-            {
-              type: 2,
-              id: 3,
-              tagName: "html",
-              attributes: {},
-              childNodes: [
-                { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                {
-                  type: 2,
-                  id: 5,
-                  tagName: "body",
-                  attributes: { style: "height:2400px" },
-                  childNodes: [
-                    {
-                      type: 2,
-                      id: 6,
-                      tagName: "div",
-                      attributes: { id: "status" },
-                      childNodes: [{ type: 3, id: 7, textContent: "ready" }],
-                    },
-                    {
-                      type: 2,
-                      id: 8,
-                      tagName: "input",
-                      attributes: { id: "field", type: "text" },
-                      childNodes: [],
-                    },
-                    {
-                      type: 2,
-                      id: 9,
-                      tagName: "canvas",
-                      attributes: {
-                        id: "chart",
-                        width: "300",
-                        height: "150",
-                        rr_dataURL: initialCanvasUrl,
-                      },
-                      childNodes: [],
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-        initialOffset: { left: 0, top: 0 },
-      },
-    },
-  ];
+  const extraEvents: RrwebEvent[] = [];
 
   // Realistic 10 events/s: 5 DOM mutations/s, 2 inputs/s, 2 scrolls/s, 1 2D canvas update/s.
   for (let sec = 0; sec < DURATION_SECONDS; sec++) {
     const base = start + 100 + sec * 1000;
     for (let m = 0; m < 5; m++) {
-      events.push({
+      extraEvents.push({
         type: 3,
         timestamp: base + m * 200,
         data: {
@@ -138,20 +80,20 @@ function buildTenMinuteRecording(): Recording {
       });
     }
     for (let k = 0; k < 2; k++) {
-      events.push({
+      extraEvents.push({
         type: 3,
         timestamp: base + 120 + k * 500,
         data: { source: 5, id: 8, text: `val-${sec}-${k}`, isChecked: false },
       });
     }
     for (let sc = 0; sc < 2; sc++) {
-      events.push({
+      extraEvents.push({
         type: 3,
         timestamp: base + 160 + sc * 500,
         data: { source: 3, id: 1, x: 0, y: (sec * 12 + sc * 6) % 1200 },
       });
     }
-    events.push({
+    extraEvents.push({
       type: 3,
       timestamp: base + 500,
       data: {
@@ -166,8 +108,8 @@ function buildTenMinuteRecording(): Recording {
     });
   }
 
-  events.sort((a, b) => a.timestamp - b.timestamp);
-  events.push({
+  extraEvents.sort((a, b) => a.timestamp - b.timestamp);
+  extraEvents.push({
     type: 5,
     timestamp: start + DURATION_SECONDS * 1000 + 200,
     data: { tag: "ui-verify", payload: { kind: "end" } },
@@ -180,7 +122,46 @@ function buildTenMinuteRecording(): Recording {
     runId: "run-cost-10min",
     caseId: "CASE-COST-10MIN",
     source: "automated",
-    documents: [{ documentId: "doc-10min", url: "http://fixture.test/", events }],
+    documents: [
+      snapshotDocument(
+        start,
+        [
+          {
+            type: 2,
+            id: 6,
+            tagName: "div",
+            attributes: { id: "status" },
+            childNodes: [{ type: 3, id: 7, textContent: "ready" }],
+          },
+          {
+            type: 2,
+            id: 8,
+            tagName: "input",
+            attributes: { id: "field", type: "text" },
+            childNodes: [],
+          },
+          {
+            type: 2,
+            id: 9,
+            tagName: "canvas",
+            attributes: {
+              id: "chart",
+              width: "300",
+              height: "150",
+              rr_dataURL: initialCanvasUrl,
+            },
+            childNodes: [],
+          },
+        ],
+        {
+          documentId: "doc-10min",
+          width: 1280,
+          height: 800,
+          bodyAttributes: { style: "height:2400px" },
+          extraEvents,
+        },
+      ),
+    ],
   };
 }
 
@@ -201,45 +182,12 @@ function buildCanvasHeavyRecording(canvasCount: number, seconds: number): Record
     childNodes: [],
   }));
 
-  const events: RrwebEvent[] = [
-    { type: 4, timestamp: start, data: { href: "http://fixture.test/", width: 1280, height: 800 } },
-    {
-      type: 2,
-      timestamp: start + 10,
-      data: {
-        node: {
-          type: 0,
-          id: 1,
-          childNodes: [
-            { type: 1, id: 2, name: "html", publicId: "", systemId: "" },
-            {
-              type: 2,
-              id: 3,
-              tagName: "html",
-              attributes: {},
-              childNodes: [
-                { type: 2, id: 4, tagName: "head", attributes: {}, childNodes: [] },
-                {
-                  type: 2,
-                  id: 5,
-                  tagName: "body",
-                  attributes: {},
-                  childNodes: canvases,
-                },
-              ],
-            },
-          ],
-        },
-        initialOffset: { left: 0, top: 0 },
-      },
-    },
-  ];
-
+  const extraEvents: RrwebEvent[] = [];
   const totalFrames = seconds * FPS;
   for (let frame = 0; frame < totalFrames; frame++) {
     const ts = start + 100 + Math.round((frame * 1000) / FPS);
     for (let idx = 0; idx < canvasCount; idx++) {
-      events.push({
+      extraEvents.push({
         type: 3,
         timestamp: ts,
         data: {
@@ -254,7 +202,7 @@ function buildCanvasHeavyRecording(canvasCount: number, seconds: number): Record
       });
     }
   }
-  events.push({
+  extraEvents.push({
     type: 5,
     timestamp: start + 200 + seconds * 1000,
     data: { tag: "ui-verify", payload: { kind: "end" } },
@@ -267,7 +215,14 @@ function buildCanvasHeavyRecording(canvasCount: number, seconds: number): Record
     runId: "run-cost-canvas",
     caseId: "CASE-COST-CANVAS",
     source: "automated",
-    documents: [{ documentId: "doc-canvas-heavy", url: "http://fixture.test/", events }],
+    documents: [
+      snapshotDocument(start, canvases, {
+        documentId: "doc-canvas-heavy",
+        width: 1280,
+        height: 800,
+        extraEvents,
+      }),
+    ],
   };
 }
 
