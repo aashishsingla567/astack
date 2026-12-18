@@ -37,10 +37,7 @@ export function withWalkthrough(base: typeof test) {
       const theme = await loadTheme(dir);
       await fs.mkdir(dir, { recursive: true });
       const screencast = page.screencast;
-      const size = testInfo.project.use.viewport ?? {
-        width: theme.canvas.width,
-        height: theme.canvas.height,
-      };
+      const size = page.viewportSize() ?? { width: theme.canvas.width, height: theme.canvas.height };
       // Frame timestamps and Date.now() are both epoch milliseconds on the browser's wall clock.
       // ffmpeg makes the first delivered frame time zero, so marks are measured from that frame.
       let firstFrameMs: number | undefined;
@@ -77,11 +74,11 @@ export function withWalkthrough(base: typeof test) {
           },
           async press(keys, options = {}) {
             const label = options.display ?? keys;
-            await screencast.showOverlay(keycapHtml(theme, label), {
-              duration: PRESS_OVERLAY_MS,
-            });
+            const keycap = await screencast.showOverlay(keycapHtml(theme, label));
             mark({ kind: "press", label });
             await page.keyboard.press(keys);
+            await wait(PRESS_OVERLAY_MS);
+            await keycap.dispose();
           },
           async chapter(title, options = {}) {
             mark({ kind: "chapter", label: title });
@@ -100,18 +97,21 @@ export function withWalkthrough(base: typeof test) {
         };
         await use(walk);
       } finally {
-        await runAll([
-          () => screencast.stop(),
-          () =>
-            // Marks before the first frame sit at zero, where the video starts.
-            writeMarkers(
-              dir,
-              marks.map(({ marker, atMs }) => ({
-                ...marker,
-                tMs: Math.max(0, Math.round(atMs - (firstFrameMs ?? startedMs))),
-              })),
-            ),
-        ]);
+        await runAll(
+          [
+            () => screencast.stop(),
+            () =>
+              // Marks before the first frame sit at zero, where the video starts.
+              writeMarkers(
+                dir,
+                marks.map(({ marker, atMs }) => ({
+                  ...marker,
+                  tMs: Math.max(0, Math.round(atMs - (firstFrameMs ?? startedMs))),
+                })),
+              ),
+          ],
+          "Walkthrough teardown failed",
+        );
       }
     },
   });

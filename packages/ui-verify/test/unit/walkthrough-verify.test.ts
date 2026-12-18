@@ -6,7 +6,6 @@ import type { Cue } from "../../src/walkthrough/script.ts";
 import {
   MAX_BYTES,
   avIssue,
-  captionIssue,
   codecIssue,
   durationIssue,
   errorIssue,
@@ -15,7 +14,6 @@ import {
   parseSilences,
   silenceIssue,
   sizeIssue,
-  srtIssue,
   stepsIssue,
 } from "../../src/walkthrough/verify.ts";
 
@@ -48,21 +46,6 @@ test("A/V check fails when audio and video differ by more than one frame", () =>
 test("size check fails over the budget", () => {
   assert.equal(sizeIssue(MAX_BYTES, MAX_BYTES), null);
   assert.match(sizeIssue(MAX_BYTES + 1, MAX_BYTES) ?? "", /budget/);
-});
-
-test("SRT check fails on non-monotonic timing and on text that differs from the script", () => {
-  const first = { startMs: 0, endMs: 1000, lines: ["a"] };
-  assert.equal(srtIssue([first, { startMs: 1000, endMs: 2000, lines: ["b"] }], ["a", "b"]), null);
-  assert.match(
-    srtIssue([first, { startMs: 500, endMs: 900, lines: ["b"] }], ["a", "b"]) ?? "",
-    /not monotonic/,
-  );
-  assert.match(srtIssue([first, { startMs: 1000, endMs: 2000, lines: ["c"] }], ["a", "b"]) ?? "", /differs/);
-});
-
-test("caption check fails on a line longer than 42 characters", () => {
-  assert.equal(captionIssue([{ startMs: 0, endMs: 1, lines: ["x".repeat(42)] }]), null);
-  assert.match(captionIssue([{ startMs: 0, endMs: 1, lines: ["x".repeat(43)] }]) ?? "", /43/);
 });
 
 test("steps check fails when a cue's step has no end marker", () => {

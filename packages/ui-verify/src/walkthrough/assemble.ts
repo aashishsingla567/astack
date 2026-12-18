@@ -135,8 +135,8 @@ export async function stills(opts: {
   durationMs: number;
 }): Promise<void> {
   await ffmpeg(["-ss", sec(opts.posterMs), "-i", opts.mp4, "-frames:v", "1", opts.poster]);
-  // 20 sampled frames are enough to fill a 4x4 grid whatever the duration.
-  const framesPerSecond = (20 / (opts.durationMs / 1000)).toFixed(6);
+  // Sixteen frames spread evenly over the whole video fill the 4x4 grid.
+  const framesPerSecond = (16 / (opts.durationMs / 1000)).toFixed(6);
   await ffmpeg([
     "-i", opts.mp4, "-vf", `fps=${framesPerSecond},scale=320:-2,tile=4x4`,
     "-frames:v", "1", opts.sheet,

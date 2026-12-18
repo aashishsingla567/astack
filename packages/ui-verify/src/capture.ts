@@ -46,10 +46,13 @@ export function withEvidence(base: typeof test) {
         entry.closed = true;
         const videos = entry.pages.map((p) => p.video()).filter((v): v is Video => v !== null);
         const tracePath = testInfo.outputPath(`trace-${entry.index}.zip`);
-        await runAll([
-          () => entry.context.tracing.stop({ path: tracePath }),
-          () => entry.context.close(),
-        ]);
+        await runAll(
+          [
+            () => entry.context.tracing.stop({ path: tracePath }),
+            () => entry.context.close(),
+          ],
+          "Evidence capture teardown failed",
+        );
         for (const video of videos) {
           await testInfo.attach("video", { path: await video.path(), contentType: "video/webm" });
         }
@@ -94,7 +97,10 @@ export function withEvidence(base: typeof test) {
           stop,
         });
       } finally {
-        await runAll([...owned.keys()].map((page) => () => stop(page)));
+        await runAll(
+          [...owned.keys()].map((page) => () => stop(page)),
+          "Evidence capture teardown failed",
+        );
       }
     },
   });

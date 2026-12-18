@@ -32,8 +32,8 @@ export async function writeJSON(file: string, value: unknown): Promise<void> {
   await fs.rename(temp, file);
 }
 
-/** Runs every task in order even when one fails, then reports every failure. */
-export async function runAll(tasks: Array<() => Promise<void>>): Promise<void> {
+/** Runs every task in order even when one fails, then reports every failure under `label`. */
+export async function runAll(tasks: Array<() => Promise<void>>, label: string): Promise<void> {
   const errors: unknown[] = [];
   for (const task of tasks) {
     try {
@@ -43,7 +43,7 @@ export async function runAll(tasks: Array<() => Promise<void>>): Promise<void> {
     }
   }
   if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) throw new AggregateError(errors, "Teardown failed");
+  if (errors.length > 1) throw new AggregateError(errors, label);
 }
 
 export async function command(

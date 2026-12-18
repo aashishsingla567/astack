@@ -9,7 +9,8 @@ import { readMarkers } from "../../src/walkthrough/markers.ts";
 import { loadTheme } from "../../src/walkthrough/theme.ts";
 import { verifyWalkthrough } from "../../src/walkthrough/verify.ts";
 
-const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-walkthrough-"));
+// A fixed folder under the Playwright output directory, so collection creates nothing in tmp.
+const dir = path.join(os.tmpdir(), "ui-verify-browser-tests", "walkthrough");
 const test = withWalkthrough(base);
 test.use({ walkthroughDir: dir });
 

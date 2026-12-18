@@ -5,7 +5,7 @@ import { assemble, stills } from "./assemble.ts";
 import { buildEdl, type Timeline } from "./edl.ts";
 import { readMarkers } from "./markers.ts";
 import { parseScript, slugify } from "./script.ts";
-import { buildSrt, chapterList, chapterMetadata } from "./srt.ts";
+import { buildSrt, captionsFrom, chapterList, chapterMetadata } from "./srt.ts";
 import { loadTheme } from "./theme.ts";
 import { voiceCues, type VoiceSpec } from "./voice.ts";
 
@@ -36,10 +36,7 @@ export async function buildWalkthrough(dir: string, voice: VoiceSpec) {
     chapters: chapterMetadata(edl.chapters),
   });
 
-  const captions = edl.segments.map((s) => {
-    const startMs = s.outStartMs + script.pacing.leadMs;
-    return { text: s.text, startMs, endMs: startMs + s.voiceMs };
-  });
+  const captions = captionsFrom(edl.segments, script.pacing.leadMs);
   const timeline: Timeline = { version: 1, slug, voice: voice.kind, canvas: theme.canvas, ...edl };
   await writeJSON(path.join(out, "timeline.json"), timeline);
   await fs.writeFile(path.join(out, `${slug}.srt`), buildSrt(captions));

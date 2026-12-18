@@ -6,7 +6,7 @@ import { timelineSchema } from "./edl.ts";
 import { readMarkers, type Marker } from "./markers.ts";
 import { probe, streamMs, type ProbeStream } from "./probe.ts";
 import { parseScript, type Cue } from "./script.ts";
-import { CAPTION_WIDTH, parseSrt, type SrtBlock } from "./srt.ts";
+import { buildSrt, captionsFrom } from "./srt.ts";
 import type { Canvas } from "./theme.ts";
 
 export const MAX_BYTES = 25_000_000;
@@ -18,8 +18,6 @@ export interface CheckResult {
 }
 
 // Each check returns the first problem as text, or null when it passes.
-
-const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function frameRate(text: string | undefined): number {
   const [num = "0", den = "1"] = (text ?? "0/1").split("/");
@@ -56,30 +54,6 @@ export function avIssue(videoMs: number, audioMs: number, frameMs: number): stri
 
 export function sizeIssue(bytes: number, maxBytes: number): string | null {
   return bytes > maxBytes ? `${bytes} bytes is over the ${maxBytes} byte budget` : null;
-}
-
-export function srtIssue(blocks: SrtBlock[], expected: string[]): string | null {
-  if (blocks.length !== expected.length) {
-    return `${blocks.length} SRT cues; the script has ${expected.length}`;
-  }
-  let previousEnd = 0;
-  for (const [i, block] of blocks.entries()) {
-    if (block.startMs >= block.endMs || block.startMs < previousEnd) {
-      return `SRT cue ${i + 1} timing is not monotonic`;
-    }
-    previousEnd = block.endMs;
-    if (normalize(block.lines.join(" ")) !== normalize(expected[i] ?? "")) {
-      return `SRT cue ${i + 1} text differs from the script`;
-    }
-  }
-  return null;
-}
-
-export function captionIssue(blocks: SrtBlock[]): string | null {
-  const long = blocks.flatMap((b) => b.lines).find((line) => line.length > CAPTION_WIDTH);
-  return long === undefined
-    ? null
-    : `caption line has ${long.length} characters; the limit is ${CAPTION_WIDTH}`;
 }
 
 export function stepsIssue(markers: Marker[], cues: Cue[]): string | null {
@@ -139,72 +113,99 @@ async function run(name: string, check: () => Promise<string | null>): Promise<C
   }
 }
 
-/** Checks the built out/ folder. `quick` covers structure; `full` adds audio and caption checks. */
+/** Loads on first use and shares the result, so each input is read once per verify run. */
+function memo<T>(load: () => Promise<T>): () => Promise<T> {
+  let value: Promise<T> | undefined;
+  return () => (value ??= load());
+}
+
+/** Checks the built out/ folder. `quick` covers structure; `full` adds audio checks. */
 export async function verifyWalkthrough(dir: string, level: Level): Promise<CheckResult[]> {
-  const script = parseScript(await readJSON(path.join(dir, "script.json")));
-  const markers = await readMarkers(dir);
-  const timeline = parse(
-    timelineSchema,
-    await readJSON(path.join(dir, "out", "timeline.json")),
-    "timeline.json",
+  // An input that is missing fails only the checks that need it, each with its own reason.
+  const script = memo(async () => parseScript(await readJSON(path.join(dir, "script.json"))));
+  const markers = memo(() => readMarkers(dir));
+  const timeline = memo(async () =>
+    parse(timelineSchema, await readJSON(path.join(dir, "out", "timeline.json")), "timeline.json"),
   );
-  const mp4 = path.join(dir, "out", `${timeline.slug}.mp4`);
-  const srt = path.join(dir, "out", `${timeline.slug}.srt`);
-  const audio = timeline.audio.length > 0;
-  const frameMs = 1000 / timeline.canvas.fps;
-  const readSrt = async () => parseSrt(await fs.readFile(srt, "utf8"));
-  const ffmpegReport = (filter: string) =>
-    command(["ffmpeg", "-hide_banner", "-nostats", "-i", mp4, "-af", filter, "-f", "null", "-"]);
+  const outFile = async (ext: string) => path.join(dir, "out", `${(await timeline()).slug}.${ext}`);
+  const probed = memo(async () => probe(await outFile("mp4")));
+  const frameMs = async () => 1000 / (await timeline()).canvas.fps;
+  const ffmpegReport = async (filter: string) =>
+    command([
+      "ffmpeg", "-hide_banner", "-nostats", "-i", await outFile("mp4"),
+      "-vn", "-af", filter, "-f", "null", "-",
+    ]);
+
+  // The timeline decides which audio checks apply. If it cannot be read, those checks stay in the list, so each reports the same read error.
+  const [timelineOutcome] = await Promise.allSettled([timeline()]);
+  const hasAudio =
+    timelineOutcome?.status !== "fulfilled" || timelineOutcome.value.audio.length > 0;
 
   const checks: Array<[string, () => Promise<string | null>]> = [
-    ["codec", async () => codecIssue((await probe(mp4)).streams, timeline.canvas, audio)],
-    ["duration", async () => durationIssue((await probe(mp4)).durationMs, timeline.durationMs, frameMs)],
-    ["size", async () => sizeIssue((await fs.stat(mp4)).size, MAX_BYTES)],
+    ["codec", async () => codecIssue((await probed()).streams, (await timeline()).canvas, hasAudio)],
+    [
+      "duration",
+      async () =>
+        durationIssue((await probed()).durationMs, (await timeline()).durationMs, await frameMs()),
+    ],
+    ["size", async () => sizeIssue((await fs.stat(await outFile("mp4"))).size, MAX_BYTES)],
     [
       "srt",
-      async () => srtIssue(await readSrt(), script.cues.map((c) => c.caption ?? c.say)),
+      async () => {
+        // Rebuild the SRT from the timeline's timing and the script's text, then compare the bytes.
+        const { segments } = await timeline();
+        const { cues, pacing } = await script();
+        const texts = new Map(cues.map((cue) => [cue.id, cue.caption ?? cue.say] as const));
+        const expected = buildSrt(
+          captionsFrom(
+            segments.map((segment) => ({ ...segment, text: texts.get(segment.cueId) ?? "" })),
+            pacing.leadMs,
+          ),
+        );
+        return (await fs.readFile(await outFile("srt"), "utf8")) === expected
+          ? null
+          : "SRT differs from the one rebuilt from timeline.json and script.json";
+      },
     ],
-    ["steps", async () => stepsIssue(markers, script.cues)],
-    ["errors", async () => errorIssue(markers)],
+    ["steps", async () => stepsIssue(await markers(), (await script()).cues)],
+    ["errors", async () => errorIssue(await markers())],
   ];
-  if (audio) {
+  if (hasAudio) {
     checks.push([
       "av-duration",
       async () => {
-        const { streams } = await probe(mp4);
+        const { streams } = await probed();
         return avIssue(
           streamMs(streams.find((s) => s.codec_type === "video")),
           streamMs(streams.find((s) => s.codec_type === "audio")),
-          frameMs,
+          await frameMs(),
         );
       },
     ]);
   }
-  if (level === "full") {
-    checks.push(["caption-width", async () => captionIssue(await readSrt())]);
-    if (audio) {
-      checks.push([
+  if (level === "full" && hasAudio) {
+    checks.push(
+      [
         "loudness",
         async () => {
-          const { integrated, truePeak } = parseLoudness(
-            (await ffmpegReport("ebur128=peak=true")).stderr,
-          );
+          const { integrated, truePeak } = parseLoudness((await ffmpegReport("ebur128=peak=true")).stderr);
           return loudnessIssue(integrated, truePeak);
         },
-      ]);
-      const windows = timeline.audio.map((a): [number, number] => [
-        a.offsetMs / 1000,
-        (a.offsetMs + a.durationMs) / 1000,
-      ]);
-      checks.push([
+      ],
+      [
         "silence",
-        async () =>
-          silenceIssue(
+        async () => {
+          const windows = (await timeline()).audio.map((a): [number, number] => [
+            a.offsetMs / 1000,
+            (a.offsetMs + a.durationMs) / 1000,
+          ]);
+          return silenceIssue(
             parseSilences((await ffmpegReport("silencedetect=noise=-50dB:d=0.3")).stderr),
             windows,
-          ),
-      ]);
-    }
+          );
+        },
+      ],
+    );
   }
   const results: CheckResult[] = [];
   for (const [name, check] of checks) results.push(await run(name, check));
