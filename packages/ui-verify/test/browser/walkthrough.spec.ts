@@ -28,6 +28,8 @@ test.describe("walkthrough", () => {
         document.body.style.background = "#0000ff";
       }),
     );
+    // The title card covers the page, so the blue frame needs time on screen first.
+    await walk.hold(600);
     await walk.step("title", () => walk.title());
     await walk.step("save", () => page.getByRole("button", { name: "Save" }).click());
     await walk.step("name", async () => {
