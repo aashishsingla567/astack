@@ -11,20 +11,9 @@ export interface SourceClipDetails {
   sourceEnd: number;
 }
 
-export interface ReplayClipDetails {
-  source: string;
-  sourceSha256?: string;
-  documentIndex: number;
-  replayStart: number;
-  replayEnd: number;
-  skippedSeconds: number;
-  frames: number;
-}
-
 export type Clip =
   | { kind: "card"; caseId: string; lines: string[] }
-  | { kind: "video"; caseId: string; input: string[]; duration: number; details: SourceClipDetails }
-  | { kind: "frames"; caseId: string; input: string[]; duration: number; details: ReplayClipDetails };
+  | { kind: "video"; caseId: string; input: string[]; duration: number; details: SourceClipDetails };
 
 const cardSeconds = 0.6;
 
@@ -57,21 +46,11 @@ export async function encodeClips(
         reviewStart: timeline,
         reviewEnd: timeline + seconds,
       });
-    } else if (clip.kind === "video") {
-      inputs.push(...clip.input);
-      seconds = clip.duration;
-      mapping.push({
-        kind: "source",
-        caseId: clip.caseId,
-        ...clip.details,
-        reviewStart: timeline,
-        reviewEnd: timeline + seconds,
-      });
     } else {
       inputs.push(...clip.input);
       seconds = clip.duration;
       mapping.push({
-        kind: "replay-render",
+        kind: "source",
         caseId: clip.caseId,
         ...clip.details,
         reviewStart: timeline,

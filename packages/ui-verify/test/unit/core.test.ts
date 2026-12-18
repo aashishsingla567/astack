@@ -91,7 +91,7 @@ test("freeze binds spec, imported helper, profile and manifest", async () => {
   // Removed profile keys fail explicitly instead of silently falling back.
   const original: unknown = JSON.parse(await fs.readFile(profile, "utf8"));
   assert.ok(isRecord(original));
-  await writeJSON(profile, { ...original, replay: { provider: "rrweb" } });
+  await writeJSON(profile, { ...original, replay: { enabled: true } });
   await assert.rejects(
     freeze(profile, manifest, path.join(root, "c2.json")),
     /delete.*`replay`|`replay`.*delete/i,

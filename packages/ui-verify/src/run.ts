@@ -189,7 +189,7 @@ export default {
     const raw: RawTestReport = await readJSON(path.join(runDir, "attempts.json"))
       .then((value) => parse(rawTestReportSchema, value, "attempts.json"))
       .catch(() => fallbackReport);
-    const summary = await reconcile(contract, raw, runDir, { runId: id });
+    const summary = await reconcile(contract, raw, runDir);
     let integrity = "unchanged";
     try {
       await verifyContract(contract);
@@ -224,18 +224,8 @@ export default {
         toolkit: "0.1.0",
         toolkitHash: hash(
           await Promise.all(
-            [
-              "run",
-              "capture",
-              "replay",
-              "replay-browser",
-              "replay-assets",
-              "reporter",
-              "supervisor",
-              "reconcile",
-            ]
+            ["run", "capture", "reporter", "supervisor", "reconcile"]
               .map((n) => `${n}${ext}`)
-              .concat("replay-notices.txt")
               .map((n) => fs.readFile(path.join(here, n))),
           ).then((parts) => Buffer.concat(parts)),
         ),

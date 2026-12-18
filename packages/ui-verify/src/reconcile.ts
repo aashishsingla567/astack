@@ -1,7 +1,6 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { command, hash } from "./core.ts";
-import { readReplayReceipt } from "./replay.ts";
 import { errorMessage, number, object, optional, parse, string, union } from "./schema.ts";
 import type {
   CaseOutcome,
@@ -9,8 +8,6 @@ import type {
   RawTestReport,
   RecordedTrace,
   RecordedVideo,
-  ReplayOptions,
-  ReplaySummary,
   TestAttempt,
 } from "./types.ts";
 
@@ -27,7 +24,6 @@ export interface ReconcileCaseSpec {
 
 export interface ReconcileContract {
   root: string;
-  profile?: { version?: number; replay?: ReplayOptions };
   manifest: { cases: ReconcileCaseSpec[] };
 }
 
@@ -38,7 +34,6 @@ export interface ReconciledCase extends ReconcileCaseSpec {
   videos: RecordedVideo[];
   traces: RecordedTrace[];
   evidenceStatus: EvidenceStatus;
-  replay?: ReplaySummary;
 }
 
 export interface ReconcileResult {
@@ -59,7 +54,6 @@ export async function reconcile(
   contract: ReconcileContract,
   raw: RawTestReport,
   runDir: string,
-  { runId = path.basename(runDir) }: { runId?: string } = {},
 ): Promise<ReconcileResult> {
   const cases: ReconciledCase[] = [];
   const issues: string[] = [];
@@ -140,57 +134,19 @@ export async function reconcile(
         reasons.push(`Trace is invalid: ${errorMessage(e)}`);
       }
     }
-    let replay: ReplaySummary | undefined;
-    if (contract.profile?.replay) {
-      const attachments =
-        attempt?.attachments?.filter((a) => a.name === "rrweb-replay") ?? [];
-      replay = {
-        provider: "rrweb",
-        status: "unavailable",
-        reason: "No replay receipt was recorded",
-      };
-      const receipt = attachments[0];
-      if (
-        receipt &&
-        attachments.length === 1 &&
-        matches.length === 1 &&
-        attempt?.file === path.resolve(contract.root, planned.file)
-      ) {
-        try {
-          replay = await readReplayReceipt(receipt, runDir, {
-            runId,
-            caseId: planned.id,
-            details: { ...planned, outcome },
-          });
-        } catch {
-          replay.reason = "Replay receipt is invalid; no links were accepted";
-        }
-      } else if (attachments.length > 1 || matches.length > 1) {
-        replay.reason = "Replay attribution is ambiguous";
-      }
-    }
-    // With rrweb the replay is the recording: its documents are the page tracks, and the
-    // video is rendered from them at packaging time.
-    let tracks = videos.length;
-    if (contract.profile?.replay && replay) {
-      tracks = replay.status === "recorded" ? (replay.documents ?? 0) : 0;
-      if (planned.evidence === "page-video" && replay.status !== "recorded")
-        reasons.push(
-          `Recording is ${replay.status}: ${replay.reason ?? "capture limit or missing flush"}`,
-        );
-    }
+    const tracks = videos.length;
     if (planned.evidence === "page-video" && tracks < (planned.minimumVideos ?? 1))
       reasons.push(
         `Recording count below planned minimum: ${tracks}/${planned.minimumVideos ?? 1}`,
       );
-    if (planned.evidence === "page-video" && !contract.profile?.replay && !traces.length) {
+    if (planned.evidence === "page-video" && !traces.length) {
       reasons.push("Trace is missing for page-video case");
     }
     const evidenceStatus: EvidenceStatus =
       planned.evidence === "none"
         ? "not-required"
         : tracks &&
-            (Boolean(contract.profile?.replay) || traces.length > 0) &&
+            traces.length > 0 &&
             !reasons.some((r) => r.startsWith("Recording") || r.startsWith("Trace"))
           ? "complete-per-page"
           : "incomplete";
@@ -202,7 +158,6 @@ export async function reconcile(
       videos,
       traces,
       evidenceStatus,
-      ...(replay ? { replay } : {}),
     });
   }
   for (const t of raw.tests ?? []) {

@@ -97,7 +97,6 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
           id: "CASE-1",
           outcome: "passed",
           evidenceStatus: "complete-per-page",
-          replay: { provider: "rrweb", status: "recorded", documents: 1, bytes: 1234 },
         },
       ],
     });
@@ -113,9 +112,7 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   const repeated = await publish(first, "https://github.com/owner/repo/pull/1");
   assert.equal(initial.commentId, repeated.commentId);
   assert.ok(
-    (await readState()).comments[0]?.body.includes(
-      "recorded; 1 documents; 1234 compressed bytes",
-    ),
+    (await readState()).comments[0]?.body.includes("Scoped capture joined into one video"),
   );
   const drift = await readState();
   drift.pr.head.sha = "new-head";
@@ -125,7 +122,6 @@ fs.writeFileSync(file,JSON.stringify(s));console.log(typeof result==='string'?re
   });
   assert.equal(candidate.status, "already-published");
   assert.ok((await readState()).comments[0]?.body.includes("Local candidate evidence"));
-  assert.ok((await readState()).comments[0]?.body.includes("Self-contained rrweb evidence"));
   drift.pr.head.sha = "abc123";
   drift.comments = (await readState()).comments;
   await writeJSON(state, drift);

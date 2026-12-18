@@ -14,12 +14,7 @@
   "scripts": {
     "typecheck": "bunx tsc --noEmit",
     "test": "bun test ./test/unit",
-    "test:browser": "bun test ./test/browser",
     "doctor": "bun run src/cli.ts doctor --self"
-  },
-  "dependencies": {
-    "rrweb": "2.2.0",
-    "rrweb-player": "2.2.0"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
