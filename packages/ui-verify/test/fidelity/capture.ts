@@ -11,8 +11,12 @@ import type { PageSpec } from "../../examples/deviations/corpus.ts";
 declare const rrweb: { record: { addCustomEvent: (tag: string, payload: unknown) => void } };
 
 export const probeTag = "fidelity-probe";
+/** Written into the recording right before a page-level `fidelityFreeze` hook runs. */
+export const freezeTag = "fidelity-freeze";
 /** Written into the recording right before a probe seeks the page's animations. */
 export const seekTag = "fidelity-seek";
+/** Written into the recording before pausing and after resuming videos during a probe. */
+export const mediaFreezeTag = "fidelity-media-freeze";
 
 export const cellRectSchema = z.strictObject({
   name: z.string(),
@@ -43,8 +47,15 @@ export const probeMarkerSchema = z.strictObject({
   dpr: z.number(),
   viewport: z.strictObject({ width: z.number(), height: z.number() }),
 });
+/** What the freeze marker writes before calling `window.fidelityFreeze`. */
+export const freezeMarkerSchema = z.strictObject({ id: z.string() });
 /** What the seek writes into the recording before it moves any animation. */
 export const seekMarkerSchema = z.strictObject({ id: z.string() });
+/** What the media-freeze marker writes before pausing and after resuming videos. */
+export const mediaFreezeMarkerSchema = z.strictObject({
+  id: z.string(),
+  phase: z.enum(["start", "end"]),
+});
 export type CellRect = z.infer<typeof cellRectSchema>;
 export type ProbePayload = z.infer<typeof probePayloadSchema>;
 export type Point = z.infer<typeof pointSchema>;
@@ -58,18 +69,18 @@ export interface ProbeShot {
   /** Two screenshots of the frozen page were byte-identical. */
   frozenIdentical: boolean;
   /**
-   * Wall-time span in which the probe itself paused and resumed videos. rrweb records
-   * those as media events; the gate removes them before rendering.
+   * How many videos the probe paused and resumed around the shot. The probe brackets the
+   * pause/resume with `mediaFreezeTag` start and end markers so the gate removes those
+   * media events by event order before rendering.
    */
-  mediaFreeze: { from: number; to: number; videos: number };
+  mediaFreeze: { videos: number };
   /**
    * The seek of CSS and Web Animations to `atMs` (see `probeScheduleMs`) and how many
-   * animations it set. The seek first writes a `seekTag` marker; the gate checks that rrweb
-   * recorded no event between that marker and the probe marker, so the seek itself changed
-   * nothing it records. Event order is used, not timestamps: the page runs on a paused fake
-   * clock, so its timestamps cannot be compared with wall time.
+   * animations it set, plus whether a page-level `fidelityFreeze` hook ran before it.
+   * Each writes a custom marker (`freezeTag` before the hook, `seekTag` before the seek)
+   * so event order separates hook writes from animation seeks without relying on clocks.
    */
-  seek: { atMs: number; animations: number };
+  seek: { atMs: number; animations: number; freezeHook: boolean };
 }
 
 export interface Capture {
@@ -82,9 +93,6 @@ export interface Capture {
 }
 
 export const captureViewport = { width: 960, height: 720 };
-
-/** rrweb emits a media event once the element fires `pause`/`play`; this covers the delay. */
-const mediaEventSlackMs = 250;
 
 /** Real milliseconds the page runs after load, with the page clock installed, before the first step. */
 export const startWaitMs = 300;
@@ -136,10 +144,16 @@ async function probe(
 ): Promise<ProbeShot> {
   const frozenAt = Date.now();
   await pauseClock(page);
-  await page.evaluate((ms) => {
-    const freeze: unknown = Reflect.get(window, "fidelityFreeze");
-    if (typeof freeze === "function") Reflect.apply(freeze, window, [ms]);
-  }, seekMs);
+  const freezeHook = await page.evaluate(
+    ({ ms, id, tag }) => {
+      const freeze: unknown = Reflect.get(window, "fidelityFreeze");
+      if (typeof freeze !== "function") return false;
+      rrweb.record.addCustomEvent(tag, { id });
+      Reflect.apply(freeze, window, [ms]);
+      return true;
+    },
+    { ms: seekMs, id, tag: freezeTag },
+  );
   // Seeking changes no DOM node, so rrweb must record nothing from the seek marker to the
   // probe marker.
   const animations = await page.evaluate(({ ms, id, tag }) => {
@@ -157,17 +171,27 @@ async function probe(
     for (const animation of found) animation.currentTime = ms;
     return found.size;
   }, { ms: seekMs, id, tag: seekTag });
-  const mediaFrom = Date.now();
-  const paused = await page.evaluateHandle(() => {
-    const list: HTMLVideoElement[] = [];
-    for (const video of document.querySelectorAll("video")) {
-      if (!video.paused) {
-        video.pause();
-        list.push(video);
+  const paused = await page.evaluateHandle(
+    async ({ id, tag }) => {
+      const list: HTMLVideoElement[] = [];
+      for (const video of document.querySelectorAll("video")) {
+        if (!video.paused) list.push(video);
       }
-    }
-    return list;
-  });
+      if (list.length > 0) {
+        rrweb.record.addCustomEvent(tag, { id, phase: "start" });
+      }
+      const waiters = list.map((video) => {
+        const pausedEvent = new Promise<void>((resolve) => {
+          video.addEventListener("pause", () => resolve(), { once: true });
+        });
+        video.pause();
+        return pausedEvent;
+      });
+      await Promise.all(waiters);
+      return list;
+    },
+    { id, tag: mediaFreezeTag },
+  );
   const wallTime = Date.now();
   const raw = await page.evaluate(
     ({ id, dpr, tag }) => {
@@ -273,12 +297,24 @@ async function probe(
   const options = { type: "png", scale: "device", animations: "allow", caret: "hide" } as const;
   const first = await page.screenshot(options);
   const second = await page.screenshot(options);
-  const videos = await paused.evaluate((list) => {
-    for (const video of list) void video.play();
-    return list.length;
-  });
+  const videos = await paused.evaluate(
+    async (list, { id, tag }) => {
+      if (list.length === 0) return 0;
+      await Promise.all(
+        list.map(async (video) => {
+          const playedEvent = new Promise<void>((resolve) => {
+            video.addEventListener("play", () => resolve(), { once: true });
+          });
+          await video.play();
+          await playedEvent;
+        }),
+      );
+      rrweb.record.addCustomEvent(tag, { id, phase: "end" });
+      return list.length;
+    },
+    { id, tag: mediaFreezeTag },
+  );
   await paused.dispose();
-  const mediaTo = Date.now() + mediaEventSlackMs;
   await page.evaluate(() => {
     const resume: unknown = Reflect.get(window, "fidelityResume");
     if (typeof resume === "function") Reflect.apply(resume, window, []);
@@ -292,8 +328,8 @@ async function probe(
     payload,
     png: first,
     frozenIdentical: first.equals(second),
-    mediaFreeze: { from: mediaFrom, to: mediaTo, videos },
-    seek: { atMs: seekMs, animations },
+    mediaFreeze: { videos },
+    seek: { atMs: seekMs, animations, freezeHook },
   };
 }
 

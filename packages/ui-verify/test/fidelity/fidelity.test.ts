@@ -6,14 +6,14 @@ import path from "node:path";
 import { PNG } from "pngjs";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, readJSON } from "../../src/proc.ts";
+import { isRecord } from "../../src/util.ts";
 import { launchChromium } from "../../src/project.ts";
 import { renderPageDocument } from "../../src/render/page.ts";
 import { EventType } from "../../src/rrweb-events.ts";
-import { parse, z, type ReplayDocument, type RrwebEvent } from "../../src/schemas.ts";
-import { isRecord } from "../../src/util.ts";
-import { corpus, type CellClass, type CellSpec, type PageSpec, type StreamCheck } from "../../examples/deviations/corpus.ts";
+import { parse, type ReplayDocument, type RrwebEvent } from "../../src/schemas.ts";
+import { corpus, type CellSpec, type PageSpec, type StreamCheck } from "../../examples/deviations/corpus.ts";
 import { startCorpusServers } from "../../examples/deviations/server.ts";
-import { capturePage, probeMarkerSchema, probeTag, seekMarkerSchema, seekTag, type Capture, type CellRect } from "./capture.ts";
+import { capturePage, probeTag, seekMarkerSchema, seekTag, type Capture, type CellRect } from "./capture.ts";
 import {
   bytesTolerance,
   crop,
@@ -28,165 +28,56 @@ import {
   passRatio,
   pointerTolerancePx,
   ratchet,
-  ratchetBound,
   upscale,
   type Image,
-  type MatchMode,
 } from "./compare.ts";
 import { openRenderer, productionRenderOptions, renderDpr, type Renderer } from "./render.ts";
+import {
+  applies,
+  cellKey,
+  compareRecordings,
+  compareWithBaseline,
+  dprKey,
+  dprs,
+  evaluateFreezeHookControls,
+  fromDpr1,
+  markerIndexById,
+  modeOf,
+  nonCustomEventsBetween,
+  observe,
+  observePages,
+  previousSchema,
+  probeEvents,
+  rowKey,
+  sameKinds,
+  thresholdsSchema,
+  withoutProbeMedia,
+  type CellBaseline,
+  type Control,
+  type DprKey,
+  type Metric,
+  type Observed,
+  type ProbeEvent,
+  type Row,
+  type RowKind,
+  type Run,
+  type Thresholds,
+} from "./rules.ts";
 
 const packageRoot = path.resolve(import.meta.dir, "../..");
 const corpusDir = path.join(packageRoot, "examples/deviations");
 const thresholdsFile = path.join(corpusDir, "thresholds.json");
 const outDir = path.join(packageRoot, ".ui-verify/fidelity");
-const dprs = [1, 2] as const;
-type DprKey = "dpr1" | "dpr2";
-const dprKey = (dpr: number): DprKey => (dpr === 2 ? "dpr2" : "dpr1");
 const updating = process.env.FIDELITY_UPDATE === "1";
 const allowRegress = process.env.FIDELITY_ALLOW_REGRESS === "1";
 
-/**
- * What one row measures.
- * - pixels: the verdict comparison, at the replay's DPR.
- * - blur: DPR-2 sharpness, the real page against the replay scaled up. Ratcheted, but it
- *   does not decide the cell verdict.
- * - stream: the rrweb data under the cell carries the cell's values.
- * - cursor: the replay cursor against the real pointer, in CSS pixels.
- */
-type Metric = "pixels" | "blur" | "stream" | "cursor";
-/**
- * Why a row failed, or `ok`. `truncated` means the probe came after the point where the
- * recorder stopped and reported that it hit its cap; `marker-missing` means the marker is
- * gone without such a report.
- */
-const rowKind = z.enum(["ok", "diff", "blur", "stream", "cursor", "truncated", "marker-missing", "no-snapshot", "outside-frame", "unsettled", "n/a"]);
-type RowKind = z.infer<typeof rowKind>;
-
-interface Row {
-  page: string;
-  dpr: number;
-  probe: string;
-  cell: string;
-  class: CellClass;
-  metric: Metric;
-  /** Diff ratio for pixels and blur, distance in CSS pixels for cursor, null otherwise. */
-  value: number | null;
-  lagMs: number | null;
-  kind: RowKind;
-  reason: string;
-}
-interface Control {
-  name: string;
-  page: string;
-  dpr: number;
-  verdict: "pass" | "fail";
-  detail: string;
-}
-
-/**
- * Every kind the row showed across the baseline runs, sorted, and its highest value. A row
- * with more than one kind is unstable.
- */
-const rowBaselineSchema = z.strictObject({
-  kinds: z.array(rowKind),
-  value: z.number().nullable(),
-});
-const cellBaselineSchema = z.strictObject({
-  verdict: z.enum(["pass", "known-gap", "n/a"]),
-  reason: z.string(),
-  maxLagMs: z.number().nullable(),
-  rows: z.record(z.string(), rowBaselineSchema),
-});
-/**
- * Per page and DPR: the earliest probe, by index, that the recorder's cap cut off in any
- * baseline run (null when no run was cut), and the most bytes any run recorded.
- */
-const pageBaselineSchema = z.strictObject({
-  earliestCut: z.number().nullable(),
-  bytes: z.number(),
-});
-const thresholdsSchema = z.strictObject({
-  version: z.literal(4),
-  pages: z.record(z.string(), z.strictObject({ dpr1: pageBaselineSchema, dpr2: pageBaselineSchema })),
-  cells: z.record(
-    z.string(),
-    z.strictObject({
-      class: z.enum(["static", "temporal", "data", "pointer"]),
-      dpr1: cellBaselineSchema,
-      dpr2: cellBaselineSchema,
-    }),
-  ),
-});
-/** The previous baseline, readable from this and the earlier format, to print what changed. */
-const previousCellSchema = z.object({
-  verdict: z.string(),
-  rows: z.record(z.string(), z.object({ kind: z.string().optional(), kinds: z.array(z.string()).optional(), value: z.number().nullable() })),
-});
-const previousSchema = z.object({
-  cells: z.record(z.string(), z.object({ dpr1: previousCellSchema, dpr2: previousCellSchema })),
-});
-type RowBaseline = z.infer<typeof rowBaselineSchema>;
-type PageBaseline = z.infer<typeof pageBaselineSchema>;
-type CellBaseline = z.infer<typeof cellBaselineSchema>;
-type Thresholds = z.infer<typeof thresholdsSchema>;
-
-interface ProbeEvent {
-  documentIndex: number;
-  /** Position of the marker in its document's events. */
-  eventIndex: number;
-  timestamp: number;
-  dpr: number;
-}
-
-/** Where each probe's seek marker sits: document and position in its events. */
-function seekEvents(docs: ReplayDocument[]): Map<string, { documentIndex: number; eventIndex: number }> {
-  const found = new Map<string, { documentIndex: number; eventIndex: number }>();
-  for (const [documentIndex, doc] of docs.entries()) {
-    for (const [eventIndex, event] of doc.events.entries()) {
-      if (event.type !== EventType.Custom || !isRecord(event.data)) continue;
-      if (event.data.tag !== seekTag) continue;
-      const marker = parse(seekMarkerSchema, event.data.payload, "seek marker");
-      found.set(marker.id, { documentIndex, eventIndex });
-    }
-  }
-  return found;
-}
-
-function probeEvents(docs: ReplayDocument[]): Map<string, ProbeEvent> {
-  const found = new Map<string, ProbeEvent>();
-  for (const [documentIndex, doc] of docs.entries()) {
-    for (const [eventIndex, event] of doc.events.entries()) {
-      if (event.type !== EventType.Custom || !isRecord(event.data)) continue;
-      if (event.data.tag !== probeTag) continue;
-      const marker = parse(probeMarkerSchema, event.data.payload, "probe marker");
-      found.set(marker.id, { documentIndex, eventIndex, timestamp: event.timestamp, dpr: marker.dpr });
-    }
-  }
-  return found;
-}
-
 const percent = (ratio: number) => `${(ratio * 100).toFixed(2)}%`;
-const rowKey = (row: Pick<Row, "probe" | "metric">) => `${row.probe}/${row.metric}`;
-const cellKey = (page: string, cell: string) => `${page}/${cell}`;
 
 function cellSpec(page: PageSpec, name: string): CellSpec {
   const cell = page.cells.find((c) => c.name === name);
   if (!cell) throw new Error(`${page.name}: cell ${name} is on the page but not in corpus.ts`);
   return cell;
 }
-
-const applies = (cell: CellSpec, dpr: number) => !cell.dprs || cell.dprs.includes(dpr);
-const textual = (cell: CellSpec) => cell.class === "data" || cell.text === true;
-/**
- * At DPR 2 the replay renders at DPR 1, and a DPR-2 glyph box-filtered down never equals a
- * DPR-1 glyph: even in loose mode the right text measures about 5%, as much as one wrong
- * character. So a text or data cell that also exists at DPR 1 takes its DPR-2 verdict
- * against the DPR-1 real capture of the same page and probe, in strict mode. Every other
- * cell compares with its DPR-2 real cell box-filtered down, in loose mode.
- */
-const fromDpr1 = (cell: CellSpec, dpr: number) => dpr !== 1 && textual(cell) && applies(cell, 1);
-const modeOf = (cell: CellSpec, dpr: number): MatchMode =>
-  textual(cell) && (dpr === 1 || fromDpr1(cell, dpr)) ? "strict" : "loose";
 
 /** The DPR-1 real screenshot and cell rects of each probe, keyed by probe id. */
 type Reference = Map<string, { image: Image; cells: CellRect[] }>;
@@ -202,34 +93,6 @@ async function generateVideo(dir: string): Promise<void> {
     file,
   ]);
   if (result.code !== 0) throw new Error(`ffmpeg could not create the VP9 clip: ${result.stderr}`);
-}
-
-const mediaSource = 7;
-const mediaPlay = 0;
-const mediaPause = 1;
-
-/**
- * Removes the play and pause events the probe itself caused, so a replay that later
- * learns to play video cannot match a frozen frame only because the probe paused it.
- */
-function withoutProbeMedia(capture: Capture): { docs: ReplayDocument[]; pauses: number; plays: number } {
-  let pauses = 0;
-  let plays = 0;
-  const windows = capture.shots.map((shot) => shot.mediaFreeze).filter((w) => w.videos > 0);
-  const docs = capture.recording.documents.map((doc) => ({
-    ...doc,
-    events: doc.events.filter((event) => {
-      if (event.type !== EventType.IncrementalSnapshot || !isRecord(event.data)) return true;
-      if (event.data.source !== mediaSource) return true;
-      const type = event.data.type;
-      if (type !== mediaPlay && type !== mediaPause) return true;
-      if (!windows.some((w) => event.timestamp >= w.from && event.timestamp <= w.to)) return true;
-      if (type === mediaPause) pauses++;
-      else plays++;
-      return false;
-    }),
-  }));
-  return { docs, pauses, plays };
 }
 
 interface StreamFacts {
@@ -376,8 +239,12 @@ async function judge(
     previous = { timestamp: event.timestamp, wall: shot.wallTime };
   }
   // Control: seeking CSS and Web Animations to the probe's scheduled time changes no DOM
-  // node, so rrweb records no event between the seek marker and the probe marker.
-  const seeks = seekEvents(docs);
+  // node, so rrweb records no event between the seek marker and the probe marker. Events
+  // caused by page-level `fidelityFreeze` hooks are reported separately under `freeze-hook-events`.
+  const seeks = markerIndexById(docs, seekTag, seekMarkerSchema, "seek marker");
+  for (const item of evaluateFreezeHookControls(docs, capture.shots, probes, seeks)) {
+    control(item.name, item.ok, item.detail);
+  }
   for (const shot of capture.shots) {
     const marker = probes.get(shot.id);
     if (shot.seek.animations === 0 || !marker) continue;
@@ -390,14 +257,11 @@ async function judge(
       );
       continue;
     }
-    const recorded = (docs[marker.documentIndex]?.events ?? [])
-      .slice(seek.eventIndex + 1, marker.eventIndex)
-      .filter((e) => e.type !== EventType.Custom);
-    const described = recorded.map((e) => `type ${e.type} ${JSON.stringify(e.data ?? null).slice(0, 300)}`);
+    const described = nonCustomEventsBetween(docs[marker.documentIndex], seek.eventIndex, marker.eventIndex);
     control(
       "animation-seek-records-nothing",
-      recorded.length === 0,
-      `${shot.id}: ${shot.seek.animations} animation(s) sought to ${shot.seek.atMs} ms; rrweb recorded ${recorded.length} event(s) between the seek and the marker${described.length ? `: ${described.join("; ")}` : ""}`,
+      described.length === 0,
+      `${shot.id}: ${shot.seek.animations} animation(s) sought to ${shot.seek.atMs} ms; rrweb recorded ${described.length} event(s) between the seek and the marker${described.length ? `: ${described.join("; ")}` : ""}`,
     );
   }
   const mediaTimes = new Map<string, number>();
@@ -716,15 +580,6 @@ async function judge(
   }
 }
 
-interface Run {
-  rows: Row[];
-  controls: Control[];
-  /** `page/dprN` for every capture whose recorder reported that it hit its cap. */
-  truncated: Set<string>;
-  /** Per `page/dprN`: the index of the first probe the cap cut off (null if none) and the bytes recorded. */
-  recordings: Map<string, { cutAt: number | null; bytes: number }>;
-}
-
 /** Bytes of the recorded events, counted as the recorder counts them against its cap. */
 const recordedBytes = (capture: Capture): number =>
   capture.recording.documents.reduce(
@@ -811,8 +666,8 @@ async function checkUnsettledProbeControl(
         wallTime: 10,
         png: PNG.sync.write(new PNG({ width: 320, height: 240 })),
         frozenIdentical: true,
-        mediaFreeze: { from: 0, to: 0, videos: 0 },
-        seek: { atMs: 10, animations: 0 },
+        mediaFreeze: { videos: 0 },
+        seek: { atMs: 10, animations: 0, freezeHook: false },
         payload: {
           id: "p1",
           dpr: 1,
@@ -1000,203 +855,17 @@ async function runCorpus(label: string): Promise<Run> {
       run.controls.push({ name: "animation-seek-records-nothing", page: "motion", dpr, verdict: "fail", detail: "no probe sought an animation" });
     }
   }
+  for (const pageName of ["canvas", "charts"] as const) {
+    for (const dpr of dprs) {
+      if (!run.controls.some((c) => c.name === "freeze-hook-events" && c.page === pageName && c.dpr === dpr)) {
+        run.controls.push({ name: "freeze-hook-events", page: pageName, dpr, verdict: "fail", detail: "no probe ran the freeze hook" });
+      }
+    }
+  }
   if (!run.controls.some((c) => c.name === "dpr2-real-matches-dpr1-reference" && c.page === "data")) {
     run.controls.push({ name: "dpr2-real-matches-dpr1-reference", page: "data", dpr: 2, verdict: "fail", detail: "did not run" });
   }
   return run;
-}
-
-type Observed = Map<string, { class: CellClass; perDpr: Map<DprKey, CellBaseline> }>;
-
-/** Rows whose value is a measurement: a diff ratio or a cursor distance. */
-const measuredKinds: readonly RowKind[] = ["diff", "blur", "cursor"];
-const sameKinds = (row: RowBaseline, kind: RowKind) => row.kinds.length === 1 && row.kinds[0] === kind;
-
-/**
- * Per cell and DPR: every row with the set of kinds it showed across the runs given and its
- * highest value, and the cell verdict. A row is unstable when it showed more than one kind,
- * that is when its kind differs between runs or its values lie on both sides of the limit;
- * identical values near the limit stay one kind. On a page and DPR where the recorder
- * reported truncation in any run, every probe row also gets `truncated`, because a faster
- * host hits the cap earlier. The verdict ignores blur rows; it is `pass` only when every
- * other row is ok (or n/a) in every run. A row missing from some runs is a problem.
- */
-function observe(runs: Run[], problems: string[]): Observed {
-  const cells: Observed = new Map();
-  for (const page of corpus) {
-    for (const cell of page.cells) {
-      const perDpr = new Map<DprKey, CellBaseline>();
-      for (const dpr of dprs) {
-        const cut = runs.some((run) => run.truncated.has(`${page.name}/${dprKey(dpr)}`));
-        const mine = runs.map((run) => run.rows.filter((r) => r.page === page.name && r.cell === cell.name && r.dpr === dpr));
-        const keys = new Set(mine.flat().map(rowKey));
-        const merged: Record<string, RowBaseline> = {};
-        for (const key of [...keys].sort()) {
-          const found = mine.flatMap((rows) => rows.filter((r) => rowKey(r) === key));
-          if (found.length !== runs.length) {
-            problems.push(`${cellKey(page.name, cell.name)} dpr${dpr} ${key}: measured in ${found.length} of ${runs.length} runs`);
-          }
-          const kinds = new Set(found.map((r) => r.kind));
-          // An unsettled frame is never a baseline kind: it fails check and update runs alike.
-          const unsettled = found.find((r) => r.kind === "unsettled");
-          if (unsettled) {
-            problems.push(`${cellKey(page.name, cell.name)} dpr${dpr} ${key}: unsettled frame (${unsettled.reason})`);
-          }
-          if (cut && !key.endsWith("/stream") && !kinds.has("n/a")) kinds.add("truncated");
-          const values = found.flatMap((r) => (r.value !== null ? [r.value] : []));
-          merged[key] = { kinds: [...kinds].sort(), value: values.length ? Math.max(...values) : null };
-        }
-        const verdictRows = Object.entries(merged).filter(([key]) => !key.endsWith("/blur"));
-        const failing = verdictRows.filter(([, r]) => !sameKinds(r, "ok") && !sameKinds(r, "n/a"));
-        const lags = mine.flat().flatMap((r) => (r.kind === "ok" && r.metric === "pixels" && r.lagMs !== null ? [r.lagMs] : []));
-        const first = failing[0];
-        const firstRow = first ? mine.flat().find((r) => rowKey(r) === first[0] && r.kind !== "ok") : undefined;
-        perDpr.set(dprKey(dpr), {
-          verdict: !applies(cell, dpr) ? "n/a" : verdictRows.length && !failing.length ? "pass" : "known-gap",
-          reason: !applies(cell, dpr)
-            ? `only meaningful at DPR ${cell.dprs?.join(", ")}`
-            : !verdictRows.length
-              ? "no probe measured the cell"
-              : first
-                ? `${failing.length}/${verdictRows.length} rows fail; ${first[0]}: ${first[1].kinds.length > 1 ? `kind differs between runs (${first[1].kinds.join(", ")})` : firstRow?.reason ?? first[1].kinds.join(", ")}`
-                : "",
-          maxLagMs: lags.length ? Math.max(...lags) : null,
-          rows: merged,
-        });
-      }
-      cells.set(cellKey(page.name, cell.name), { class: cell.class, perDpr });
-    }
-  }
-  return cells;
-}
-
-/** Per page and DPR, across the runs given: the earliest cut probe and the most bytes recorded. */
-function observePages(runs: Run[], problems: string[]): Thresholds["pages"] {
-  const pages: Thresholds["pages"] = {};
-  for (const page of corpus) {
-    const perDpr = (dpr: number): PageBaseline => {
-      const found = runs.flatMap((run) => {
-        const recording = run.recordings.get(`${page.name}/${dprKey(dpr)}`);
-        return recording ? [recording] : [];
-      });
-      if (found.length !== runs.length) problems.push(`${page.name} dpr${dpr}: recorded in ${found.length} of ${runs.length} runs`);
-      const cuts = found.flatMap((r) => (r.cutAt === null ? [] : [r.cutAt]));
-      return { earliestCut: cuts.length ? Math.min(...cuts) : null, bytes: Math.max(0, ...found.map((r) => r.bytes)) };
-    };
-    pages[page.name] = { dpr1: perDpr(1), dpr2: perDpr(2) };
-  }
-  return pages;
-}
-
-/**
- * Holds each recording to its baseline. A capture the cap cuts off more than one probe
- * earlier than the earliest cut of any baseline run, or one that records more than
- * `bytesTolerance` above the largest baseline run, means the recorder now spends more
- * bytes on the same page. Without this, a cut probe's rows read `truncated` and pass.
- */
-function compareRecordings(pages: Thresholds["pages"], thresholds: Thresholds): string[] {
-  const failures: string[] = [];
-  for (const [name, page] of Object.entries(pages)) {
-    const expected = thresholds.pages[name];
-    if (!expected) {
-      failures.push(`${name}: recording missing from thresholds.json`);
-      continue;
-    }
-    for (const dpr of ["dpr1", "dpr2"] as const) {
-      const got = page[dpr];
-      const want = expected[dpr];
-      if (got.earliestCut !== null) {
-        const allowed = want.earliestCut === null ? null : want.earliestCut - 1;
-        if (allowed === null || got.earliestCut < allowed) {
-          failures.push(
-            `${name} ${dpr}: recorder cap cut probe index ${got.earliestCut}; baseline runs ${want.earliestCut === null ? "were never cut" : `cut no earlier than index ${want.earliestCut}`} (one probe of margin)`,
-          );
-        }
-      }
-      const bound = Math.round(want.bytes * (1 + bytesTolerance));
-      if (got.bytes > bound) {
-        failures.push(`${name} ${dpr}: recorded ${got.bytes} bytes, above ${bound} (baseline ${want.bytes} + ${bytesTolerance * 100}%)`);
-      }
-    }
-  }
-  return failures;
-}
-
-/** Compares one run with the stored baseline, row by row. */
-function compareWithBaseline(observed: Observed, thresholds: Thresholds): string[] {
-  const failures: string[] = [];
-  for (const key of Object.keys(thresholds.cells)) {
-    if (!observed.has(key)) failures.push(`${key}: in thresholds.json but not in the corpus`);
-  }
-  for (const [key, cell] of observed) {
-    const expected = thresholds.cells[key];
-    if (!expected) {
-      failures.push(`${key}: missing from thresholds.json`);
-      continue;
-    }
-    if (expected.class !== cell.class) failures.push(`${key}: class ${cell.class}, thresholds say ${expected.class}`);
-    const temporal = cell.class === "temporal";
-    for (const [dpr, result] of cell.perDpr) {
-      const want = expected[dpr];
-      for (const rowName of Object.keys(want.rows)) {
-        if (!result.rows[rowName]) failures.push(`${key} ${dpr} ${rowName}: row in thresholds.json was not measured`);
-      }
-      for (const [rowName, got] of Object.entries(result.rows)) {
-        const base = want.rows[rowName];
-        const where = `${key} ${dpr} ${rowName}`;
-        if (!base) {
-          failures.push(`${where}: new row (${got.kinds.join(", ")}); rerun with FIDELITY_UPDATE=1`);
-          continue;
-        }
-        // A row the recorder's cap cut off in every baseline run has nothing to hold a
-        // slower host's measurement to; the truncation control still checks the cap.
-        const neverMeasured = sameKinds(base, "truncated");
-        const unseen = got.kinds.filter((kind) => !base.kinds.includes(kind));
-        // A temporal row that only ever failed with a measurement (diff or blur) and now
-        // passes is judged with its cell below: one row passing can be the phase.
-        const failedOnly = base.kinds.every((kind) => measuredKinds.includes(kind));
-        if (temporal && failedOnly && unseen.length && unseen.every((kind) => kind === "ok")) continue;
-        if (unseen.length && !neverMeasured) {
-          const kind = unseen.join(", ");
-          failures.push(
-            sameKinds(base, "ok")
-              ? `${where}: regressed: ${kind} (${got.value ?? "no value"})`
-              : unseen.includes("ok")
-                ? `${where}: known gap now passes; rerun with FIDELITY_UPDATE=1 to keep the gain`
-                : `${where}: kind ${kind} not seen in the baseline runs (${base.kinds.join(", ")})`,
-          );
-          continue;
-        }
-        if (!got.kinds.some((kind) => measuredKinds.includes(kind)) || got.value === null) continue;
-        const metric = rowName.endsWith("/cursor") ? "cursor" : rowName.endsWith("/blur") ? "blur" : "pixels";
-        // A stable ok row is held to its own value. A failing row of a temporal cell, stable
-        // or not, can move with animation phase if a page leaves any phase to host speed,
-        // so it is held to the cell's highest baseline value for that metric instead.
-        const ceiling =
-          temporal && (base.kinds.length > 1 || failedOnly)
-            ? Math.max(...Object.entries(want.rows).flatMap(([name, r]) => (name.endsWith(`/${metric}`) && r.value !== null ? [r.value] : [])))
-            : base.value;
-        if (ceiling !== null && Number.isFinite(ceiling) && got.value > ratchetBound(ceiling, metric)) {
-          failures.push(`${where}: rose from ${ceiling} to ${got.value} (bound ${ratchetBound(ceiling, metric).toFixed(5)})`);
-        }
-      }
-      // A gap→pass gain is reported above, per row: a row that never passed in the baseline
-      // runs and now passes reads "known gap now passes". In a temporal cell a row that only
-      // ever failed with a measurement is skipped there, and the gain counts once the whole
-      // cell passes. A cell with a row that passed in some baseline run and failed in another
-      // can pass by chance, so it is not reported.
-      const byChance = Object.entries(want.rows).some(([name, r]) => !name.endsWith("/blur") && r.kinds.length > 1 && r.kinds.includes("ok"));
-      if (temporal && want.verdict === "known-gap" && result.verdict === "pass" && !byChance) {
-        failures.push(`${key} ${dpr}: known gap now passes; rerun with FIDELITY_UPDATE=1 to keep the gain`);
-      }
-      const lag = result.maxLagMs;
-      // Lag is held only where the cell passes; in a known-gap cell an ok row is chance.
-      if (want.verdict === "pass" && lag !== null && want.maxLagMs !== null && lag > want.maxLagMs + lagToleranceMs) {
-        failures.push(`${key} ${dpr}: replay lag rose from ${want.maxLagMs} ms to ${lag} ms (tolerance ${lagToleranceMs} ms)`);
-      }
-    }
-  }
-  return failures;
 }
 
 function summary(observed: Observed): Record<string, Record<DprKey, Record<CellBaseline["verdict"], number>>> {

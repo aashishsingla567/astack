@@ -21,7 +21,8 @@
 <script>
   // The animated charts change data when the gate calls `fidelityUpdateCharts()` before a
   // probe, never on a timer. Both animations end well inside the probe's settle time
-  // (corpus.ts), so every probe sees the same settled bars on any host.
+  // (corpus.ts), so these cells measure settled post-update bars on any host rather than
+  // mid-update frames (which vary across runs because ECharts ticks on rAF).
   const data = [12, 30, 21, 44, 17];
   function option(animated, values) {
     return {

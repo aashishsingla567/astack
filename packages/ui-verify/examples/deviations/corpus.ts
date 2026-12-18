@@ -96,15 +96,19 @@ export const corpus: PageSpec[] = [
     cells: [
       staticCell,
       { name: "echarts-canvas-static", class: "static" },
+      // Measures settled post-update bars after fidelityUpdateCharts() finishes (not mid-update frames).
       { name: "echarts-canvas-animated", class: "temporal" },
       { name: "echarts-svg-static", class: "static" },
+      // Measures settled post-update bars after fidelityUpdateCharts() finishes (not mid-update frames).
       { name: "echarts-svg-animated", class: "temporal" },
       { name: "lottie-svg", class: "temporal" },
       { name: "lottie-canvas", class: "temporal" },
     ],
     // Every probe lands after the echarts animation it follows has ended, so host speed
     // cannot move a bar: p1 waits 2 s for the 1 s initial animation, and each later probe
-    // starts a 300 ms update and waits 900 ms (pages/charts.html).
+    // starts a 300 ms update and waits 900 ms (pages/charts.html). Probing mid-update is
+    // non-deterministic across runs even inside the 33 ms lag window; frame-by-frame
+    // mutation replay is covered by motion/raf-style and stream/svg-stream instead.
     probes: timed(5, 900, 2000).map((step, i) => (i === 0 ? step : { ...step, act: updateCharts })),
   },
   {
