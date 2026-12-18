@@ -295,10 +295,10 @@ export function createBlobRewritePlugin(
   const EVENT_INCREMENTAL = 3;
   const EVENT_CUSTOM = 5;
   const SOURCE_MUTATION = 0;
-  const SOURCE_FONT = 8;
-  const SOURCE_STYLESHEET_RULE = 10;
-  const SOURCE_ADOPTED_STYLESHEET = 11;
-  const SOURCE_STYLE_DECLARATION = 12;
+  const SOURCE_STYLESHEET_RULE = 8;
+  const SOURCE_FONT = 10;
+  const SOURCE_STYLE_DECLARATION = 13;
+  const SOURCE_ADOPTED_STYLESHEET = 15;
   const NODE_ELEMENT = 2;
   const NODE_TEXT = 3;
   const baseOrigin = blobOrigin.replace(/\/+$/, "");

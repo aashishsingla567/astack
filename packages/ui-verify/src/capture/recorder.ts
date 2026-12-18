@@ -313,7 +313,7 @@ export function installRecorder() {
       ignoreClass,
       inlineStylesheet: true,
       recordCanvas: false,
-      collectFonts: false,
+      collectFonts: true,
       recordAfter: "DOMContentLoaded",
       sampling: { mousemove: 100, scroll: 150 },
     } satisfies recordOptions<eventWithTime>;

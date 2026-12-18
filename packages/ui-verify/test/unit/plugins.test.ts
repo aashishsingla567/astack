@@ -1,5 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
+import { IncrementalSource } from "rrweb";
 import {
   createBlobRewritePlugin,
   createCanvasTouchedPlugin,
@@ -295,7 +296,7 @@ test("blobRewrite plugin rewrites blob URLs across attributes, srcset, inline/ad
       type: 3,
       timestamp: 1020,
       data: {
-        source: 8,
+        source: IncrementalSource.Font,
         family: "BlobFont",
         buffer: false,
         fontSource: `url(${blob2})`,
@@ -305,7 +306,7 @@ test("blobRewrite plugin rewrites blob URLs across attributes, srcset, inline/ad
       type: 3,
       timestamp: 1030,
       data: {
-        source: 10,
+        source: IncrementalSource.StyleSheetRule,
         id: 3,
         adds: [{ rule: `.dyn{background:url('${blob1}')}` }],
       },
@@ -314,7 +315,7 @@ test("blobRewrite plugin rewrites blob URLs across attributes, srcset, inline/ad
       type: 3,
       timestamp: 1040,
       data: {
-        source: 11,
+        source: IncrementalSource.AdoptedStyleSheet,
         id: 1,
         styles: [{ styleId: 1, rules: [{ rule: `.adopted{content:url(${blob1})}` }] }],
       },
@@ -323,7 +324,7 @@ test("blobRewrite plugin rewrites blob URLs across attributes, srcset, inline/ad
       type: 3,
       timestamp: 1050,
       data: {
-        source: 12,
+        source: IncrementalSource.StyleDeclaration,
         id: 3,
         index: [0],
         set: { property: "background-image", value: `url(${blob1})` },

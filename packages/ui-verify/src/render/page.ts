@@ -128,6 +128,35 @@ function installRenderPageRuntime(
   const canvasTouched = makeCanvasTouched();
   const blobRewrite = makeBlobRewrite(blobOrigin);
 
+  // Blink intermittently fails to rasterize a FontFace constructed in the parent window and
+  // added into the replay iframe's FontFaceSet; construct FontFaces in the replay iframe realm.
+  const NativeFontFace = window.FontFace;
+  if (typeof NativeFontFace === "function") {
+    window.FontFace = new Proxy(NativeFontFace, {
+      construct(target, args) {
+        const iframe = replayerRoot.querySelector("iframe");
+        const FrameFontFace = iframe?.contentWindow?.FontFace ?? target;
+        const family = typeof args[0] === "string" ? args[0] : String(args[0]);
+        const source: unknown = args[1];
+        let fontSource: string | ArrayBuffer | Uint8Array<ArrayBuffer>;
+        if (typeof source === "string" || source instanceof ArrayBuffer) {
+          fontSource = source;
+        } else if (ArrayBuffer.isView(source)) {
+          const copy = new Uint8Array(new ArrayBuffer(source.byteLength));
+          copy.set(new Uint8Array(source.buffer, source.byteOffset, source.byteLength));
+          fontSource = copy;
+        } else {
+          fontSource = String(source);
+        }
+        const descriptors: unknown = args[2];
+        if (descriptors !== undefined && typeof descriptors === "object" && descriptors !== null) {
+          return new FrameFontFace(family, fontSource, descriptors);
+        }
+        return new FrameFontFace(family, fontSource);
+      },
+    });
+  }
+
   let replayer: Replayer | null = null;
   let firstSnapshotOffsetMs = 0;
   let currentTotalMs = 0;
@@ -382,6 +411,9 @@ function installRenderPageRuntime(
         collectDocuments(replayer?.iframe.contentDocument, docs);
 
         phase = "fonts.ready";
+        for (const doc of docs) {
+          doc.documentElement?.getBoundingClientRect();
+        }
         await Promise.all(docs.map((doc) => (doc.fonts ? doc.fonts.ready : Promise.resolve())));
         if (timedOut) return { settled: false, reason: `${phase} timed out after ${timeoutMs}ms` };
 
@@ -446,6 +478,14 @@ function installRenderPageRuntime(
         } else {
           phase = "animation frame";
           await nextAnimationFrame();
+        }
+        if (!timedOut && docs.some((doc) => doc.fonts && doc.fonts.status === "loading")) {
+          phase = "fonts.ready";
+          await Promise.all(docs.map((doc) => (doc.fonts ? doc.fonts.ready : Promise.resolve())));
+          if (!timedOut) {
+            phase = "animation frame";
+            await nextAnimationFrame();
+          }
         }
         return timedOut
           ? { settled: false, reason: `${phase} timed out after ${timeoutMs}ms` }

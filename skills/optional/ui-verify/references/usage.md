@@ -85,7 +85,7 @@ test("saves the amount", async ({ page }) => {
 });
 ```
 
-`contextOptions` and `context` extend Playwright's built-in fixtures in terms of themselves so `deviceScaleFactor`, `colorScheme`, `locale`, `timezoneId`, `storageState`, and `userAgent` from your project config are preserved. Case identity defaults to a slug of `titlePath` plus a hash of `testInfo.testId`, and can be overridden with `{ annotation: { type: "case", description: "CASE-ID" } }`.
+`contextOptions` and `context` extend Playwright's built-in fixtures in terms of themselves so `deviceScaleFactor`, `colorScheme`, `locale`, `timezoneId`, `storageState`, and `userAgent` from your project config are preserved. `contextOptions` also enables `bypassCSP: true` and `recordHar` (`content: "attach"`, `mode: "full"`) per case bundle, while `context` records `bypassCSP` into `meta.json`. Case identity defaults to a slug of `titlePath` plus a hash of `testInfo.testId`, and can be overridden with `{ annotation: { type: "case", description: "CASE-ID" } }`.
 
 Closed popups and multi-page flows retain their recorded documents (`doc-1.jsonl.gz`, `doc-2.jsonl.gz`, and so on) in `cases/<case-id>/`.
 
@@ -102,6 +102,10 @@ Each `check` or `record` run creates `.ui-verify/runs/<YYYYMMDD-HHMM-xxxx>/` con
 - `result.json`: test counts, execution status, evidence status, test file hashes, runtime versions, and git `identity` provenance (`head`, `dirty`, `diffHash`).
 - `verdicts.jsonl`: one typed line per test or runner error written by the Playwright reporter.
 - `cases/<case-id>/meta.json` and `doc-<n>.jsonl.gz`: streamed gzip JSONL rrweb events (buffered in-page every `100 ms` or `256 KB` and flushed on `pagehide`, bounded at `1 GiB` compressed per case).
+- `cases/<case-id>/network.har` and `<sha1>.*` body files: recorded HTTP traffic attached by Playwright during capture and verified by digest before replay.
+- `cases/<case-id>/blobs/<sha256>`: SHA-256 sidecar payloads captured when page code calls `URL.createObjectURL` on a `Blob` (including web fonts recorded via `collectFonts: true`).
+
+During `video`, `frames`, `steps`, and `open`, the renderer seals the browser context with no live network access. The renderer serves verified HAR entries and `blobs/*` payloads (rewritten to `http://uv-assets.invalid/<sha256>` under render CSP `font-src * data:`), and aborts any unrecorded request to record the URL in `assetMisses`.
 
 Running `video <run>` renders `review.mp4`, `review.json`, and `render.json` directly from captured bundles at 30 fps (configurable via `--fps 24..60`). By default (`--timing skip-idle`), stretches with no user input longer than 1.5 seconds are sampled down with a `+Ns skipped` badge; pass `--timing real` for linear replay time. `render.json` records `assetMisses` (off-route requests aborted during sealed offline rendering) and `unsettled` (frames whose settle check exceeded 2 s, which emit `NOTE` lines and exit `2`). CSS animations and transitions render frozen: finished ones in their end state, looping ones at their start.
 
