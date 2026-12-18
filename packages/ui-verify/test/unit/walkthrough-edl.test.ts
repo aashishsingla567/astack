@@ -48,6 +48,23 @@ test("EDL applies minCueMs and the cue holdMs", () => {
   assert.deepEqual(edl.audio, []);
 });
 
+test("EDL keeps one source frame for a step shorter than a frame", () => {
+  const edl = buildEdl({
+    cues: [cue("a")],
+    markers: steps("a", 1500, 1505),
+    pacing: DEFAULT_PACING,
+    voices: voices({ a: 0 }),
+    audio: false,
+    fps: 30,
+  });
+  const segment = edl.segments[0];
+  assert.ok(segment);
+  const frame = (ms: number) => Math.round((ms * 30) / 1000);
+  assert.equal(frame(segment.sourceInMs), 45);
+  assert.equal(frame(segment.sourceOutMs), 46);
+  assert.equal(frame(segment.outEndMs - segment.outStartMs), frame(segment.sourceOutMs - segment.sourceInMs + segment.holdMs));
+});
+
 test("EDL names the cue whose step is missing from the markers", () => {
   assert.throws(
     () =>

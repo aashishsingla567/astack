@@ -74,6 +74,12 @@ test("ebur128 and silencedetect output parse into checkable values", () => {
     "Summary:\n\n  Integrated loudness:\n    I:         -16.1 LUFS\n    Threshold: -26.1 LUFS\n\n  True peak:\n    Peak:       -1.4 dBFS\n",
   );
   assert.deepEqual(loudness, { integrated: -16.1, truePeak: -1.4 });
+  const withRunningLines = parseLoudness(
+    "t: 0.4  TARGET:-23 LUFS  M: -70.0 S: -70.0  I: -70.0 LUFS  LRA: 0.0 LU  FTPK: -inf dBFS\n" +
+      "Summary:\n\n  Integrated loudness:\n    I:         -16.0 LUFS\n\n  True peak:\n    Peak:       -1.6 dBFS\n",
+  );
+  assert.deepEqual(withRunningLines, { integrated: -16, truePeak: -1.6 });
+  assert.throws(() => parseLoudness("I: -16.0 LUFS\nTrue peak:\n Peak: -1.0 dBFS\n"), /no summary/);
   assert.deepEqual(parseSilences("silence_start: 1.5\nsilence_end: 2.5 | silence_duration: 1\nsilence_start: 4\n"), [
     [1.5, 2.5],
     [4, Infinity],

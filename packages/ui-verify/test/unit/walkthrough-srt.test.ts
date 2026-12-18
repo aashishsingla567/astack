@@ -11,6 +11,13 @@ test("SRT writes exact timestamps and wraps captions at 42 characters", () => {
   );
 });
 
+test("SRT rounds frame-grid times to whole milliseconds", () => {
+  assert.equal(
+    buildSrt([{ text: "a", startMs: 2433 + 1 / 3, endMs: 3666 + 2 / 3 }]),
+    "1\n00:00:02,433 --> 00:00:03,667\na\n",
+  );
+});
+
 test("SRT cues run in order and each cue has a length", () => {
   const first = { text: "a", startMs: 0, endMs: 1000 };
   assert.equal(

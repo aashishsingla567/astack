@@ -89,10 +89,13 @@ export function silenceIssue(
   return silent === undefined ? null : `the voiced window at ${silent[0]} s is silent`;
 }
 
-/** Reads the integrated loudness and true peak from ebur128's summary. */
+/** Reads the integrated loudness and true peak from ebur128's final summary, not its running lines. */
 export function parseLoudness(stderr: string): { integrated: number; truePeak: number } {
-  const integrated = /\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS/.exec(stderr)?.[1];
-  const peak = /True peak:\s+Peak:\s+(-?\d+(?:\.\d+)?)\s+dBFS/.exec(stderr)?.[1];
+  const summaryAt = stderr.lastIndexOf("Summary:");
+  if (summaryAt < 0) throw new Error("ebur128 printed no summary");
+  const summary = stderr.slice(summaryAt);
+  const integrated = /\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS/.exec(summary)?.[1];
+  const peak = /True peak:\s+Peak:\s+(-?\d+(?:\.\d+)?)\s+dBFS/.exec(summary)?.[1];
   if (integrated === undefined || peak === undefined) throw new Error("ebur128 printed no summary");
   return { integrated: Number(integrated), truePeak: Number(peak) };
 }

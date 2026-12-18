@@ -59,7 +59,8 @@ export function buildEdl({ cues, markers, pacing, voices, audio, fps }: EdlInput
     if (voice === undefined) throw new Error(`Cue "${cue.id}" has no voice`);
     if (end.tMs < begin.tMs) throw new Error(`Step "${cue.step}" ends before it begins`);
     const sourceInMs = snap(begin.tMs);
-    const sourceOutMs = snap(end.tMs);
+    // A step shorter than one frame still keeps one source frame, so the hold has a frame to clone.
+    const sourceOutMs = Math.max(snap(end.tMs), sourceInMs + 1000 / fps);
     const sourceMs = sourceOutMs - sourceInMs;
     const length = snap(
       Math.max(

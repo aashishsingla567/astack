@@ -18,10 +18,11 @@ export function wrapText(text: string, width = CAPTION_WIDTH): string[] {
 
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
 
-/** SRT timestamp, HH:MM:SS,mmm. */
+/** SRT timestamp, HH:MM:SS,mmm. Frame-grid times are fractional, so round to whole milliseconds. */
 export function srtTime(ms: number): string {
-  const seconds = Math.floor(ms / 1000);
-  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)},${pad(ms % 1000, 3)}`;
+  const total = Math.round(ms);
+  const seconds = Math.floor(total / 1000);
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)},${pad(total % 1000, 3)}`;
 }
 
 /** Captions for timeline segments: each text shows from its voice start until the voice ends. */
