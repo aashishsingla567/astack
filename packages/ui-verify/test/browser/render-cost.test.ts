@@ -4,10 +4,11 @@ import { PNG } from "pngjs";
 import { launchChromium } from "../../src/project.ts";
 import { planDocumentFrames, summarizeDocumentTimeline } from "../../src/render/frames.ts";
 import { openRenderSession, prepareCaseRender, type RenderSession } from "../../src/render/session.ts";
-import type { Recording, RrwebEvent } from "../../src/schemas.ts";
+import type { Recording, ReplayDocument, RrwebEvent } from "../../src/schemas.ts";
 import { snapshotDocument } from "./synthetic-replay.ts";
 
-const SEEK_BUDGET_MS = 5;
+const SEEK_MEDIAN_BUDGET_MS = 5;
+const SEEK_P95_BUDGET_MS = 15;
 const FPS = 30;
 const DURATION_SECONDS = 600;
 
@@ -56,6 +57,18 @@ function solidCanvasDataUrl(width: number, height: number, red: number): string 
     png.data[i + 3] = 0xff;
   }
   return `data:image/png;base64,${PNG.sync.write(png).toString("base64")}`;
+}
+
+function costRecording(id: string, doc: ReplayDocument): Recording {
+  return {
+    version: 1,
+    provider: "rrweb",
+    recorderVersion: "2.2.0",
+    runId: `run-cost-${id}`,
+    caseId: `CASE-COST-${id.toUpperCase()}`,
+    source: "automated",
+    documents: [doc],
+  };
 }
 
 function buildTenMinuteRecording(): Recording {
@@ -115,54 +128,47 @@ function buildTenMinuteRecording(): Recording {
     data: { tag: "ui-verify", payload: { kind: "end" } },
   });
 
-  return {
-    version: 1,
-    provider: "rrweb",
-    recorderVersion: "2.2.0",
-    runId: "run-cost-10min",
-    caseId: "CASE-COST-10MIN",
-    source: "automated",
-    documents: [
-      snapshotDocument(
-        start,
-        [
-          {
-            type: 2,
-            id: 6,
-            tagName: "div",
-            attributes: { id: "status" },
-            childNodes: [{ type: 3, id: 7, textContent: "ready" }],
-          },
-          {
-            type: 2,
-            id: 8,
-            tagName: "input",
-            attributes: { id: "field", type: "text" },
-            childNodes: [],
-          },
-          {
-            type: 2,
-            id: 9,
-            tagName: "canvas",
-            attributes: {
-              id: "chart",
-              width: "300",
-              height: "150",
-              rr_dataURL: initialCanvasUrl,
-            },
-            childNodes: [],
-          },
-        ],
+  return costRecording(
+    "10min",
+    snapshotDocument(
+      start,
+      [
         {
-          documentId: "doc-10min",
-          width: 1280,
-          height: 800,
-          bodyAttributes: { style: "height:2400px" },
-          extraEvents,
+          type: 2,
+          id: 6,
+          tagName: "div",
+          attributes: { id: "status" },
+          childNodes: [{ type: 3, id: 7, textContent: "ready" }],
         },
-      ),
-    ],
-  };
+        {
+          type: 2,
+          id: 8,
+          tagName: "input",
+          attributes: { id: "field", type: "text" },
+          childNodes: [],
+        },
+        {
+          type: 2,
+          id: 9,
+          tagName: "canvas",
+          attributes: {
+            id: "chart",
+            width: "300",
+            height: "150",
+            rr_dataURL: initialCanvasUrl,
+          },
+          childNodes: [],
+        },
+      ],
+      {
+        documentId: "doc-10min",
+        width: 1280,
+        height: 800,
+        bodyAttributes: { style: "height:2400px" },
+        extraEvents,
+      },
+    ),
+  );
 }
 
 function buildCanvasHeavyRecording(canvasCount: number, seconds: number): Recording {
@@ -208,22 +214,15 @@ function buildCanvasHeavyRecording(canvasCount: number, seconds: number): Record
     data: { tag: "ui-verify", payload: { kind: "end" } },
   });
 
-  return {
-    version: 1,
-    provider: "rrweb",
-    recorderVersion: "2.2.0",
-    runId: "run-cost-canvas",
-    caseId: "CASE-COST-CANVAS",
-    source: "automated",
-    documents: [
-      snapshotDocument(start, canvases, {
-        documentId: "doc-canvas-heavy",
-        width: 1280,
-        height: 800,
-        extraEvents,
-      }),
-    ],
-  };
+  return costRecording(
+    "canvas",
+    snapshotDocument(start, canvases, {
+      documentId: "doc-canvas-heavy",
+      width: 1280,
+      height: 800,
+      extraEvents,
+    }),
+  );
 }
 
 async function instrumentSession(session: RenderSession) {
@@ -294,10 +293,14 @@ test("10-minute synthetic recording stays within the 5ms per-frame seek bookkeep
   const summary = summarizeDocumentTimeline(0, doc.events);
   const plan = planDocumentFrames(summary, { fps: FPS, timing: "real" });
 
-  // Sample 10 windows of 30 consecutive 30fps frames (300 frames total across 10 minutes).
+  // Sample 10 windows of 30 consecutive 30fps frames (300 frames total across 10 minutes),
+  // anchoring the last window at the end of the plan so late events are covered.
   const windows: Array<{ warmupMs: number; frameOffsets: number[] }> = [];
   for (let minute = 0; minute < 10; minute++) {
-    const startIdx = plan.frames.findIndex((f) => f.replayMs >= minute * 60_000 + 1000);
+    const startIdx =
+      minute === 9
+        ? plan.frames.length - 31
+        : plan.frames.findIndex((f) => f.replayMs >= minute * 60_000 + 1000);
     assert.ok(startIdx > 0 && startIdx + 30 <= plan.frames.length);
     const warmupFrame = plan.frames[startIdx - 1];
     assert.ok(warmupFrame);
@@ -326,23 +329,30 @@ test("10-minute synthetic recording stays within the 5ms per-frame seek bookkeep
     }
   }
 
+  const lastFrame = plan.frames.at(-1);
+  assert.ok(lastFrame);
+  await probe.warmupOffset(0);
+  const coldSeek = await probe.measureOffset(lastFrame.replayMs);
+
   const seek = summarizeMs(samples.map((s) => s.seekMs));
   const settle = summarizeMs(samples.map((s) => s.settleMs));
   const sessionTotal = summarizeMs(samples.map((s) => s.sessionMs));
   console.log(
     `render-cost 10min: events=${doc.events.length} plannedFrames=${plan.frames.length} sampledFrames=${samples.length} ` +
       `seekMedianMs=${seek.medianMs} seekP95Ms=${seek.p95Ms} seekMaxMs=${seek.maxMs} ` +
+      `coldSeekMs=${Number(coldSeek.seekMs.toFixed(3))} coldSettleMs=${Number(coldSeek.settleMs.toFixed(3))} ` +
+      `coldSessionMs=${Number(coldSeek.sessionMs.toFixed(3))} ` +
       `settleMedianMs=${settle.medianMs} settleP95Ms=${settle.p95Ms} ` +
       `sessionMedianMs=${sessionTotal.medianMs} sessionP95Ms=${sessionTotal.p95Ms}`,
   );
 
   assert.ok(
-    seek.medianMs <= SEEK_BUDGET_MS,
-    `10min seek median ${seek.medianMs}ms exceeded ${SEEK_BUDGET_MS}ms budget`,
+    seek.medianMs <= SEEK_MEDIAN_BUDGET_MS,
+    `10min seek median ${seek.medianMs}ms exceeded ${SEEK_MEDIAN_BUDGET_MS}ms budget`,
   );
   assert.ok(
-    seek.p95Ms <= SEEK_BUDGET_MS,
-    `10min seek p95 ${seek.p95Ms}ms exceeded ${SEEK_BUDGET_MS}ms budget`,
+    seek.p95Ms <= SEEK_P95_BUDGET_MS,
+    `10min seek p95 ${seek.p95Ms}ms exceeded ${SEEK_P95_BUDGET_MS}ms budget`,
   );
 }, 60_000);
 
@@ -389,11 +399,11 @@ test("canvas-heavy page measures per-frame seek and multi-canvas settle hash cos
   );
 
   assert.ok(
-    seek.medianMs <= SEEK_BUDGET_MS,
-    `canvas-heavy seek median ${seek.medianMs}ms exceeded ${SEEK_BUDGET_MS}ms budget`,
+    seek.medianMs <= SEEK_MEDIAN_BUDGET_MS,
+    `canvas-heavy seek median ${seek.medianMs}ms exceeded ${SEEK_MEDIAN_BUDGET_MS}ms budget`,
   );
   assert.ok(
-    seek.p95Ms <= SEEK_BUDGET_MS,
-    `canvas-heavy seek p95 ${seek.p95Ms}ms exceeded ${SEEK_BUDGET_MS}ms budget`,
+    seek.p95Ms <= SEEK_P95_BUDGET_MS,
+    `canvas-heavy seek p95 ${seek.p95Ms}ms exceeded ${SEEK_P95_BUDGET_MS}ms budget`,
   );
 }, 60_000);

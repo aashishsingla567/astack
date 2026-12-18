@@ -1,8 +1,9 @@
 import { EventType } from "../../src/rrweb-events.ts";
 import { parse, z, type ReplayDocument, type RrwebEvent } from "../../src/schemas.ts";
 import { isRecord } from "../../src/util.ts";
-import { corpus, type CellClass, type CellSpec, type PageSpec } from "../../examples/deviations/corpus.ts";
+import { corpus, type CellClass, type CellSpec } from "../../examples/deviations/corpus.ts";
 import {
+  freezeMarkerSchema,
   freezeTag,
   mediaFreezeMarkerSchema,
   mediaFreezeTag,
@@ -21,8 +22,21 @@ export const dprs = [1, 2] as const;
 export type DprKey = "dpr1" | "dpr2";
 export const dprKey = (dpr: number): DprKey => (dpr === 2 ? "dpr2" : "dpr1");
 
+/**
+ * What one row measures.
+ * - pixels: the verdict comparison, at the replay's DPR.
+ * - blur: DPR-2 sharpness, the real page against the replay scaled up. Ratcheted, but it
+ *   does not decide the cell verdict.
+ * - stream: the rrweb data under the cell carries the cell's values.
+ * - cursor: the replay cursor against the real pointer, in CSS pixels.
+ */
 export type Metric = "pixels" | "blur" | "stream" | "cursor";
 
+/**
+ * Why a row failed, or `ok`. `truncated` means the probe came after the point where the
+ * recorder stopped and reported that it hit its cap; `marker-missing` means the marker is
+ * gone without such a report.
+ */
 export const rowKind = z.enum([
   "ok",
   "diff",
@@ -45,6 +59,7 @@ export interface Row {
   cell: string;
   class: CellClass;
   metric: Metric;
+  /** Diff ratio for pixels and blur, distance in CSS pixels for cursor, null otherwise. */
   value: number | null;
   lagMs: number | null;
   kind: RowKind;
@@ -59,6 +74,10 @@ export interface Control {
   detail: string;
 }
 
+/**
+ * Every kind the row showed across the baseline runs, sorted, and its highest value. A row
+ * with more than one kind is unstable.
+ */
 export const rowBaselineSchema = z.strictObject({
   kinds: z.array(rowKind),
   value: z.number().nullable(),
@@ -69,6 +88,10 @@ export const cellBaselineSchema = z.strictObject({
   maxLagMs: z.number().nullable(),
   rows: z.record(z.string(), rowBaselineSchema),
 });
+/**
+ * Per page and DPR: the earliest probe, by index, that the recorder's cap cut off in any
+ * baseline run (null when no run was cut), and the most bytes any run recorded.
+ */
 export const pageBaselineSchema = z.strictObject({
   earliestCut: z.number().nullable(),
   bytes: z.number(),
@@ -85,6 +108,7 @@ export const thresholdsSchema = z.strictObject({
     }),
   ),
 });
+/** The previous baseline, readable from this and the earlier format, to print what changed. */
 export const previousCellSchema = z.object({
   verdict: z.string(),
   rows: z.record(
@@ -109,12 +133,15 @@ export type Observed = Map<string, { class: CellClass; perDpr: Map<DprKey, CellB
 export interface Run {
   rows: Row[];
   controls: Control[];
+  /** `page/dprN` for every capture whose recorder reported that it hit its cap. */
   truncated: Set<string>;
+  /** Per `page/dprN`: the index of the first probe the cap cut off (null if none) and the bytes recorded. */
   recordings: Map<string, { cutAt: number | null; bytes: number }>;
 }
 
 export interface ProbeEvent {
   documentIndex: number;
+  /** Position of the marker in its document's events. */
   eventIndex: number;
   timestamp: number;
   dpr: number;
@@ -124,13 +151,27 @@ export const rowKey = (row: Pick<Row, "probe" | "metric">) => `${row.probe}/${ro
 export const cellKey = (page: string, cell: string) => `${page}/${cell}`;
 export const applies = (cell: CellSpec, dpr: number) => !cell.dprs || cell.dprs.includes(dpr);
 export const textual = (cell: CellSpec) => cell.class === "data" || cell.text === true;
+/**
+ * At DPR 2 the replay renders at DPR 1, and a DPR-2 glyph box-filtered down never equals a
+ * DPR-1 glyph: even in loose mode the right text measures about 5%, as much as one wrong
+ * character. So a text or data cell that also exists at DPR 1 takes its DPR-2 verdict
+ * against the DPR-1 real capture of the same page and probe, in strict mode. Every other
+ * cell compares with its DPR-2 real cell box-filtered down, in loose mode.
+ */
 export const fromDpr1 = (cell: CellSpec, dpr: number) => dpr !== 1 && textual(cell) && applies(cell, 1);
 export const modeOf = (cell: CellSpec, dpr: number): MatchMode =>
   textual(cell) && (dpr === 1 || fromDpr1(cell, dpr)) ? "strict" : "loose";
 
+/** Rows whose value is a measurement: a diff ratio or a cursor distance. */
 export const measuredKinds: readonly RowKind[] = ["diff", "blur", "cursor"];
 export const sameKinds = (row: RowBaseline, kind: RowKind) =>
   row.kinds.length === 1 && row.kinds[0] === kind;
+
+const realTimeCells = new Set(
+  corpus.flatMap((page) =>
+    page.cells.filter((cell) => cell.realTime).map((cell) => cellKey(page.name, cell.name)),
+  ),
+);
 
 /** Locates custom markers carrying `{ id }` across documents by event index. */
 export function markerIndexById(
@@ -245,7 +286,7 @@ export function evaluateFreezeHookControls(
   probes: ReadonlyMap<string, ProbeEvent>,
   seeks: ReadonlyMap<string, { documentIndex: number; eventIndex: number }>,
 ): Array<{ name: string; ok: boolean; detail: string }> {
-  const freezes = markerIndexById(docs, freezeTag, z.strictObject({ id: z.string() }), "freeze marker");
+  const freezes = markerIndexById(docs, freezeTag, freezeMarkerSchema, "freeze marker");
   const out: Array<{ name: string; ok: boolean; detail: string }> = [];
   for (const shot of shots) {
     if (!shot.seek.freezeHook) continue;
@@ -273,13 +314,18 @@ export function evaluateFreezeHookControls(
   return out;
 }
 
-export function observe(
-  runs: Run[],
-  problems: string[],
-  pages: readonly PageSpec[] = corpus,
-): Observed {
+/**
+ * Per cell and DPR: every row with the set of kinds it showed across the runs given and its
+ * highest value, and the cell verdict. A row is unstable when it showed more than one kind,
+ * that is when its kind differs between runs or its values lie on both sides of the limit;
+ * identical values near the limit stay one kind. On a page and DPR where the recorder
+ * reported truncation in any run, every probe row also gets `truncated`, because a faster
+ * host hits the cap earlier. The verdict ignores blur rows; it is `pass` only when every
+ * other row is ok (or n/a) in every run. A row missing from some runs is a problem.
+ */
+export function observe(runs: Run[], problems: string[]): Observed {
   const cells: Observed = new Map();
-  for (const page of pages) {
+  for (const page of corpus) {
     for (const cell of page.cells) {
       const perDpr = new Map<DprKey, CellBaseline>();
       for (const dpr of dprs) {
@@ -347,13 +393,10 @@ export function observe(
   return cells;
 }
 
-export function observePages(
-  runs: Run[],
-  problems: string[],
-  pages: readonly PageSpec[] = corpus,
-): Thresholds["pages"] {
+/** Per page and DPR, across the runs given: the earliest cut probe and the most bytes recorded. */
+export function observePages(runs: Run[], problems: string[]): Thresholds["pages"] {
   const out: Thresholds["pages"] = {};
-  for (const page of pages) {
+  for (const page of corpus) {
     const perDpr = (dpr: number): PageBaseline => {
       const found = runs.flatMap((run) => {
         const recording = run.recordings.get(`${page.name}/${dprKey(dpr)}`);
@@ -375,9 +418,10 @@ export function observePages(
 
 /**
  * Holds each recording to its baseline. A capture the cap cuts off more than one probe
- * earlier than the earliest cut of any baseline run (and never before probe index 1, the
- * first probe after p1), or one that records more than `bytesTolerance` above the largest
- * baseline run, means the recorder now spends more bytes on the same page.
+ * earlier than the earliest cut of any baseline run (and never before probe index 1 when
+ * the baseline measured at least one probe), or one that records more than `bytesTolerance`
+ * above the largest baseline run, means the recorder now spends more bytes on the same
+ * page. Without this, a cut probe's rows read `truncated` and pass.
  */
 export function compareRecordings(
   pages: Thresholds["pages"],
@@ -394,10 +438,15 @@ export function compareRecordings(
       const got = page[dpr];
       const want = expected[dpr];
       if (got.earliestCut !== null) {
-        const allowed = want.earliestCut === null ? null : Math.max(1, want.earliestCut - 1);
+        const allowed =
+          want.earliestCut === null
+            ? null
+            : want.earliestCut === 0
+              ? 0
+              : Math.max(1, want.earliestCut - 1);
         if (allowed === null || got.earliestCut < allowed) {
           failures.push(
-            `${name} ${dpr}: recorder cap cut probe index ${got.earliestCut}; baseline runs ${want.earliestCut === null ? "were never cut" : `cut no earlier than index ${want.earliestCut}`} (one probe of margin, never before index 1)`,
+            `${name} ${dpr}: recorder cap cut probe index ${got.earliestCut}; baseline runs ${want.earliestCut === null ? "were never cut" : `cut no earlier than index ${want.earliestCut}`} (one probe of margin${want.earliestCut === 0 ? "" : ", never before index 1"})`,
           );
         }
       }
@@ -442,8 +491,12 @@ export function compareWithBaseline(observed: Observed, thresholds: Thresholds):
           failures.push(`${where}: new row (${got.kinds.join(", ")}); rerun with FIDELITY_UPDATE=1`);
           continue;
         }
+        // A row the recorder's cap cut off in every baseline run has nothing to hold a
+        // slower host's measurement to; the truncation control still checks the cap.
         const neverMeasured = sameKinds(base, "truncated");
         const unseen = got.kinds.filter((kind) => !base.kinds.includes(kind));
+        // A temporal row that only ever failed with a measurement (diff or blur) and now
+        // passes is judged with its cell below: one row passing can be the phase.
         const failedOnly = base.kinds.every((kind) => measuredKinds.includes(kind));
         if (temporal && failedOnly && unseen.length && unseen.every((kind) => kind === "ok")) {
           continue;
@@ -468,10 +521,10 @@ export function compareWithBaseline(observed: Observed, thresholds: Thresholds):
             ? "blur"
             : "pixels";
         // Deterministic temporal rows are held to their own baseline value. Only rows that
-        // showed more than one kind across baseline runs, or `media/video-vp9` (real-time
-        // video), keep the cell's highest baseline value for that metric.
+        // showed more than one kind across baseline runs, or cells marked `realTime` (such as
+        // `media/video-vp9`), keep the cell's highest baseline value for that metric.
         const ceiling =
-          temporal && (base.kinds.length > 1 || key === "media/video-vp9")
+          temporal && (base.kinds.length > 1 || realTimeCells.has(key))
             ? Math.max(
                 ...Object.entries(want.rows).flatMap(([name, r]) =>
                   name.endsWith(`/${metric}`) && r.value !== null ? [r.value] : [],
@@ -484,6 +537,11 @@ export function compareWithBaseline(observed: Observed, thresholds: Thresholds):
           );
         }
       }
+      // A gap→pass gain is reported above, per row: a row that never passed in the baseline
+      // runs and now passes reads "known gap now passes". In a temporal cell a row that only
+      // ever failed with a measurement is skipped there, and the gain counts once the whole
+      // cell passes. A cell with a row that passed in some baseline run and failed in another
+      // can pass by chance, so it is not reported.
       const byChance = Object.entries(want.rows).some(
         ([name, r]) => !name.endsWith("/blur") && r.kinds.length > 1 && r.kinds.includes("ok"),
       );
@@ -493,6 +551,7 @@ export function compareWithBaseline(observed: Observed, thresholds: Thresholds):
         );
       }
       const lag = result.maxLagMs;
+      // Lag is held only where the cell passes; in a known-gap cell an ok row is chance.
       if (
         want.verdict === "pass" &&
         lag !== null &&

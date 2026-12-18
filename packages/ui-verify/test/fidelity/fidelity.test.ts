@@ -738,6 +738,7 @@ async function runCorpus(label: string): Promise<Run> {
   const run: Run = { rows: [], controls: [], truncated: new Set(), recordings: new Map() };
   const seenCsps: Array<string | null> = [];
   const seenApis: boolean[] = [];
+  const freezeHookPages = new Set<string>();
   try {
     for (const spec of corpus) {
       let reference: Reference | null = null;
@@ -751,6 +752,7 @@ async function runCorpus(label: string): Promise<Run> {
           await servers.stop();
         }
         if (capture.recording.truncated) run.truncated.add(`${spec.name}/${dprKey(dpr)}`);
+        if (capture.shots.some((shot) => shot.seek.freezeHook)) freezeHookPages.add(spec.name);
         const markers = probeEvents(capture.recording.documents);
         const cutAt = capture.shots.findIndex((shot) => !markers.has(shot.id));
         run.recordings.set(`${spec.name}/${dprKey(dpr)}`, { cutAt: cutAt === -1 ? null : cutAt, bytes: recordedBytes(capture) });
@@ -830,7 +832,7 @@ async function runCorpus(label: string): Promise<Run> {
       run.controls.push({ name: "animation-seek-records-nothing", page: "motion", dpr, verdict: "fail", detail: "no probe sought an animation" });
     }
   }
-  for (const pageName of ["canvas", "charts"] as const) {
+  for (const pageName of freezeHookPages) {
     for (const dpr of dprs) {
       if (!run.controls.some((c) => c.name === "freeze-hook-events" && c.page === pageName && c.dpr === dpr)) {
         run.controls.push({ name: "freeze-hook-events", page: pageName, dpr, verdict: "fail", detail: "no probe ran the freeze hook" });

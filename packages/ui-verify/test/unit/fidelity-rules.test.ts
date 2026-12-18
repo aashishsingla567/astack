@@ -114,6 +114,35 @@ test("compareRecordings fails a cut at probe index 0 when the baseline cut at in
   assert.deepEqual(allowedMargin, []);
 });
 
+test("compareRecordings allows a cut at probe index 0 when the baseline itself cut at index 0", () => {
+  const base = makeThresholds();
+  const thresholds: Thresholds = {
+    ...base,
+    pages: {
+      ...base.pages,
+      stream: {
+        dpr1: { earliestCut: 0, bytes: 1_900_000 },
+        dpr2: { earliestCut: 3, bytes: 1_900_000 },
+      },
+    },
+  };
+
+  const failures = compareRecordings(
+    {
+      stream: {
+        dpr1: { earliestCut: 0, bytes: 1_900_000 },
+        dpr2: { earliestCut: 2, bytes: 1_900_000 },
+      },
+      motion: {
+        dpr1: { earliestCut: null, bytes: 40_000 },
+        dpr2: { earliestCut: null, bytes: 40_000 },
+      },
+    },
+    thresholds,
+  );
+  assert.deepEqual(failures, []);
+});
+
 test("freeze-hook-events separates hook mutations from animation-seek-records-nothing", () => {
   const doc: ReplayDocument = {
     documentId: "doc-charts",
@@ -156,37 +185,20 @@ test("freeze-hook-events separates hook mutations from animation-seek-records-no
   assert.deepEqual(nonCustomEventsBetween(doc, seek.eventIndex, probe.eventIndex), []);
   assert.ok((freezes.get("p1")?.eventIndex ?? 999) < seek.eventIndex);
 
+  const missingDocs: ReplayDocument[] = [
+    {
+      documentId: "doc-missing",
+      events: doc.events.filter(
+        (e) =>
+          !(e.type === 5 && typeof e.data === "object" && e.data !== null && "tag" in e.data && e.data.tag === freezeTag),
+      ),
+    },
+  ];
   const missingFreezeControls = evaluateFreezeHookControls(
-    [
-      {
-        documentId: "doc-missing",
-        events: doc.events.filter(
-          (e) => !(e.type === 5 && typeof e.data === "object" && e.data !== null && "tag" in e.data && e.data.tag === freezeTag),
-        ),
-      },
-    ],
+    missingDocs,
     [{ id: "p1", seek: { freezeHook: true } }],
-    probeEvents([
-      {
-        documentId: "doc-missing",
-        events: doc.events.filter(
-          (e) => !(e.type === 5 && typeof e.data === "object" && e.data !== null && "tag" in e.data && e.data.tag === freezeTag),
-        ),
-      },
-    ]),
-    markerIndexById(
-      [
-        {
-          documentId: "doc-missing",
-          events: doc.events.filter(
-            (e) => !(e.type === 5 && typeof e.data === "object" && e.data !== null && "tag" in e.data && e.data.tag === freezeTag),
-          ),
-        },
-      ],
-      seekTag,
-      seekMarkerSchema,
-      "seek marker",
-    ),
+    probeEvents(missingDocs),
+    markerIndexById(missingDocs, seekTag, seekMarkerSchema, "seek marker"),
   );
   assert.equal(missingFreezeControls[0]?.ok, false);
 });

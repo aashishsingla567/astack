@@ -30,6 +30,8 @@ export interface CellSpec {
   dprs?: readonly number[];
   /** A static cell whose content is text, compared with the strict text settings. */
   text?: boolean;
+  /** Real-time playback cannot freeze to one phase across runs, so failing rows keep the cell ceiling. */
+  realTime?: boolean;
 }
 
 export interface ProbeStep {
@@ -133,7 +135,7 @@ export const corpus: PageSpec[] = [
   {
     name: "media",
     path: "/pages/media.html",
-    cells: [staticCell, { name: "video-vp9", class: "temporal" }],
+    cells: [staticCell, { name: "video-vp9", class: "temporal", realTime: true }],
     probes: timed(5, 700),
   },
   {
