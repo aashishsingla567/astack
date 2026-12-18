@@ -2,19 +2,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { readJSON, writeJSON, hash } from "./core.ts";
 import { encodeClips, type Clip } from "./encode.ts";
-import {
-  frameClip,
-  launchChromium,
-  readRecording,
-  renderProvenance,
-  renderReplayFrames,
-} from "./render-video.ts";
-import type { Browser } from "@playwright/test";
 import { array } from "./schema.ts";
 import {
   isRecord,
+  recordedTraceSchema,
+  recordedVideoSchema,
   reviewMappingEntrySchema,
   type PackagedReviewMetadata,
+  type RecordedTrace,
   type RetentionMode,
   type VideoSource,
 } from "./types.ts";
@@ -23,10 +18,7 @@ interface PackageCaseRecord {
   id: string;
   outcome: string;
   videos: VideoSource[];
-  replay?: {
-    files?: { events?: string };
-    sha256?: { events?: string };
-  };
+  traces: RecordedTrace[];
   raw: Record<string, unknown>;
 }
 
@@ -40,8 +32,6 @@ interface PackageResultRecord {
 }
 
 interface PackageContractRecord {
-  root?: string;
-  hasReplay: boolean;
   viewport: { width: number; height: number };
 }
 
@@ -60,46 +50,23 @@ function parsePackageResult(raw: unknown): PackageResultRecord {
     }
     const rawVideos = Array.isArray(item.videos) ? item.videos : [];
     const videos: VideoSource[] = rawVideos.map((v) => {
-      if (
-        !isRecord(v) ||
-        typeof v.path !== "string" ||
-        typeof v.duration !== "number" ||
-        typeof v.sha256 !== "string"
-      ) {
+      if (!recordedVideoSchema.is(v)) {
         throw new Error(`Invalid video metadata for case ${item.id}`);
       }
-      return {
-        path: v.path,
-        duration: v.duration,
-        sha256: v.sha256,
-        ...(typeof v.retained === "boolean" ? { retained: v.retained } : {}),
-      };
+      return v;
     });
-    const replay = isRecord(item.replay)
-      ? {
-          files: isRecord(item.replay.files)
-            ? {
-                events:
-                  typeof item.replay.files.events === "string"
-                    ? item.replay.files.events
-                    : undefined,
-              }
-            : undefined,
-          sha256: isRecord(item.replay.sha256)
-            ? {
-                events:
-                  typeof item.replay.sha256.events === "string"
-                    ? item.replay.sha256.events
-                    : undefined,
-              }
-            : undefined,
-        }
-      : undefined;
+    const rawTraces = Array.isArray(item.traces) ? item.traces : [];
+    const traces: RecordedTrace[] = rawTraces.map((t) => {
+      if (!recordedTraceSchema.is(t)) {
+        throw new Error(`Invalid trace metadata for case ${item.id}`);
+      }
+      return t;
+    });
     return {
       id: item.id,
       outcome: item.outcome,
       videos,
-      ...(replay !== undefined ? { replay } : {}),
+      traces,
       raw: item,
     };
   });
@@ -120,11 +87,7 @@ function parsePackageContract(raw: unknown): PackageContractRecord {
     vp && typeof vp.width === "number" && typeof vp.height === "number"
       ? { width: vp.width, height: vp.height }
       : { width: 1280, height: 800 };
-  return {
-    root: typeof raw.root === "string" ? raw.root : undefined,
-    hasReplay: Boolean(raw.profile.replay),
-    viewport,
-  };
+  return { viewport };
 }
 
 const mappingListSchema = array(reviewMappingEntrySchema);
@@ -163,7 +126,6 @@ function parsePriorReview(raw: unknown): PackagedReviewMetadata | null {
     retention,
     mapping: raw.mapping,
     ...(typeof raw.maxBytes === "number" ? { maxBytes: raw.maxBytes } : {}),
-    ...(typeof raw.renderSeconds === "number" ? { renderSeconds: raw.renderSeconds } : {}),
   };
 }
 
@@ -260,60 +222,57 @@ async function assemble(
   if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
   const tempDir = path.join(runDir, "review");
   await fs.mkdir(tempDir, { recursive: true });
-  const rrweb = contract.hasReplay;
   const clips: Clip[] = [];
-  let browser: Browser | undefined;
-  let renderMs = 0;
-  try {
-    for (const c of result.cases) {
-      // rrweb profiles are rendered from their replays; native video is only for profiles without rrweb.
-      const sources: Clip[] = [];
-      const eventsPath = c.replay?.files?.events;
-      if (rrweb && eventsPath) {
-        const began = Date.now();
-        const source = { path: eventsPath, sha256: c.replay?.sha256?.events };
-        const recording = await readRecording(
-          path.resolve(runDir, source.path),
-          source.sha256,
-          runDir,
-        );
-        browser ??= await launchChromium(contract.root);
-        const rendered = await renderReplayFrames(browser, recording, path.join(tempDir, c.id));
-        sources.push(...rendered.map((clip) => frameClip(c.id, clip, source)));
-        renderMs += Date.now() - began;
+  for (const c of result.cases) {
+    const sources: Clip[] = [];
+    for (const source of c.videos) {
+      const input = path.resolve(runDir, source.path);
+      if (
+        !input.startsWith(runDir + path.sep) ||
+        hash(await fs.readFile(input)) !== source.sha256
+      ) {
+        throw new Error("Recording changed or leaves the bundle");
       }
-      for (const source of c.videos) {
-        const input = path.resolve(runDir, source.path);
+      sources.push({
+        kind: "video",
+        caseId: c.id,
+        input: ["-i", input],
+        duration: source.duration,
+        details: {
+          source: source.path,
+          sourceSha256: source.sha256,
+          sourceStart: 0,
+          sourceEnd: source.duration,
+        },
+      });
+    }
+    if (c.traces.length) {
+      const tracesDir = path.join(runDir, "traces");
+      await fs.mkdir(tracesDir, { recursive: true });
+      const packagedTraces: RecordedTrace[] = [];
+      for (const [index, trace] of c.traces.entries()) {
+        const input = path.resolve(runDir, trace.path);
         if (
           !input.startsWith(runDir + path.sep) ||
-          hash(await fs.readFile(input)) !== source.sha256
+          hash(await fs.readFile(input)) !== trace.sha256
         ) {
-          throw new Error("Recording changed or leaves the bundle");
+          throw new Error("Trace changed or leaves the bundle");
         }
-        sources.push({
-          kind: "video",
-          caseId: c.id,
-          input: ["-i", input],
-          duration: source.duration,
-          details: {
-            source: source.path,
-            sourceSha256: source.sha256,
-            sourceStart: 0,
-            sourceEnd: source.duration,
-          },
-        });
+        const relative = `traces/${index === 0 ? c.id : `${c.id}-${index + 1}`}.zip`;
+        const target = path.join(runDir, relative);
+        if (input !== target) await fs.copyFile(input, target);
+        packagedTraces.push({ path: relative, sha256: trace.sha256 });
       }
-      clips.push(
-        {
-          kind: "card",
-          caseId: c.id,
-          lines: [c.id, c.outcome, ...(sources.length ? [] : ["NO RECORDING"])],
-        },
-        ...sources,
-      );
+      c.raw.traces = packagedTraces;
     }
-  } finally {
-    await browser?.close();
+    clips.push(
+      {
+        kind: "card",
+        caseId: c.id,
+        lines: [c.id, c.outcome, ...(sources.length ? [] : ["NO RECORDING"])],
+      },
+      ...sources,
+    );
   }
   const { candidate, bytes, duration, mapping } = await encodeClips(clips, {
     tempDir,
@@ -329,14 +288,10 @@ async function assemble(
     duration,
     sha256: hash(await fs.readFile(output)),
     maxBytes,
-    ...(rrweb
-      ? { source: "rrweb-replay", ...renderProvenance, renderSeconds: renderMs / 1000 }
-      : {
-          source: "native-video",
-          encoding: "H.264/yuv420p, no audio",
-          processing: "one encode; no idle scan or per-clip intermediates",
-          editing: "Scoped native capture joined with case cards; no content trimming",
-        }),
+    source: "native-video",
+    encoding: "H.264/yuv420p, no audio",
+    processing: "one encode; no idle scan or per-clip intermediates",
+    editing: "Scoped native capture joined with case cards; no content trimming",
     retention,
     mapping,
   };

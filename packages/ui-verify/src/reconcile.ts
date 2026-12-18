@@ -1,15 +1,13 @@
 import path from "node:path";
 import fs from "node:fs/promises";
 import { command, hash } from "./core.ts";
-import { readReplayReceipt } from "./replay.ts";
 import { errorMessage, number, object, optional, parse, string, union } from "./schema.ts";
 import type {
   CaseOutcome,
   EvidenceStatus,
   RawTestReport,
+  RecordedTrace,
   RecordedVideo,
-  ReplayOptions,
-  ReplaySummary,
   TestAttempt,
 } from "./types.ts";
 
@@ -26,7 +24,6 @@ export interface ReconcileCaseSpec {
 
 export interface ReconcileContract {
   root: string;
-  profile?: { replay?: ReplayOptions };
   manifest: { cases: ReconcileCaseSpec[] };
 }
 
@@ -35,8 +32,8 @@ export interface ReconciledCase extends ReconcileCaseSpec {
   reasons: string[];
   attempt: TestAttempt | undefined;
   videos: RecordedVideo[];
+  traces: RecordedTrace[];
   evidenceStatus: EvidenceStatus;
-  replay?: ReplaySummary;
 }
 
 export interface ReconcileResult {
@@ -57,7 +54,6 @@ export async function reconcile(
   contract: ReconcileContract,
   raw: RawTestReport,
   runDir: string,
-  { runId = path.basename(runDir) }: { runId?: string } = {},
 ): Promise<ReconcileResult> {
   const cases: ReconciledCase[] = [];
   const issues: string[] = [];
@@ -66,6 +62,7 @@ export async function reconcile(
     let outcome: CaseOutcome;
     const reasons: string[] = [];
     const videos: RecordedVideo[] = [];
+    const traces: RecordedTrace[] = [];
     const attempt = matches[0];
     if (!matches.length || !attempt) {
       outcome = "blocked";
@@ -89,6 +86,22 @@ export async function reconcile(
       reasons.push("No required runtime expect assertions were recorded");
     } else outcome = "passed";
     for (const attachment of attempt?.attachments ?? []) {
+      if (attachment.name === "trace") {
+        try {
+          if (!attachment.path.startsWith(runDir + path.sep)) {
+            throw new Error("Trace is outside the owned run directory");
+          }
+          const bytes = await fs.readFile(attachment.path);
+          if (!bytes.length) throw new Error("Empty trace");
+          traces.push({
+            path: path.relative(runDir, attachment.path),
+            sha256: hash(bytes),
+          });
+        } catch (e) {
+          reasons.push(`Trace is invalid: ${errorMessage(e)}`);
+        }
+        continue;
+      }
       if (attachment.name !== "video" && !attachment.contentType.startsWith("video/")) continue;
       try {
         const parsed: unknown = JSON.parse(
@@ -119,53 +132,18 @@ export async function reconcile(
         reasons.push(`Recording is invalid: ${errorMessage(e)}`);
       }
     }
-    let replay: ReplaySummary | undefined;
-    if (contract.profile?.replay) {
-      const attachments =
-        attempt?.attachments?.filter((a) => a.name === "rrweb-replay") ?? [];
-      replay = {
-        provider: "rrweb",
-        status: "unavailable",
-        reason: "No replay receipt was recorded",
-      };
-      const receipt = attachments[0];
-      if (
-        receipt &&
-        attachments.length === 1 &&
-        matches.length === 1 &&
-        attempt?.file === path.resolve(contract.root, planned.file)
-      ) {
-        try {
-          replay = await readReplayReceipt(receipt, runDir, {
-            runId,
-            caseId: planned.id,
-            details: { ...planned, outcome },
-          });
-        } catch {
-          replay.reason = "Replay receipt is invalid; no links were accepted";
-        }
-      } else if (attachments.length > 1 || matches.length > 1) {
-        replay.reason = "Replay attribution is ambiguous";
-      }
-    }
-    // With rrweb the replay is the recording: its documents are the page tracks, and the
-    // video is rendered from them at packaging time.
-    let tracks = videos.length;
-    if (contract.profile?.replay && replay) {
-      tracks = replay.status === "recorded" ? (replay.documents ?? 0) : 0;
-      if (planned.evidence === "page-video" && replay.status !== "recorded")
-        reasons.push(
-          `Recording is ${replay.status}: ${replay.reason ?? "capture limit or missing flush"}`,
-        );
-    }
-    if (planned.evidence === "page-video" && tracks < (planned.minimumVideos ?? 1))
+    if (planned.evidence === "page-video" && videos.length < (planned.minimumVideos ?? 1))
       reasons.push(
-        `Recording count below planned minimum: ${tracks}/${planned.minimumVideos ?? 1}`,
+        `Recording count below planned minimum: ${videos.length}/${planned.minimumVideos ?? 1}`,
       );
+    if (planned.evidence === "page-video" && !traces.length) {
+      reasons.push("Trace is missing for page-video case");
+    }
     const evidenceStatus: EvidenceStatus =
       planned.evidence === "none"
         ? "not-required"
-        : tracks && !reasons.some((r) => r.startsWith("Recording"))
+        : videos.length &&
+            !reasons.some((r) => r.startsWith("Recording") || r.startsWith("Trace"))
           ? "complete-per-page"
           : "incomplete";
     cases.push({
@@ -174,8 +152,8 @@ export async function reconcile(
       reasons,
       attempt,
       videos,
+      traces,
       evidenceStatus,
-      ...(replay ? { replay } : {}),
     });
   }
   for (const t of raw.tests ?? []) {

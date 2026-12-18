@@ -1,13 +1,13 @@
 export const stableMarker = "<!-- ui-verify:latest -->";
 
 /**
- * Composes one PR evidence comment sharing video and replay sections for the
- * same tested revision, dropping sections from superseded commits.
+ * Composes the PR evidence comment for the current video upload, replacing
+ * any previous comment content when the tested revision changes.
  */
 export function composeEvidenceComment(
   head: string | null | undefined,
   previous = "",
-  updates: { replay?: string; video?: string } = {},
+  updates: { video?: string } = {},
 ): string {
   const revision = head ?? "outside-git";
   const section = (kind: string) => {
@@ -19,18 +19,16 @@ export function composeEvidenceComment(
       ? previous.slice(first + start.length, last).trim()
       : undefined;
   };
-  const replay = updates.replay ?? section("replay");
   const video = updates.video ?? section("video");
   const wrap = (kind: string, body: string) =>
     `<!-- ui-verify:${kind}:begin:${revision} -->\n${body.replaceAll(stableMarker, "").trim()}\n<!-- ui-verify:${kind}:end:${revision} -->`;
   function inlineVideo(body: string): string {
-    // Existing formatted sections survive replay-only updates without nesting
-    // details or duplicating the attachment. New uploads provide raw metadata.
-    if (body.startsWith("**Session replay**\n\n")) return body;
+    // Existing formatted sections survive re-composition without nesting details.
+    if (body.startsWith("**Review video**\n\n")) return body;
     const asset = body.match(/https:\/\/github\.com\/user-attachments\/assets\/[a-zA-Z0-9-]+/)?.[0];
     if (!asset) return body;
     const metadata = body.replaceAll(stableMarker, "").replace(asset, "").trim();
-    return `**Session replay**\n\n${asset}\n\n<details>\n<summary>Verification details</summary>\n\n${metadata}\n\n</details>`;
+    return `**Review video**\n\n${asset}\n\n<details>\n<summary>Verification details</summary>\n\n${metadata}\n\n</details>`;
   }
-  return `${stableMarker}\n${video ? wrap("video", inlineVideo(video)) + "\n\n" : ""}${replay ? wrap("replay", replay) : ""}\n`;
+  return `${stableMarker}\n${video ? `${wrap("video", inlineVideo(video))}\n` : ""}\n`;
 }

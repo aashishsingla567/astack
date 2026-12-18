@@ -15,7 +15,7 @@ import {
   string,
   type Infer,
 } from "./schema.ts";
-import { identitySchema, replaySummarySchema } from "./types.ts";
+import { identitySchema } from "./types.ts";
 
 export { stableMarker } from "./evidence-comment.ts";
 
@@ -23,7 +23,6 @@ const publishCaseSchema = object({
   id: string,
   outcome: string,
   evidenceStatus: string,
-  replay: optional(replaySummarySchema),
 });
 export type PublishCase = Infer<typeof publishCaseSchema>;
 
@@ -65,20 +64,6 @@ const githubCommentSchema = object({
 });
 type GithubComment = Infer<typeof githubCommentSchema>;
 
-export function replayComment(cases: PublishCase[]): string {
-  if (!cases.some((c) => c.replay)) return "";
-  return (
-    "\n\nSelf-contained rrweb evidence retained with this run (publish the replay files in the PR check artifact):\n\n| Case | Replay |\n|---|---|\n" +
-    cases
-      .map(
-        (c) =>
-          `| ${c.id} | ${c.replay?.status ?? "not-configured"}; ${c.replay?.documents ?? 0} documents; ${c.replay?.bytes ?? 0} compressed bytes |`,
-      )
-      .join("\n") +
-    "\n\nEach recorded case has a standalone HTML player, .json.gz events and a bounded .txt timeline for LLMs. Replay status is separate from assertions and MP4 coverage."
-  );
-}
-
 export function parsePR(url: string): { repo: string; number: number } {
   const match = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?$/);
   if (!match || !match[1] || !match[2]) {
@@ -101,7 +86,7 @@ export function commentBody(
     .map(([k, v]) => `${v} ${k}`)
     .join(
       ", ",
-    )}.\n\n| Case | Outcome | Evidence |\n|---|---|---|\n${result.cases.map((c) => `| ${c.id} | ${c.outcome} | ${c.evidenceStatus} |`).join("\n")}${replayComment(result.cases)}\n\n${videoReference}\n\nReview: ${(review.bytes / 1_000_000).toFixed(2)} MB; ${review.duration.toFixed(1)} seconds. ${review.source === "rrweb-replay" ? `${review.editing}.` : "Scoped capture joined into one video; no idle scan or content trimming."} Setup outside capture and between-case time are excluded; multiple pages are presented separately.\n\nLocal retention: ${review.retention ?? "debug"}. ${review.retention === "compact" ? "Temporary source recordings and reports were removed after final video verification." : "Debug evidence remains local."} Remote archive is not configured.\n`;
+    )}.\n\n| Case | Outcome | Evidence |\n|---|---|---|\n${result.cases.map((c) => `| ${c.id} | ${c.outcome} | ${c.evidenceStatus} |`).join("\n")}\n\n${videoReference}\n\nReview: ${(review.bytes / 1_000_000).toFixed(2)} MB; ${review.duration.toFixed(1)} seconds. Scoped capture joined into one video; no idle scan or content trimming. Setup outside capture and between-case time are excluded; multiple pages are presented separately.\n\nLocal retention: ${review.retention ?? "debug"}. ${review.retention === "compact" ? "Temporary source recordings and reports were removed after final video verification." : "Debug evidence remains local."} Remote archive is not configured.\n`;
 }
 
 export async function publish(

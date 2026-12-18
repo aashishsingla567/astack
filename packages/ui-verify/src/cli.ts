@@ -3,18 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { readJSON, writeJSON, freeze, command, loadProfile, expand } from "./core.ts";
+import { readJSON, writeJSON, freeze, command, loadProfile } from "./core.ts";
 import { run } from "./run.ts";
 import { packageVideo } from "./media.ts";
 import { cleanCompact } from "./cleanup.ts";
 import { publish } from "./publish.ts";
-import { replayIndex, writeRecorder, importReplay } from "./replay.ts";
-import assets from "./replay-assets.ts";
-import { writeReplayPlayer } from "./replay-player.ts";
-import { writeReplaySteps } from "./replay-steps.ts";
-import { launchChromium, renderVideo } from "./render-video.ts";
-import { array, errorMessage, isRecord, object, optional, parse, string } from "./schema.ts";
-import { identitySchema, replaySummarySchema } from "./types.ts";
+import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
 
 const [, , operation, ...args] = process.argv;
 const flags: Record<string, string | true> = {};
@@ -50,26 +44,20 @@ const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
 const kitRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const pkgVersionSchema = object({ version: string });
-const replaysResultSchema = object({
-  id: string,
-  identity: identitySchema,
-  executionStatus: string,
-  cases: array(
-    object({
-      id: string,
-      requirement: optional(string),
-      expected: optional(string),
-      outcome: string,
-      replay: optional(replaySummarySchema),
-    }),
-  ),
-});
+
+function assertPlaywrightVersion(version: string): void {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  const major = match ? Number(match[1]) : NaN;
+  const minor = match ? Number(match[2]) : NaN;
+  if (!Number.isInteger(major) || !Number.isInteger(minor) || major < 1 || (major === 1 && minor < 63)) {
+    throw new Error(
+      `@playwright/test ${version} is unsupported; requires @playwright/test >= 1.63.0`,
+    );
+  }
+}
+
 const openResultSchema = object({
   runDir: string,
-  retention: optional(string),
-});
-const openContractSchema = object({
-  profileFile: string,
 });
 
 async function probeBinary(binary: string, probeArgs: string[]) {
@@ -87,34 +75,12 @@ async function runSelfDoctor() {
   if (!bunStatus.available && !nodeStatus.available) {
     throw new Error("Neither Bun nor Node runtime is available");
   }
-  const req = createRequire(import.meta.url);
-  const playerDist = path.dirname(req.resolve("rrweb-player"));
-  const playerPkg = parse(
-    pkgVersionSchema,
-    req("rrweb-player/package.json"),
-    "rrweb-player/package.json",
-  );
-  const requiredAssets = [
-    path.join(assets.dist, "rrweb.umd.min.cjs"),
-    path.join(assets.dist, "style.min.css"),
-    assets.notices,
-    assets.css,
-    path.join(playerDist, "rrweb-player.umd.min.cjs"),
-    path.join(playerDist, "style.min.css"),
-  ];
-  for (const assetPath of requiredAssets) {
-    await fs.access(assetPath);
-  }
   print({
     status: "ok",
     runtime: {
       active: process.versions.bun ? "bun" : "node",
       bun: bunStatus,
       node: nodeStatus,
-    },
-    assets: {
-      rrweb: { version: assets.version, dist: assets.dist, resolved: true },
-      rrwebPlayer: { version: playerPkg.version, dist: playerDist, resolved: true },
     },
     tools: {
       ffmpeg: await probeBinary("ffmpeg", ["-version"]),
@@ -127,7 +93,7 @@ async function runSelfDoctor() {
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nreplays --run DIR [--case CASE-ID]\nrecorder --out DIR [--commit SHA]\nplayer --out DIR\nimport-replay --file FILE --out DIR\nrender-video --replay FILE.json.gz|RUN_DIR --out FILE.mp4 [--case CASE-ID] [--max-bytes 8000000]\nexplain-replay --events FILE.json.gz --player FILE.html --out DIR [--max-steps 24]\nopen --run DIR [--port 9323]\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -186,6 +152,7 @@ async function main() {
       req("@playwright/test/package.json"),
       "@playwright/test/package.json",
     );
+    assertPlaywrightVersion(playwright.version);
     for (const binary of ["ffmpeg", "ffprobe"]) await command([binary, "-version"]);
     print({
       node: process.version,
@@ -237,74 +204,6 @@ async function main() {
     );
     return;
   }
-  if (operation === "recorder") {
-    print(
-      await writeRecorder(path.resolve(needed("out")), {
-        testedCommit: optionalFlag("commit") ?? "unknown",
-      }),
-    );
-    return;
-  }
-  if (operation === "player") {
-    print(await writeReplayPlayer(path.resolve(needed("out"))));
-    return;
-  }
-  if (operation === "import-replay") {
-    print(await importReplay(path.resolve(needed("file")), path.resolve(needed("out"))));
-    return;
-  }
-  if (operation === "explain-replay") {
-    const browser = await launchChromium();
-    try {
-      print(
-        await writeReplaySteps(
-          path.resolve(needed("events")),
-          path.resolve(needed("player")),
-          path.resolve(needed("out")),
-          { browser, maxSteps: Number(optionalFlag("max-steps") ?? 24) },
-        ),
-      );
-    } finally {
-      await browser.close();
-    }
-    return;
-  }
-  if (operation === "render-video") {
-    const browser = await launchChromium();
-    try {
-      print(
-        await renderVideo(needed("replay"), needed("out"), {
-          caseId: optionalFlag("case"),
-          maxBytes: Number(optionalFlag("max-bytes") ?? 8000000),
-          browser,
-        }),
-      );
-    } finally {
-      await browser.close();
-    }
-    return;
-  }
-  if (operation === "replays") {
-    const dir = path.resolve(needed("run"));
-    const result = parse(
-      replaysResultSchema,
-      await readJSON(path.join(dir, "result.json")),
-      "result.json",
-    );
-    const caseId = optionalFlag("case");
-    if (caseId) {
-      const item = result.cases.find((c) => c.id === caseId);
-      if (!item) throw new Error("Unknown case ID");
-      const relative = item.replay?.files?.timeline;
-      if (!relative || !/^replays\/[A-Z][A-Z0-9_-]+\.txt$/.test(relative)) {
-        throw new Error("Case has no readable replay");
-      }
-      console.log(await fs.readFile(path.join(dir, relative), "utf8"));
-    } else {
-      print(replayIndex(result));
-    }
-    return;
-  }
   if (operation === "publish") {
     print(
       await publish(needed("run"), needed("pr"), {
@@ -320,43 +219,14 @@ async function main() {
       await readJSON(path.join(path.resolve(needed("run")), "result.json")),
       "result.json",
     );
-    if (result.retention === "compact") {
-      const video = path.join(result.runDir, "review.mp4");
-      const opener =
-        process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
-      if (opener) await command([opener, video]);
-      else print({ video, next: "Open this MP4 with your local player" });
-      return;
-    }
-    const contract = parse(
-      openContractSchema,
-      await readJSON(path.join(result.runDir, "contract.json")),
-      "contract.json",
-    );
-    const profile = await loadProfile(contract.profileFile);
-    if (!profile.profile.showReportCommand) {
-      throw new Error(
-        "Configure showReportCommand using the project-approved task runner and {REPORT}/{PORT} placeholders",
-      );
-    }
-    const { spawn } = await import("node:child_process");
-    const argv = expand(profile.profile.showReportCommand, {
-      REPORT: path.join(result.runDir, "html"),
-      PORT: optionalFlag("port") ?? "9323",
-    });
-    const executable = argv[0];
-    if (!executable) throw new Error("showReportCommand must not be empty");
-    const child = spawn(executable, argv.slice(1), {
-      cwd: profile.root,
-      stdio: "inherit",
-      shell: false,
-    });
-    const stop = () => child.kill("SIGTERM");
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-    process.exitCode = await new Promise<number>((resolve, reject) => {
-      child.on("error", reject);
-      child.on("close", (code) => resolve(code ?? 1));
+    const video = path.join(result.runDir, "review.mp4");
+    await fs.access(video);
+    const opener =
+      process.platform === "darwin" ? "open" : process.platform === "linux" ? "xdg-open" : null;
+    if (opener) await command([opener, video]);
+    print({
+      video,
+      ...(opener ? {} : { next: "Open this MP4 with your local player" }),
     });
     return;
   }

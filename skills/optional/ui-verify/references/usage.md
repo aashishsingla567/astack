@@ -1,16 +1,16 @@
-# Project and manifest reference
+# Project and command reference
 
-Profiles are reviewed adapters rather than an automatic source of product intent. `init` writes `"approved": false`. Fill every field from repository rules and existing commands. Use the target project's own `@playwright/test` dependency because the toolkit has no runtime Playwright dependency of its own.
+Profiles are reviewed adapters rather than an automatic source of product intent. `init` writes `"approved": false`. Fill every field from repository rules and existing commands. Use the target project's own `@playwright/test` dependency (version 1.63 or newer) because the toolkit invokes the project's Playwright runner and relies on the object form of `tracing.start` `snapshots` (`{ dom, aria, screen }`) and `recordVideo.showActions`.
 
 ## Command sequence
 
-Run commands from the target application root. Replace `ui-verify` with `bun run packages/ui-verify/src/cli.ts` inside `astack`, or `bun run /path/to/astack/packages/ui-verify/src/cli.ts` from another repository, when no installed binary is on `PATH`. Profile and manifest filenames below are examples.
+Run commands from the target application root. Replace `ui-verify` with `bun run packages/ui-verify/src/cli.ts` inside `astack`, or `bun run <path-to-astack>/packages/ui-verify/src/cli.ts` from another repository, when no installed binary is on `PATH`. Profile and manifest filenames below are examples.
 
 ```sh
 ui-verify help
 ui-verify doctor --self
 # Only if a profile is absent:
-ui-verify init --root /absolute/path/to/app
+ui-verify init --root /path/to/app
 # Configure the draft profile and write or reuse the case manifest and tests.
 ui-verify doctor --profile ./ui-verify.project.json
 ui-verify freeze --profile ./ui-verify.project.json \
@@ -18,18 +18,17 @@ ui-verify freeze --profile ./ui-verify.project.json \
 ui-verify run --contract ./.ui-verify/contract.json
 ```
 
-Record the `runDir` printed by `run` even when execution fails, and pass that exact directory to follow-up commands:
+Record the `runDir` printed by `run` even when execution fails, and pass that directory to follow-up commands:
 
 ```sh
-ui-verify package --run /absolute/returned/runDir
-ui-verify replays --run /absolute/returned/runDir
-ui-verify replays --run /absolute/returned/runDir --case SAVE-ACCOUNT
+ui-verify package --run /path/to/runDir
+ui-verify open --run /path/to/runDir
 # When PR publication is already authorized:
-ui-verify publish --run /absolute/returned/runDir \
+ui-verify publish --run /path/to/runDir \
   --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks the local Bun or Node runtime, bundled `rrweb` and `rrweb-player` assets, `ffmpeg`, `ffprobe`, and `gh`. `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
+Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks local `bun` and `node` runtime availability, `ffmpeg`, `ffprobe`, and `gh`. `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
 
 ## Profile
 
@@ -39,26 +38,25 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `approved`: must be `true` before running.
 - `root`: project root relative to the profile file (defaults to `.`).
 - `stateMode`: must be `"fixture"`. Shared live tenants are rejected in 0.1.
-- `captureMode`: `"scoped"` (default) or `"full-page"`.
-- `debugArtifacts`: optional boolean. Set `true` to keep Playwright failure traces, failure screenshots, and an HTML report.
-- `replay`: optional `{ "provider": "rrweb", "maxBytes": 2000000, "showInputValues": false }`. Enables self-contained DOM recording in scoped contexts (`maxBytes` accepts `100000` to `10000000`). Do not set a project or dashboard URL. See `docs/self-contained-replays.md` in `packages/ui-verify` for capture limits and static player details.
-- `nativeVideo`: optional boolean. Required (`true`) for `page-video` cases when `replay` is omitted. Cannot be combined with `replay`.
+- `captureMode`: `"scoped"` (default) or `"full-page"`. Scoped mode turns project-level video and trace `"off"`, so only `evidence.page()` contexts record video and traces. Full-page mode enables project-level Playwright `video` (with `show.actions`) and `trace` (`mode: "on"`, `screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`), and rejects `withEvidence`.
+- `debugArtifacts`: optional boolean. Set `true` to retain Playwright failure screenshots and an HTML report.
 - `playwrightConfig`: relative path to the Playwright config file.
 - `projects`: single-element array naming one safe Chromium project. Projects with dependencies, teardown, or `maintenance`, `stress`, `auth-capture`, or `leak-profile` in their name are rejected.
 - `runCommand`: string array invoking the repository-approved runner and containing `{OVERLAY}`. If the runner is Nx, verify that it forwards arguments before you use it.
 - `runEnv`: optional map of explicit non-secret string environment variables for the test runner.
-- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server. `readyPath` must return HTTP 2xx, `identityHeader` must echo `UI_VERIFY_RUN_ID`, and `env` accepts explicit non-secret strings.
+- `env`: optional `{ "server": [], "serverSecrets": [], "runner": [], "runnerSecrets": [] }` object naming host environment variables passed only to the server or runner child process without storing values in receipts.
+- `authState`: optional path to one owner-only storage state JSON file under `.ui-verify/auth/`.
+- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server. `readyPath` defaults to `/` and must return HTTP 2xx. `identityHeader` is required and must echo `UI_VERIFY_RUN_ID`. `env` accepts explicit non-secret strings.
 - `viewport`: `{ "width": 1280, "height": 800 }`. Dimensions must be at least `320x240` and even integers for H.264.
 - `timeoutMs`: overall run timeout in milliseconds (default `180000`).
 - `caseTimeoutMs`: per-case Playwright timeout in milliseconds (default `45000`).
 - `artifacts`: relative run directory (default `.ui-verify/runs`). Gitignore it.
-- `showReportCommand`: optional string array for `open` in debug mode, accepting `{REPORT}` and `{PORT}`.
 
-Command placeholders: `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `UI_VERIFY_NATIVE_VIDEO`, `UI_VERIFY_REPLAY_CONFIG`, `UI_VERIFY_TESTED_HEAD`, `UI_VERIFY_TESTED_IDENTITY`, `CI=1`, and `FORCE_COLOR=0`.
+Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `CI=1`, and `FORCE_COLOR=0`.
 
-The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState`. Do not relabel a shared tenant as a fixture.
+The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, `maxFailures: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState` unless `authState` is set. Do not relabel a shared tenant as a fixture.
 
-## Manifest
+## Manifest and instrumentation
 
 ```json
 {
@@ -77,7 +75,7 @@ The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, s
 }
 ```
 
-Spec titles must start with `[SAVE-ACCOUNT]`. Case IDs must match `^[A-Z][A-Z0-9_-]{1,63}$` and be unique across up to 40 cases. Each passing case needs at least one recorded runtime `expect` assertion (`minimumAssertions` raises that floor). `minimumVideos` (default `1`) declares expected page recordings, such as `2` for a page plus a popup. Non-UI cases can set `"evidence": "none"` with a non-empty `evidenceReason`.
+Spec titles must start with `[SAVE-ACCOUNT]`. Case IDs must match `^[A-Z][A-Z0-9_-]{1,63}$` and be unique across 1 to 40 cases. Each passing case needs at least one recorded runtime `expect` assertion (`minimumAssertions` raises that floor), and swallowed assertion errors mark the case `unverified`. `minimumVideos` (default `1`) declares expected page recordings, such as `2` for a page plus a popup. Every `page-video` case requires at least one recorded video and one trace attachment. Non-UI cases can set `"evidence": "none"` with a non-empty `evidenceReason`.
 
 Use the project-owned Playwright `test` object with `withEvidence`:
 
@@ -103,43 +101,81 @@ test("[SAVE-ACCOUNT] save", async ({ evidence }) => {
 
 This factory works in ESM, TypeScript, and CommonJS on Bun 1.3+ and Node 22.18+. For runs outside the CLI, install `@aashishsingla567/ui-verify` locally and import `@aashishsingla567/ui-verify/playwright`.
 
-The recording context copies storage from the unrecorded `context` or from `evidence.page({ storageState })`. It does not copy live DOM state, JavaScript state, or custom context routes. Register any fixture routing on `page.context()` before navigation. Closed popup pages still retain their recorded evidence, though calling `await popup.evaluate(() => uiVerifyReplay?.stop())` before `popup.close()` preserves final events for rrweb.
+Each `evidence.page()` call creates an isolated context with `recordVideo` (`showActions`) and starts `context.tracing` (`screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`). It copies storage from the unrecorded `context` or from `evidence.page({ storageState })`. It does not copy live DOM state, JavaScript state, or custom context routes. Register any fixture routing on `page.context()` before navigation. Closed popup pages inside the recording context retain their recorded videos, and `evidence.stop(page)` (or fixture teardown) saves both videos and the context trace zip.
 
-Run API logins on the unrecorded `context` (`page.request` on an unrecorded page shares its cookie jar) before calling `evidence.page()` so credentials and login forms stay out of the video and rrweb replay. When a test verifies the login flow itself, run it on `evidence.page()` using disposable fixture credentials. Use gitignored storage files only with `evidence.page({ storageState })`, and never freeze or publish auth files.
+Run API logins on the unrecorded `context` (`page.request` on an unrecorded page shares its cookie jar) before calling `evidence.page()` so credentials and login forms stay out of the video and trace. When a test verifies the login flow itself, run it on `evidence.page()` using disposable fixture credentials. Nothing is masked in video or traces, so record only disposable fixture data. Use gitignored owner-only files under `.ui-verify/auth/` with `authState` or `evidence.page({ storageState })`, and never freeze or publish auth files.
 
 `freeze` hashes the profile, manifest, `playwrightConfig`, manifest specs, declared `helpers`, and literal relative imports inside JS and TS files. Declare TypeScript path aliases and computed imports in `helpers`. `run` retains read-only snapshots during execution and fails verification if inputs or the git worktree change mid-run.
 
-## Evidence, replays, and cleanup
+## Packaging, traces, and cleanup
 
-Failing runs can still be packaged. By default, `package` renders rrweb replays at 10 fps (sampling idle gaps over 1.5 s down to about 500 ms) or joins native video clips in one H.264 pass with case title cards. `review.json` maps every card and source clip or rendered segment. After validation, `package` deletes temporary clips, frozen copies, and reports, keeping `review.mp4`, `review.json`, `result.json`, and `replays/`. Pass `--keep-debug` to retain temporary inputs. No audio is captured.
+Failing runs can still be packaged. `package --run DIR [--max-bytes 8000000] [--keep-debug]` joins case clips with 0.6-second case title cards in one silent H.264 (`libx264`, `yuv420p`) encode pass into `review.mp4`. It writes `review.json` mapping every card and source clip without idle scanning or content trimming. It also copies each case's trace archive to `traces/<CASE-ID>.zip` (adding `-2`, `-3`, and so on when a case has multiple traces) and records those paths in `result.json`. After validation, compact packaging removes `artifacts`, `html`, `frozen-inputs`, `attempts.json`, `playwright.json`, `process.log`, `job.json`, `process-state.json`, and `review`, keeping `review.mp4`, `review.json`, `result.json`, and `traces/`. Pass `--keep-debug` to keep temporary inputs.
 
-`open --run DIR` opens `review.mp4` for compact runs or runs `showReportCommand` for debug runs. `clean --profile FILE --keep 1` removes older finalized compact bundles without touching debug runs or runs with `.packaging.lock`.
-
-`replays --run DIR` prints the case index. Add `--case CASE-ID` to print that case's bounded `.txt` timeline. Standalone `.html` players and compressed `.json.gz` event files remain in `replays/`. Run `explain-replay --events FILE.json.gz --player FILE.html --out DIR` from a project with `@playwright/test` and Chromium installed to generate deterministic before and after PNGs, `steps.md`, `steps.json`, and an offline `index.html`.
-
-`player --out DIR` writes a static rrweb-player site with local file loading and no embedded session data. `recorder --out DIR --commit SHA` writes `recorder.js` for an intentional manual debug session:
+Agents inspect `result.json` first and then read a case trace from the terminal with `npx playwright trace` (verified against Playwright 1.65.2):
 
 ```sh
-ui-verify recorder --out ./public/debug --commit YOUR_BUILD_SHA
+npx playwright trace open /path/to/runDir/traces/SAVE-ACCOUNT.zip
+npx playwright trace actions
+npx playwright trace action 1
+npx playwright trace snapshot 1 --phase after
+npx playwright trace requests --failed
+npx playwright trace console --errors-only
+npx playwright trace errors
+npx playwright trace close
 ```
 
-Load `recorder.js` only during an approved debug session on each instrumented page and call `uiVerifyReplay.download()` before closing the tab. Same-origin navigation persists through `sessionStorage`. Convert the export into an offline bundle and step report:
+Verified `npx playwright trace` subcommands in 1.65.2:
+
+- `open <trace>`: extract a trace file for inspection and print metadata.
+- `close`: remove extracted trace data.
+- `actions [--grep <pattern>] [--errors-only]`: list actions with action IDs and timing.
+- `action <action-id>`: show parameters, logs, source location, and snapshot phases for one action.
+- `requests [--grep <pattern>] [--method <method>] [--status <code>] [--failed]`: list network requests.
+- `request <request-id>`: show headers, body, and security details for one network request.
+- `console [--grep <pattern>] [--errors-only] [--warnings] [--browser] [--stdio]`: show console messages and stdio output.
+- `errors`: show errors with stack traces.
+- `snapshot <action-id> [--phase <before|action|after>] [--serve]`: print the accessibility snapshot, or append `-- <playwright-cli command>` to evaluate expressions or capture a screenshot against the DOM snapshot.
+- `screenshot <action-id> [-o <path>]`: save the screencast screenshot for an action.
+- `attachments`: list trace attachments.
+- `attachment <attachment-id> [-o <path>]`: extract an attachment by number.
+- `install-skill`: install `SKILL.md` for LLM integration.
+- `help [command]`: display command help.
+
+For graphical trace inspection, run `npx playwright show-trace <trace>` (supports `-b, --browser <browserType>`, `-h, --host <host>`, `-p, --port <port>`, and `--stdin`). `open --run DIR` opens `review.mp4`.
+
+`clean --profile FILE --keep 1` removes older finalized compact bundles without touching debug runs or runs with `.packaging.lock`. If a run is killed abnormally, inspect `run.lock`, `job.json`, and `process-state.json` before deleting a lock file. Never kill a PID solely because a stale file names it.
+
+## Manual sessions
+
+Playwright 1.65.2 has no `codegen --save-trace` flag. Use `npx playwright cli` for manual exploratory sessions:
 
 ```sh
-ui-verify import-replay --file ./manual-replay.json --out ./manual-report
-ui-verify explain-replay --events ./manual-report/replay.json.gz \
-  --player ./manual-report/replay.html --out ./manual-steps
+npx playwright cli open http://127.0.0.1:3000 --headed
+npx playwright cli tracing-start
+# Optional video recording with action callouts:
+npx playwright cli video-start ./manual-session.webm --cursor
+npx playwright cli video-show-actions --position=top-right
+# Interact with the page, then stop capture:
+npx playwright cli video-stop
+npx playwright cli tracing-stop
+npx playwright cli close
 ```
 
-The steps output directory must be empty. `recorder.js` makes no network requests, but DOM text, attributes, and error messages can still expose sensitive values. Mark sensitive text with `data-replay-private` and blocked regions with `data-replay-block`, then review the export before sharing.
+Verified `npx playwright cli` options for manual tracing and video in 1.65.2:
 
-`render-video --replay FILE.json.gz|RUN_DIR --out FILE.mp4 [--case CASE-ID] [--max-bytes 8000000]` renders a `.json.gz` replay or run directory directly to an H.264 MP4.
+- `open [url]`: supports `--browser`, `--config`, `--device`, `--headed`, `--idle-timeout`, `--mobile`, `--persistent`, and `--profile`.
+- `tracing-start` and `tracing-stop`: write trace and network logs under `.playwright-cli/traces/` and print file paths that work with `npx playwright trace open <trace-file>` and `npx playwright show-trace <trace-file>`.
+- `video-start [filename]`: supports `--size`, `--fps`, and `--cursor`.
+- `video-show-actions`: supports `--duration`, `--position`, `--cursor`, `--point-style`, `--highlight-style`, and `--title-style`.
+- `video-hide-actions`: stop annotating actions.
+- `video-chapter <title>`: adds a chapter marker with `--description` and `--duration`.
+- `video-stop` and `close`: write the video file and close the browser session.
 
-If a run is killed abnormally, inspect `run.lock`, `job.json`, and `process-state.json` before deleting a lock file. Never kill a PID solely because a stale file names it.
+Manual sessions are observations, not automated assertion proof. Nothing is masked in manual traces or videos, so record only approved disposable fixture data and review captures before sharing.
 
 ## Publishing
 
-Full PR URL, GitHub CLI authentication with push access, and explicit authorization are required. `publish` uploads only `review.mp4`, case counts, and provenance. Packaging defaults to an 8 MB budget, and publishing defaults to a 10 MB upload limit.
+Full PR URL, GitHub CLI authentication with push access, and explicit authorization are required. `publish` uploads only `review.mp4`, case counts, and provenance. Trace archives (`traces/`) stay local or belong in a reviewed CI artifact. Packaging defaults to an 8 MB budget, and publishing defaults to a 10 MB upload limit.
 
 Tested HEAD normally must match the PR head with a clean working tree. `--allow-candidate` adds a local-candidate label when dirty or off-head, and `--allow-incomplete` permits publishing incomplete evidence with an explicit label.
 

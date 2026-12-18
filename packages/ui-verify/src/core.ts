@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { replayConfig } from "./replay.ts";
 import { errorMessage, parse, parseJSONText } from "./schema.ts";
 import {
   authStateSchema,
@@ -391,17 +390,10 @@ export function parseProfile(raw: unknown, root: string): Profile {
     }
     captureMode = raw.captureMode;
   }
-  const replay = replayConfig(raw.replay) ?? undefined;
-  if (replay && captureMode === "full-page") {
-    throw new Error("rrweb capture requires scoped capture");
-  }
-  if (raw.nativeVideo !== undefined && typeof raw.nativeVideo !== "boolean") {
-    throw new Error("nativeVideo must be true or false");
-  }
-  if (replay && raw.nativeVideo) {
-    throw new Error(
-      "nativeVideo is only for profiles without rrweb; the replay is rendered to video",
-    );
+  for (const key of ["replay", "nativeVideo"]) {
+    if (key in raw) {
+      throw new Error(`Profile key \`${key}\` was removed; delete it from the profile`);
+    }
   }
   if (raw.stateMode !== "fixture") {
     throw new Error(
@@ -479,9 +471,6 @@ export function parseProfile(raw: unknown, root: string): Profile {
   if (raw.artifacts !== undefined && typeof raw.artifacts !== "string") {
     throw new Error("artifacts must be a relative project path");
   }
-  if (raw.showReportCommand !== undefined && !isStringArray(raw.showReportCommand)) {
-    throw new Error("showReportCommand must be a string array");
-  }
   if (raw.timeoutMs !== undefined && typeof raw.timeoutMs !== "number") {
     throw new Error("timeoutMs must be a number");
   }
@@ -513,12 +502,9 @@ export function parseProfile(raw: unknown, root: string): Profile {
       ...(isStringRecord(raw.server.env) ? { env: raw.server.env } : {}),
     },
     ...(viewport !== undefined ? { viewport } : {}),
-    ...(isStringArray(raw.showReportCommand) ? { showReportCommand: raw.showReportCommand } : {}),
     ...(typeof raw.timeoutMs === "number" ? { timeoutMs: raw.timeoutMs } : {}),
     ...(typeof raw.caseTimeoutMs === "number" ? { caseTimeoutMs: raw.caseTimeoutMs } : {}),
     ...(typeof raw.artifacts === "string" ? { artifacts: raw.artifacts } : {}),
-    ...(replay !== undefined ? { replay } : {}),
-    ...(typeof raw.nativeVideo === "boolean" ? { nativeVideo: raw.nativeVideo } : {}),
   };
 }
 
@@ -683,17 +669,6 @@ export async function freeze(
 ): Promise<Contract> {
   const loaded = await loadProfile(profileFile);
   const manifest = await validateManifest(loaded.root, path.resolve(manifestFile));
-  const { profile } = loaded;
-  if (
-    !profile.replay &&
-    !profile.nativeVideo &&
-    profile.captureMode !== "full-page" &&
-    manifest.cases.some((c) => c.evidence === "page-video")
-  ) {
-    throw new Error(
-      "page-video cases need replay.provider rrweb (rendered to video) or an explicit nativeVideo: true",
-    );
-  }
   const files = new Set([
     ...manifest.cases.map((c) => c.file),
     ...(manifest.helpers ?? []),

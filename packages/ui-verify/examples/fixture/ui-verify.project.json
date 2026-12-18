@@ -3,7 +3,6 @@
   "approved": true,
   "root": ".",
   "stateMode": "fixture",
-  "nativeVideo": true,
   "playwrightConfig": "playwright.config.ts",
   "projects": ["chromium"],
   "runCommand": [
@@ -12,16 +11,6 @@
     "test",
     "--config",
     "{OVERLAY}"
-  ],
-  "showReportCommand": [
-    "node",
-    "{ROOT}/../../node_modules/@playwright/test/cli.js",
-    "show-report",
-    "{REPORT}",
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "{PORT}"
   ],
   "server": {
     "command": ["node", "server.ts", "{PORT}"],
