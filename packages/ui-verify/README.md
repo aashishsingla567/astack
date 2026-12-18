@@ -52,7 +52,7 @@ Each `page-video` case records a Playwright context video (`recordVideo` with `s
 
 ## Walkthrough videos
 
-`withWalkthrough` (from `@aashishsingla567/ui-verify/walkthrough`) records a scenario with Playwright's screencast and writes step markers. `ui-verify walkthrough build --dir DIR` assembles a narrated MP4 with captions, chapters and loudness-normalised audio. `ui-verify walkthrough verify --dir DIR --level quick|full` checks the output. Recording uses the project's own `playwright test`. The `product-video` skill covers the workflow.
+`withWalkthrough` (from `@aashishsingla567/ui-verify/walkthrough`) records a scenario with Playwright's screencast and writes step markers. `ui-verify walkthrough build --dir DIR [--voice-config FILE]` assembles a narrated MP4 with captions, chapters and loudness-normalised audio. The voice config is `silent`, `command` (an argv such as `espeak-ng -w {out} {text}`) or `files`. It is read from `FILE`, else `DIR/voice.json`, else silent. `ui-verify walkthrough verify --dir DIR --level quick|full` checks the output. Recording uses the project's own `playwright test`. The `product-video` skill covers the workflow.
 
 ## Package checks
 
