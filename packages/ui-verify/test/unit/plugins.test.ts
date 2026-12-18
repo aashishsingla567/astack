@@ -1,6 +1,7 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
+  createBlobRewritePlugin,
   createCanvasTouchedPlugin,
   createStripHandlersPlugin,
   type PluginReplayerLike,
@@ -54,6 +55,10 @@ class FakeRrElement {
 
   removeAttribute(name: string): void {
     delete this.attributes[name];
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
   }
 }
 
@@ -216,4 +221,157 @@ test("canvasTouched records canvas builds, canvas mutations, and rr_dataURL muta
   plugin.onBuild(canvasNode, { id: 15, replayer });
   clear();
   assert.deepEqual(consume(), []);
+});
+
+test("blobRewrite plugin rewrites blob URLs across attributes, srcset, inline/adopted CSS, Font events, and vdom flush", () => {
+  const controller = createBlobRewritePlugin("http://uv-assets.invalid");
+  const sha1 = "a".repeat(64);
+  const sha2 = "b".repeat(64);
+  const blob1 = "blob:http://127.0.0.1:4100/11111111-1111-4111-8111-111111111111";
+  const blob2 = "blob:http://127.0.0.1:4100/22222222-2222-4222-8222-222222222222";
+  const target1 = `http://uv-assets.invalid/${sha1}`;
+  const target2 = `http://uv-assets.invalid/${sha2}`;
+
+  const events = [
+    {
+      type: 2,
+      timestamp: 1000,
+      data: {
+        node: {
+          type: 0,
+          id: 1,
+          childNodes: [
+            {
+              type: 2,
+              tagName: "head",
+              attributes: {},
+              id: 2,
+              childNodes: [
+                {
+                  type: 2,
+                  tagName: "style",
+                  attributes: { _cssText: `.bg{background-image:url("${blob2}")}` },
+                  id: 3,
+                  childNodes: [{ type: 3, textContent: `.bg2{background:url(${blob1})}`, id: 4 }],
+                },
+              ],
+            },
+            {
+              type: 2,
+              tagName: "body",
+              attributes: {},
+              id: 5,
+              childNodes: [
+                {
+                  type: 2,
+                  tagName: "img",
+                  attributes: { src: `${blob1}#sym`, srcset: `${blob1} 1x, ${blob2} 2x` },
+                  id: 6,
+                  childNodes: [],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      type: 5,
+      timestamp: 1010,
+      data: {
+        tag: "ui-verify",
+        payload: { kind: "blob", url: blob1, sha256: sha1, type: "image/svg+xml" },
+      },
+    },
+    {
+      type: 5,
+      timestamp: 1015,
+      data: {
+        tag: "ui-verify",
+        payload: { kind: "blob", url: blob2, sha256: sha2, type: "font/woff2" },
+      },
+    },
+    {
+      type: 3,
+      timestamp: 1020,
+      data: {
+        source: 8,
+        family: "BlobFont",
+        buffer: false,
+        fontSource: `url(${blob2})`,
+      },
+    },
+    {
+      type: 3,
+      timestamp: 1030,
+      data: {
+        source: 10,
+        id: 3,
+        adds: [{ rule: `.dyn{background:url('${blob1}')}` }],
+      },
+    },
+    {
+      type: 3,
+      timestamp: 1040,
+      data: {
+        source: 11,
+        id: 1,
+        styles: [{ styleId: 1, rules: [{ rule: `.adopted{content:url(${blob1})}` }] }],
+      },
+    },
+    {
+      type: 3,
+      timestamp: 1050,
+      data: {
+        source: 12,
+        id: 3,
+        index: [0],
+        set: { property: "background-image", value: `url(${blob1})` },
+      },
+    },
+  ];
+
+  const prepared = controller.prepareEvents(events);
+  const snapJson = JSON.stringify(prepared[0]);
+  assert.equal(snapJson.includes("blob:"), false);
+  assert.ok(snapJson.includes(`${target1}#sym`));
+  assert.ok(snapJson.includes(`${target1} 1x, ${target2} 2x`));
+  assert.ok(snapJson.includes(target2));
+
+  assert.equal(JSON.stringify(prepared[3]).includes(target2), true);
+  assert.equal(JSON.stringify(prepared[4]).includes(target1), true);
+  assert.equal(JSON.stringify(prepared[5]).includes(target1), true);
+  assert.equal(JSON.stringify(prepared[6]).includes(target1), true);
+
+  // Also test runtime plugin.onBuild + virtualDom mutation flush without prepareEvents.
+  const harness = createTestReplayer({ usingVirtualDom: true });
+  const domImg = new FakeDomElement({ src: blob1, style: `background:url(${blob2})` });
+  controller.plugin.onBuild(domImg, { id: 20, replayer: harness.replayer });
+  assert.equal(domImg.getAttribute("src"), target1);
+  assert.equal(domImg.getAttribute("style"), `background:url(${target2})`);
+
+  const vImg = new FakeRrElement("img", { src: blob2 });
+  const materializedImg = new FakeDomElement({ src: blob2 });
+  harness.vdomNodes.set(21, vImg);
+  harness.domNodes.set(21, materializedImg);
+  controller.plugin.handler(
+    {
+      type: 3,
+      timestamp: 1100,
+      data: {
+        source: 0,
+        texts: [],
+        attributes: [{ id: 21, attributes: { src: blob2 } }],
+        removes: [],
+        adds: [],
+      },
+    },
+    true,
+    { replayer: harness.replayer },
+  );
+  assert.equal(vImg.attributes.src, target2);
+  harness.emitFlush();
+  assert.equal(materializedImg.getAttribute("src"), target2);
+
+  controller.clear();
 });

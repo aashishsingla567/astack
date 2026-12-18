@@ -8,6 +8,7 @@ import { rrwebAssets } from "../project.ts";
 import {
   formatZodIssues,
   replayBatchPayloadSchema,
+  replayBlobPayloadSchema,
   type Identity,
   type ReplayBatchPayload,
 } from "../schemas.ts";
@@ -105,6 +106,42 @@ export async function attachCapture(
     await writer.fail(message, atMs);
     return { truncated: true, ...(atMs !== undefined ? { atMs } : {}) };
   };
+
+  await context.exposeBinding(
+    "__uiVerifyReplayBlob",
+    async ({ page, frame }, value: unknown) => {
+      if (frame !== page.mainFrame()) {
+        return { sha256: "", truncated };
+      }
+      const task = (async () => {
+        const parsedBlob = replayBlobPayloadSchema.safeParse(value);
+        if (!parsedBlob.success) {
+          const failure = await recordFailure(
+            `Invalid replay blob: ${formatZodIssues(parsedBlob.error)}`,
+          );
+          return { sha256: "", ...failure };
+        }
+        try {
+          const bytes = Buffer.from(parsedBlob.data.dataBase64, "base64");
+          const res = await writer.saveBlob(bytes);
+          if (res.truncated) truncated = true;
+          return res;
+        } catch (error) {
+          const failure = await recordFailure(
+            `Replay blob failed: ${errorMessage(error)}`,
+            Date.now(),
+          );
+          return { sha256: "", ...failure };
+        }
+      })();
+      inFlight.add(task);
+      try {
+        return await task;
+      } finally {
+        inFlight.delete(task);
+      }
+    },
+  );
 
   await context.exposeBinding(
     "__uiVerifyReplayBatch",

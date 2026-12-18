@@ -1,4 +1,4 @@
-import type { ReplayBatchPayload } from "./schemas.ts";
+import type { ReplayBatchPayload, ReplayBlobPayload } from "./schemas.ts";
 
 export interface UiVerifyRecorderHandle {
   stop: () => Promise<{
@@ -13,6 +13,9 @@ export interface UiVerifyRecorderHandle {
 declare global {
   interface Window {
     uiVerifyReplay?: UiVerifyRecorderHandle;
+    __uiVerifyReplayBlob?: (
+      payload: ReplayBlobPayload,
+    ) => Promise<{ sha256: string; truncated: boolean; atMs?: number }>;
     __uiVerifyReplayBatch?: (
       payload: ReplayBatchPayload,
     ) => Promise<{ truncated: boolean; atMs?: number }>;

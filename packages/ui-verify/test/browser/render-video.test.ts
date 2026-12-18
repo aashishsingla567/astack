@@ -6,10 +6,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { gzipSync } from "node:zlib";
-import { writeBundleFromRecording } from "../../src/bundle.ts";
+import {
+  bundleBlobsDir,
+  readBundleAsRecording,
+  readBundleBlobs,
+  writeBundleFromRecording,
+} from "../../src/bundle.ts";
+import { attachCapture } from "../../src/capture/attach.ts";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, hash, readJSON } from "../../src/proc.ts";
 import { launchChromium } from "../../src/project.ts";
+import { runFrames } from "../../src/query.ts";
 import { packageVideo, runVideo } from "../../src/render/encode.ts";
 import { RENDER_ORIGIN, RENDER_PAGE_URL, renderPageDocument } from "../../src/render/page.ts";
 import { renderRecordingToPngs, renderFrameStream } from "../../src/render/session.ts";
@@ -804,4 +811,104 @@ test("runVideo pads odd device widths at DPR 1.5 and exits 0", async () => {
   assert.equal(stream.width, 2026);
   assert.equal(stream.height, 1200);
   assert.equal(Number(stream.nb_frames), res.render.frames);
+}, 60_000);
+
+test("capturing URL.createObjectURL stores sha256 blobs/ sidecars and replays them offline with zero assetMisses", async () => {
+  const bundleDir = await tmp("ui-verify-blob-capture-");
+  const browser = await browserForTest();
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 200 },
+    serviceWorkers: "block",
+  });
+  cleanups.push(() => context.close());
+
+  const capture = await attachCapture(context, {
+    bundleDir,
+    caseId: "CASE-BLOB",
+    runId: "run-blob-e2e",
+  });
+
+  const page = await context.newPage();
+  const html = `<!doctype html><html><head><style>
+    html,body{margin:0;padding:0;background:#ffffff}
+    #img-box{display:block;width:60px;height:60px}
+    #css-box{width:60px;height:60px;background-size:cover}
+  </style></head><body>
+    <img id="img-box" width="60" height="60">
+    <div id="css-box"></div>
+    <script>
+      const svg1 = '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="rgb(220, 40, 40)"/></svg>';
+      const blob1 = new Blob([svg1], { type: "image/svg+xml" });
+      window.__blobUrl1 = URL.createObjectURL(blob1);
+      document.getElementById("img-box").src = window.__blobUrl1;
+
+      window.__triggerSecondBlob = () => {
+        const svg2 = '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="rgb(30, 80, 230)"/></svg>';
+        const blob2 = new Blob([svg2], { type: "image/svg+xml" });
+        const url2 = URL.createObjectURL(blob2);
+        document.getElementById("css-box").style.backgroundImage = 'url("' + url2 + '")';
+        URL.revokeObjectURL(url2);
+      };
+    </script>
+  </body></html>`;
+
+  await page.route("http://blob-fixture.test/**", (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body: html,
+    });
+  });
+
+  await page.goto("http://blob-fixture.test/");
+  await page.waitForFunction(() => {
+    const img = document.getElementById("img-box");
+    return img instanceof HTMLImageElement && img.complete && img.naturalWidth === 60;
+  });
+  await page.evaluate(() => {
+    const fn: unknown = Reflect.get(window, "__triggerSecondBlob");
+    if (typeof fn === "function") fn();
+  });
+  await page.waitForTimeout(150);
+
+  await capture.stop();
+  await context.close();
+
+  const recording = await readBundleAsRecording(bundleDir);
+  const blobFiles = await fs.readdir(bundleBlobsDir(bundleDir));
+  assert.equal(blobFiles.length, 2, `expected 2 sha256 blobs on disk, got ${blobFiles.join(",")}`);
+  const verifiedBlobs = await readBundleBlobs(bundleDir, blobFiles);
+  assert.equal(verifiedBlobs.size, 2);
+
+  const doc = recording.documents[0];
+  assert.ok(doc && doc.events.length > 0);
+  const firstTs = doc.events[0]?.timestamp ?? 0;
+  const lastTs = doc.events.at(-1)?.timestamp ?? firstTs;
+  const renderOffsetMs = Math.max(0, lastTs - firstTs);
+
+  const framesOut = await runFrames({
+    casePath: bundleDir,
+    offsets: [renderOffsetMs],
+    browser,
+  });
+  assert.equal(framesOut.exitCode, 0, framesOut.text);
+  assert.deepEqual(framesOut.assetMisses, []);
+
+  const pngPath = framesOut.frames[0]?.path;
+  assert.ok(pngPath);
+  const png = PNG.sync.read(await fs.readFile(pngPath));
+  assert.equal(png.width, 320);
+  assert.equal(png.height, 200);
+
+  // Top box (#img-box at y=30, x=30): red (220, 40, 40) from SVG Blob 1.
+  const redIdx = (30 * png.width + 30) * 4;
+  assert.ok((png.data[redIdx] ?? 0) > 190);
+  assert.ok((png.data[redIdx + 1] ?? 255) < 70);
+  assert.ok((png.data[redIdx + 2] ?? 255) < 70);
+
+  // Second box (#css-box at y=90, x=30): blue (30, 80, 230) from dynamically revoked SVG Blob 2.
+  const blueIdx = (90 * png.width + 30) * 4;
+  assert.ok((png.data[blueIdx] ?? 255) < 60);
+  assert.ok((png.data[blueIdx + 1] ?? 255) < 110);
+  assert.ok((png.data[blueIdx + 2] ?? 0) > 190);
 }, 60_000);

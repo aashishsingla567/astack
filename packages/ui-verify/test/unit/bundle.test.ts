@@ -6,12 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import {
+  bundleBlobsDir,
   bundleDigest,
   bundleHarPath,
   copyBundle,
   DEFAULT_BUNDLE_MAX_BYTES,
   openBundleWriter,
   readBundleAsRecording,
+  readBundleBlobs,
   readBundleHar,
   readBundleMeta,
   readHarContentBuffer,
@@ -662,4 +664,96 @@ test("readBundleHar, readBundleAsRecording, and copyBundle verify network.har an
     }),
   );
   await assert.rejects(readBundleHar(bundleDir), /Invalid HAR body filename/);
+});
+
+test("saveBlob deduplicates sha256 sidecars, enforces ceiling, and readBundleBlobs/copyBundle reject tampering", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-blobs-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const bundleDir = path.join(root, "case");
+  const copyDir = path.join(root, "copied");
+
+  const writer = await openBundleWriter(bundleDir, {
+    caseId: "BLOB-1",
+    runId: "run-blob",
+    source: "automated",
+    testedCommit: "abc1234",
+    recorderVersion: "2.2.0",
+    maxBytes: 1024 * 1024,
+  });
+
+  const payload = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20"/></svg>');
+  const firstSave = await writer.saveBlob(payload);
+  assert.equal(firstSave.truncated, false);
+  const expectedSha = createHash("sha256").update(payload).digest("hex");
+  assert.equal(firstSave.sha256, expectedSha);
+
+  const dupSave = await writer.saveBlob(payload);
+  assert.equal(dupSave.truncated, false);
+  assert.equal(dupSave.sha256, expectedSha);
+
+  await writer.appendBatch({
+    documentId: "40000000-0000-4000-8000-000000000001",
+    pageId: "context-1-page-1",
+    url: "https://fixture.test/blobs",
+    ndjson:
+      [
+        JSON.stringify({ type: 4, timestamp: 1000, data: { href: "https://fixture.test/blobs", width: 200, height: 200 } }),
+        JSON.stringify({ type: 2, timestamp: 1001, data: { node: { type: 0, id: 1, childNodes: [] } } }),
+        JSON.stringify({
+          type: 5,
+          timestamp: 1002,
+          data: {
+            tag: "ui-verify",
+            payload: { kind: "blob", url: "blob:https://fixture.test/1", sha256: expectedSha, type: "image/svg+xml" },
+          },
+        }),
+        JSON.stringify({ type: 5, timestamp: 1003, data: { tag: "ui-verify", payload: { kind: "end" } } }),
+      ].join("\n") + "\n",
+    final: true,
+  });
+  await writer.finalize();
+
+  const blobs = await readBundleBlobs(bundleDir, [expectedSha]);
+  assert.equal(blobs.get(expectedSha)?.equals(payload), true);
+
+  await copyBundle(bundleDir, copyDir);
+  const copiedBlobs = await readBundleBlobs(copyDir, [expectedSha]);
+  assert.equal(copiedBlobs.get(expectedSha)?.equals(payload), true);
+  const rec = await readBundleAsRecording(copyDir);
+  assert.equal(rec.documents.length, 1);
+
+  // Tamper blob bytes -> digest mismatch on readBundleBlobs, readBundleAsRecording, and copyBundle
+  const blobPath = path.join(bundleBlobsDir(bundleDir), expectedSha);
+  await fs.writeFile(blobPath, Buffer.from("corrupted"));
+  await assert.rejects(readBundleBlobs(bundleDir), /digest mismatch/);
+  await assert.rejects(readBundleAsRecording(bundleDir), /digest mismatch/);
+  await assert.rejects(copyBundle(bundleDir, path.join(root, "copy-tampered")), /digest mismatch/);
+
+  // Unexpected filename in blobs dir -> reject
+  await fs.writeFile(blobPath, payload);
+  await fs.writeFile(path.join(bundleBlobsDir(bundleDir), "not-a-sha256"), Buffer.from("x"));
+  await assert.rejects(readBundleBlobs(bundleDir), /Invalid bundle blob filename/);
+  await fs.unlink(path.join(bundleBlobsDir(bundleDir), "not-a-sha256"));
+
+  // Missing referenced blob -> reject
+  await fs.unlink(blobPath);
+  await assert.rejects(readBundleAsRecording(bundleDir), /missing blob/);
+  await assert.rejects(copyBundle(bundleDir, path.join(root, "copy-missing")), /missing blob/);
+
+  // Escaping symlink -> reject
+  const outsideBlob = path.join(root, "outside-blob");
+  await fs.writeFile(outsideBlob, payload);
+  await fs.symlink(outsideBlob, blobPath);
+  await assert.rejects(readBundleBlobs(bundleDir), /leaves bundle/);
+
+  // Truncation ceiling check on saveBlob
+  const smallDir = path.join(root, "small-cap");
+  const smallWriter = await openBundleWriter(smallDir, {
+    caseId: "BLOB-CAP",
+    maxBytes: 128,
+  });
+  const over = await smallWriter.saveBlob(Buffer.alloc(256, 7));
+  assert.equal(over.truncated, true);
+  const smallMeta = await smallWriter.finalize();
+  assert.equal(smallMeta.status, "truncated");
 });

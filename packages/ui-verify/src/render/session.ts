@@ -4,7 +4,9 @@ import type { Browser, BrowserContext, BrowserContextOptions, Page } from "@play
 import {
   bundleMetaSchema,
   caseIdFromFile,
+  collectBlobTypes,
   readBundleAsRecording,
+  readBundleBlobs,
   readBundleHar,
   readHarContentBuffer,
   resolveBundleSource,
@@ -38,6 +40,7 @@ import {
   type RunFramePlan,
 } from "./frames.ts";
 import {
+  BLOB_ASSETS_ORIGIN,
   DEFAULT_SETTLE_TIMEOUT_MS,
   RENDER_ORIGIN,
   RENDER_PAGE_URL,
@@ -63,6 +66,11 @@ export interface RenderUnsettledItem {
   reason: string;
 }
 
+export interface VerifiedRenderBlob {
+  bytes: Buffer;
+  type: string;
+}
+
 export interface PreparedCaseRender {
   width: number;
   height: number;
@@ -72,6 +80,7 @@ export interface PreparedCaseRender {
   docLoaders: Map<string, () => Promise<string>>;
   docEventOffsets: Map<string, number[]>;
   hars: VerifiedBundleHar[];
+  blobs: Map<string, VerifiedRenderBlob>;
 }
 
 export interface PreparedRenderPlan extends PreparedCaseRender {
@@ -242,14 +251,22 @@ export async function prepareCaseRender(
   const docEventOffsets = new Map<string, number[]>();
   const plannedCases: PlannedCaseInput[] = [];
   const hars: VerifiedBundleHar[] = [];
-  const loadedHarDirs = new Set<string>();
+  const blobs = new Map<string, VerifiedRenderBlob>();
+  const loadedAssetDirs = new Set<string>();
 
-  const loadHarFromDir = async (dir: string) => {
+  const loadAssetsFromDir = async (dir: string, blobTypes: ReadonlyMap<string, string>) => {
     const resolvedDir = path.resolve(dir);
-    if (loadedHarDirs.has(resolvedDir)) return;
-    loadedHarDirs.add(resolvedDir);
-    const har = await readBundleHar(resolvedDir);
-    if (har) hars.push(har);
+    if (!loadedAssetDirs.has(resolvedDir)) {
+      loadedAssetDirs.add(resolvedDir);
+      const har = await readBundleHar(resolvedDir);
+      if (har) hars.push(har);
+    }
+    const verifiedBlobs = await readBundleBlobs(resolvedDir, blobTypes.keys());
+    for (const [sha, bytes] of verifiedBlobs) {
+      const existing = blobs.get(sha);
+      const mimeType = blobTypes.get(sha) ?? existing?.type ?? "application/octet-stream";
+      blobs.set(sha, { bytes, type: mimeType });
+    }
   };
 
   for (const [caseIndex, item] of cases.entries()) {
@@ -257,6 +274,10 @@ export async function prepareCaseRender(
 
     if (typeof item.source !== "string") {
       const caseId = item.caseId ?? item.source.caseId ?? "REPLAY";
+      const caseBlobTypes = new Map<string, string>();
+      for (const doc of item.source.documents) {
+        collectBlobTypes(doc.events, caseBlobTypes);
+      }
       const documents = appendRecordingDocs({
         caseIndex,
         caseId,
@@ -267,7 +288,7 @@ export async function prepareCaseRender(
         docEventOffsets,
       });
       if (item.bundleDir !== undefined) {
-        await loadHarFromDir(item.bundleDir);
+        await loadAssetsFromDir(item.bundleDir, caseBlobTypes);
       }
       plannedCases.push({ caseId, outcome: item.outcome, documents });
       continue;
@@ -290,12 +311,14 @@ export async function prepareCaseRender(
       );
       const caseId = item.caseId ?? meta.case;
       assertRecorderVersion(meta.recorderVersion);
+      const caseBlobTypes = new Map<string, string>();
       const documents: PlannedCaseDocument[] = [];
       for (const [docIndex, docMeta] of meta.documents.entries()) {
         signal?.throwIfAborted();
         const eventsForSummary: RrwebEvent[] = [];
         for await (const ev of streamBundleDocumentFromMeta(resolved.dir, meta, docMeta.n)) {
           updateDeviceFromEvent(tracker, ev);
+          collectBlobTypes([ev], caseBlobTypes);
           eventsForSummary.push(ev);
         }
         const summary = summarizeDocumentTimeline(docIndex, eventsForSummary);
@@ -315,7 +338,7 @@ export async function prepareCaseRender(
           summary,
         });
       }
-      await loadHarFromDir(resolved.dir);
+      await loadAssetsFromDir(resolved.dir, caseBlobTypes);
       plannedCases.push({ caseId, outcome: item.outcome, documents });
     } else {
       const recording = await readBundleAsRecording(resolved.filePath, {
@@ -323,6 +346,10 @@ export async function prepareCaseRender(
         within: item.within,
       });
       const caseId = item.caseId ?? caseIdFromFile(resolved.filePath);
+      const caseBlobTypes = new Map<string, string>();
+      for (const doc of recording.documents) {
+        collectBlobTypes(doc.events, caseBlobTypes);
+      }
       const documents = appendRecordingDocs({
         caseIndex,
         caseId,
@@ -334,7 +361,7 @@ export async function prepareCaseRender(
         docEventOffsets,
       });
       if (item.bundleDir !== undefined) {
-        await loadHarFromDir(item.bundleDir);
+        await loadAssetsFromDir(item.bundleDir, caseBlobTypes);
       }
       plannedCases.push({ caseId, outcome: item.outcome, documents });
     }
@@ -351,7 +378,17 @@ export async function prepareCaseRender(
     ...(tracker.timezoneId !== undefined ? { timezoneId: tracker.timezoneId } : {}),
   };
 
-  return { width, height, dpr, contextOptions, cases: plannedCases, docLoaders, docEventOffsets, hars };
+  return {
+    width,
+    height,
+    dpr,
+    contextOptions,
+    cases: plannedCases,
+    docLoaders,
+    docEventOffsets,
+    hars,
+    blobs,
+  };
 }
 
 /** Formats off-route asset and unsettled-frame `NOTE` lines for CLI output. */
@@ -458,6 +495,7 @@ const STRIPPED_RESPONSE_HEADERS = new Set([
   "transfer-encoding",
   "connection",
   "keep-alive",
+  "access-control-allow-origin",
 ]);
 
 function countMatchingHeaders(
@@ -548,6 +586,7 @@ function buildHarResponseHeaders(entry: HarEntry): Record<string, string> {
   if (!hasContentType && mimeType && mimeType !== "x-unknown") {
     headers["content-type"] = mimeType;
   }
+  headers["access-control-allow-origin"] = "*";
   return headers;
 }
 
@@ -587,6 +626,30 @@ export async function installHarRoute(
   await context.route("**/*", (route) => handler(route));
 }
 
+/** Serves sha256-verified captured `blobs/*` payloads on `http://uv-assets.invalid/<sha256>`. */
+export async function installBlobRoute(
+  context: BrowserContext,
+  blobs: ReadonlyMap<string, VerifiedRenderBlob>,
+): Promise<void> {
+  await context.route(`${BLOB_ASSETS_ORIGIN}/*`, (route) => {
+    const reqUrl = new URL(route.request().url());
+    const sha = reqUrl.pathname.slice(1);
+    const entry = blobs.get(sha);
+    if (!entry) {
+      return route.fallback();
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: entry.type || "application/octet-stream",
+      headers: {
+        "cache-control": "public, max-age=31536000, immutable",
+        "access-control-allow-origin": "*",
+      },
+      body: entry.bytes,
+    });
+  });
+}
+
 /**
  * Opens an isolated render context on the production render page with nonce CSP and sealed
  * routes, exposing one `shoot()` helper and one in-page API handle.
@@ -594,7 +657,7 @@ export async function installHarRoute(
 export async function openRenderSession(
   browser: Browser,
   prepared: Pick<PreparedCaseRender, "width" | "height" | "dpr" | "contextOptions" | "docLoaders"> &
-    Partial<Pick<PreparedCaseRender, "hars">>,
+    Partial<Pick<PreparedCaseRender, "hars" | "blobs">>,
   options: RenderSessionOptions = {},
 ): Promise<RenderSession> {
   const {
@@ -655,7 +718,12 @@ export async function openRenderSession(
       await installHarRoute(context, har);
     }
 
-    // 3. Extra asset routes (fall back via route.fallback() on miss).
+    // 3. Verified blob sidecar route (falls back to catch-all on unknown hash).
+    if (prepared.blobs && prepared.blobs.size > 0) {
+      await installBlobRoute(context, prepared.blobs);
+    }
+
+    // 4. Extra asset routes (fall back via route.fallback() on miss).
     if (installAssetRoutes) {
       await installAssetRoutes(context);
     }

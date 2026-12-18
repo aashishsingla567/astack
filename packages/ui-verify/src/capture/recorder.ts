@@ -25,6 +25,8 @@ export function installRecorder() {
   const FLUSH_BATCH_BYTES = 256 * 1024;
 
   const pending = new Set<Promise<void>>();
+  const pendingBlobs = new Set<Promise<void>>();
+  const bufferedBlobMarkers: unknown[] = [];
   let batchLines: string[] = [];
   let batchBytes = 0;
   let batchHasSnapshot = false;
@@ -171,6 +173,65 @@ export function installRecorder() {
     if (!stopped && booted) rrweb.record.addCustomEvent("ui-verify", data);
   };
 
+  const toBase64 = (bytes: Uint8Array): string => {
+    const chunkSize = 0x8000;
+    const parts: string[] = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      parts.push(String.fromCharCode(...slice));
+    }
+    return btoa(parts.join(""));
+  };
+
+  const origCreateObjectURL = URL.createObjectURL;
+  URL.createObjectURL = function createObjectURLWrapper(
+    obj: Parameters<typeof URL.createObjectURL>[0],
+  ): string {
+    const url = origCreateObjectURL.call(URL, obj);
+    if (obj instanceof Blob && !stopped && !truncated) {
+      const mimeType = obj.type || "application/octet-stream";
+      const sendBlob = window.__uiVerifyReplayBlob;
+      if (sendBlob && typeof obj.arrayBuffer === "function") {
+        const task = obj
+          .arrayBuffer()
+          .then((buf) => sendBlob({ dataBase64: toBase64(new Uint8Array(buf)), type: mimeType }))
+          .then((res) => {
+            if (stopped || truncated) return;
+            if (res && typeof res === "object" && "truncated" in res && res.truncated) {
+              truncated = true;
+              return;
+            }
+            if (
+              res &&
+              typeof res === "object" &&
+              "sha256" in res &&
+              typeof res.sha256 === "string" &&
+              res.sha256
+            ) {
+              const payload = {
+                kind: "blob",
+                url,
+                sha256: res.sha256,
+                type: mimeType,
+              };
+              if (booted) {
+                marker(payload);
+              } else {
+                bufferedBlobMarkers.push(payload);
+              }
+            }
+          })
+          .catch((e: unknown) => {
+            deliveryError ??= String(e);
+            truncated = true;
+          });
+        pendingBlobs.add(task);
+        void task.finally(() => pendingBlobs.delete(task));
+      }
+    }
+    return url;
+  };
+
   function state() {
     const url = location.href;
     if (url !== lastURL) {
@@ -258,6 +319,9 @@ export function installRecorder() {
     } satisfies recordOptions<eventWithTime>;
     stopRecord = rrweb.record(recordConfig);
     booted = true;
+    for (const buffered of bufferedBlobMarkers.splice(0)) {
+      marker(buffered);
+    }
     state();
     observer = new MutationObserver(() => {
       clearTimeout(timer);
@@ -276,27 +340,47 @@ export function installRecorder() {
   window.addEventListener("error", error);
   window.addEventListener("unhandledrejection", error);
 
+  let stopPromise:
+    | Promise<{
+        documentId: string;
+        eventCount: number;
+        truncated: boolean;
+        deliveryError: string | null;
+      }>
+    | undefined;
+
   async function stop() {
-    if (!stopped) {
-      if (booted) {
-        state();
-        marker({ kind: "end" });
+    if (stopPromise) return stopPromise;
+    stopPromise = (async () => {
+      URL.createObjectURL = origCreateObjectURL;
+      if (pendingBlobs.size > 0) {
+        await Promise.all([...pendingBlobs]);
       }
-      stopRecord?.();
-      stopped = true;
-      clearTimeout(timer);
-      observer?.disconnect();
-      for (const type of ["click", "input", "submit"]) {
-        document.removeEventListener(type, action, true);
+      if (!stopped) {
+        if (booted) {
+          for (const buffered of bufferedBlobMarkers.splice(0)) {
+            marker(buffered);
+          }
+          state();
+          marker({ kind: "end" });
+        }
+        stopRecord?.();
+        stopped = true;
+        clearTimeout(timer);
+        observer?.disconnect();
+        for (const type of ["click", "input", "submit"]) {
+          document.removeEventListener(type, action, true);
+        }
+        window.removeEventListener("error", error);
+        window.removeEventListener("unhandledrejection", error);
+        if (booted) {
+          flush(true);
+        }
       }
-      window.removeEventListener("error", error);
-      window.removeEventListener("unhandledrejection", error);
-      if (booted) {
-        flush(true);
-      }
-    }
-    await Promise.all(pending);
-    return { documentId, eventCount, truncated, deliveryError };
+      await Promise.all(pending);
+      return { documentId, eventCount, truncated, deliveryError };
+    })();
+    return stopPromise;
   }
 
   window.uiVerifyReplay = {

@@ -2,6 +2,7 @@ import { test } from "bun:test";
 import assert from "node:assert/strict";
 import {
   SchemaError,
+  blobPayloadSchema,
   bundleMetaSchema,
   harArchiveSchema,
   identitySchema,
@@ -12,11 +13,13 @@ import {
   recordingSchema,
   renderReportSchema,
   replayBatchPayloadSchema,
+  replayBlobPayloadSchema,
   resolveSchemaName,
   resultCaseSchema,
   resultSchema,
   rrwebEventSchema,
   schemaNames,
+  uiVerifyEventPayloadSchema,
   verdictRecordSchema,
 } from "../../src/schemas.ts";
 
@@ -252,5 +255,41 @@ test("harArchiveSchema validates HAR 1.2 archives with attached sha1 content and
         "network.har",
       ),
     /status/,
+  );
+});
+
+test("blobPayloadSchema, uiVerifyEventPayloadSchema, and replayBlobPayloadSchema enforce strict shapes", () => {
+  const validSha = "b".repeat(64);
+  const blobEvent = parse(
+    uiVerifyEventPayloadSchema,
+    { kind: "blob", url: "blob:http://127.0.0.1/1", sha256: validSha, type: "image/png" },
+    "blob marker",
+  );
+  assert.equal(blobEvent.kind, "blob");
+
+  assert.throws(
+    () =>
+      parse(
+        blobPayloadSchema,
+        { kind: "blob", url: "blob:http://127.0.0.1/1", sha256: "short", type: "image/png" },
+        "blob marker",
+      ),
+    /sha256/,
+  );
+
+  const wire = parse(
+    replayBlobPayloadSchema,
+    { dataBase64: "AAAA", type: "image/svg+xml" },
+    "blob wire payload",
+  );
+  assert.equal(wire.type, "image/svg+xml");
+  assert.throws(
+    () =>
+      parse(
+        replayBlobPayloadSchema,
+        { dataBase64: "AAAA", type: "image/svg+xml", extra: 1 },
+        "blob wire payload",
+      ),
+    /extra/,
   );
 });

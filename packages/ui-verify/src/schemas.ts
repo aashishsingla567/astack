@@ -100,6 +100,33 @@ export const statePayloadSchema = z.strictObject({
 });
 export type StatePayload = z.infer<typeof statePayloadSchema>;
 
+export const blobPayloadSchema = z.strictObject({
+  kind: z.literal("blob"),
+  url: z.string(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  type: z.string(),
+});
+export type BlobPayload = z.infer<typeof blobPayloadSchema>;
+
+export const devicePayloadSchema = z.looseObject({
+  kind: z.literal("device"),
+});
+export type DevicePayload = z.infer<typeof devicePayloadSchema>;
+
+export const endPayloadSchema = z.strictObject({
+  kind: z.literal("end"),
+});
+export type EndPayload = z.infer<typeof endPayloadSchema>;
+
+export const uiVerifyEventPayloadSchema = z.discriminatedUnion("kind", [
+  ...actionPayloadSchema.options,
+  statePayloadSchema,
+  blobPayloadSchema,
+  devicePayloadSchema,
+  endPayloadSchema,
+]);
+export type UiVerifyEventPayload = z.infer<typeof uiVerifyEventPayloadSchema>;
+
 export const metaViewportSchema = z.looseObject({
   width: z.number(),
   height: z.number(),
@@ -209,6 +236,12 @@ export const replayBatchPayloadSchema = z.strictObject({
   final: z.boolean().optional(),
 });
 export type ReplayBatchPayload = z.infer<typeof replayBatchPayloadSchema>;
+
+export const replayBlobPayloadSchema = z.strictObject({
+  dataBase64: z.string(),
+  type: z.string(),
+});
+export type ReplayBlobPayload = z.infer<typeof replayBlobPayloadSchema>;
 
 export const harHeaderSchema = z.looseObject({
   name: z.string(),

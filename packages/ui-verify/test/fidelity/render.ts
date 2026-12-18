@@ -13,7 +13,7 @@ export const productionRenderOptions = {
   network: "abort",
   csp: "production",
   replayCanvas: true,
-  plugins: ["stripHandlers", "canvasTouched"],
+  plugins: ["stripHandlers", "canvasTouched", "blobRewrite"],
   assets: "har",
   dpr: "fixed-1",
   viewportClamp: false,

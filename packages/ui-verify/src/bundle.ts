@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { writeJSON } from "./fsutil.ts";
 import { isMarker, markerKind } from "./rrweb-events.ts";
 import {
+  blobPayloadSchema,
   bundleDocumentMetaSchema,
   bundleMetaSchema,
   bundleStatusSchema,
@@ -41,11 +42,17 @@ export const DEFAULT_BUNDLE_MAX_BYTES = 1024 * 1024 * 1024;
 export const BATCH_FLUSH_MS = 100;
 export const BATCH_FLUSH_BYTES = 256 * 1024;
 export const BUNDLE_HAR_FILE = "network.har";
+export const BUNDLE_BLOBS_DIR = "blobs";
 
 const HAR_BODY_FILE_RE = /^([a-f0-9]{40})(?:\.[^\\/]+)?$/i;
+const BLOB_SHA256_RE = /^[a-f0-9]{64}$/;
 
 export function bundleHarPath(bundleDir: string): string {
   return path.join(bundleDir, BUNDLE_HAR_FILE);
+}
+
+export function bundleBlobsDir(bundleDir: string): string {
+  return path.join(bundleDir, BUNDLE_BLOBS_DIR);
 }
 
 export interface VerifiedBundleHar {
@@ -93,6 +100,7 @@ export interface BundleWriter {
   readonly dir: string;
   readonly metaPath: string;
   appendBatch(batch: BundleBatch): Promise<{ truncated: boolean; atMs?: number }>;
+  saveBlob(bytes: Uint8Array): Promise<{ sha256: string; truncated: boolean; atMs?: number }>;
   fail(message: string, atMs?: number): Promise<void>;
   finalize(options?: BundleFinalizeOptions): Promise<BundleMeta>;
   meta(): BundleMeta;
@@ -269,11 +277,14 @@ export async function openBundleWriter(
   const docsById = new Map<string, OpenDocState>();
   const docsOrdered: OpenDocState[] = [];
   const captureErrors: string[] = [];
+  const savedBlobs = new Set<string>();
   let compressedBytes = 0;
+  let blobBytes = 0;
   let status: BundleStatus = "recording";
   let atMs: number | undefined;
   let closed = false;
   let queue: Promise<void> = Promise.resolve();
+  const totalBytes = (): number => compressedBytes + blobBytes;
 
   const currentMeta = (extra: Partial<BundleMeta> = {}): BundleMeta => ({
     version: 1,
@@ -473,7 +484,7 @@ export async function openBundleWriter(
           }
         }
 
-        if (compressedBytes >= maxBytes) {
+        if (totalBytes() >= maxBytes) {
           status = "truncated";
           atMs = info.firstTs ?? Date.now();
           doc.meta.truncated = true;
@@ -497,7 +508,7 @@ export async function openBundleWriter(
           if (info.hasEnd) doc.meta.hasEnd = true;
         }
 
-        if (compressedBytes > maxBytes) {
+        if (totalBytes() > maxBytes) {
           status = "truncated";
           atMs = info.lastTs ?? info.firstTs ?? Date.now();
           doc.meta.truncated = true;
@@ -514,6 +525,50 @@ export async function openBundleWriter(
           return { truncated: true, ...(atMs !== undefined ? { atMs } : {}) };
         }
         return { truncated: false };
+      });
+    },
+    saveBlob(bytes) {
+      return enqueue(async () => {
+        const sha256 = digest(bytes);
+        if (closed || status === "truncated" || status === "error") {
+          return {
+            sha256,
+            truncated: status === "truncated" || status === "error",
+            ...(atMs !== undefined ? { atMs } : {}),
+          };
+        }
+        if (savedBlobs.has(sha256)) {
+          return { sha256, truncated: false };
+        }
+        if (totalBytes() + bytes.length > maxBytes) {
+          status = "truncated";
+          atMs = Date.now();
+          await closeAllStreams();
+          await writeJSON(metaPath, currentMeta());
+          return { sha256, truncated: true, atMs };
+        }
+        const blobsDir = bundleBlobsDir(resolvedDir);
+        await fsp.mkdir(blobsDir, { recursive: true, mode: 0o700 });
+        const dest = path.join(blobsDir, sha256);
+        const tmp = path.join(
+          blobsDir,
+          `.tmp-${sha256}-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        );
+        await fsp.writeFile(tmp, bytes, { mode: 0o600 });
+        try {
+          await fsp.chmod(tmp, 0o600);
+          await fsp.rename(tmp, dest);
+        } catch (err) {
+          await fsp.unlink(tmp).catch((unlinkErr: unknown) => {
+            if (!isRecord(unlinkErr) || unlinkErr.code !== "ENOENT") {
+              recordFailure(`Blob temp cleanup failed: ${errorMessage(unlinkErr)}`);
+            }
+          });
+          throw err;
+        }
+        savedBlobs.add(sha256);
+        blobBytes += bytes.length;
+        return { sha256, truncated: false };
       });
     },
     fail(message, errorAtMs) {
@@ -699,6 +754,80 @@ export async function readHarContentBuffer(
   return Buffer.alloc(0);
 }
 
+/** Collects `sha256 -> mimeType` mappings from `ui-verify` `blob` custom events. */
+export function collectBlobTypes(
+  events: Iterable<RrwebEvent>,
+  target: Map<string, string> = new Map(),
+): Map<string, string> {
+  for (const event of events) {
+    if (!isMarker(event)) continue;
+    const parsed = blobPayloadSchema.safeParse(event.data.payload);
+    if (!parsed.success) continue;
+    if (!target.has(parsed.data.sha256)) {
+      target.set(parsed.data.sha256, parsed.data.type);
+    }
+  }
+  return target;
+}
+
+/** Reads and sha256-verifies `blobs/<sha256>` sidecar files in a bundle directory. */
+export async function readBundleBlobs(
+  bundleDirOrMetaPath: string,
+  expectedSha256s: Iterable<string> = [],
+): Promise<Map<string, Buffer>> {
+  const source = await resolveBundleSource(bundleDirOrMetaPath);
+  if (source.kind !== "bundle") {
+    throw new Error(`Expected a bundle directory or meta.json: ${bundleDirOrMetaPath}`);
+  }
+  const expected = [...expectedSha256s];
+  for (const sha of expected) {
+    if (!BLOB_SHA256_RE.test(sha)) {
+      throw new Error(`Invalid blob sha256: ${sha}`);
+    }
+  }
+
+  const blobsDir = bundleBlobsDir(source.dir);
+  const blobs = new Map<string, Buffer>();
+  let dirEntries: fs.Dirent[];
+  try {
+    dirEntries = await fsp.readdir(blobsDir, { withFileTypes: true });
+    await assertContainedFile(source.dir, blobsDir, "Bundle blobs directory");
+  } catch (error: unknown) {
+    if (isRecord(error) && error.code === "ENOENT") {
+      if (expected.length > 0) {
+        throw new Error(`Replay changed after recording: missing blob ${expected[0]}`, {
+          cause: error,
+        });
+      }
+      return blobs;
+    }
+    throw error;
+  }
+
+  for (const entry of dirEntries) {
+    if (!BLOB_SHA256_RE.test(entry.name)) {
+      throw new Error(`Invalid bundle blob filename: ${entry.name}`);
+    }
+    const realTarget = await assertContainedFile(
+      blobsDir,
+      path.join(blobsDir, entry.name),
+      `Blob ${entry.name}`,
+    );
+    const bytes = await fsp.readFile(realTarget);
+    if (digest(bytes) !== entry.name) {
+      throw new Error(`Replay changed after recording: blob ${entry.name} digest mismatch`);
+    }
+    blobs.set(entry.name, bytes);
+  }
+
+  for (const sha of expected) {
+    if (!blobs.has(sha)) {
+      throw new Error(`Replay changed after recording: missing blob ${sha}`);
+    }
+  }
+  return blobs;
+}
+
 /** Reads and schema-validates `meta.json` from a bundle directory or `meta.json` path. */
 export async function readBundleMeta(bundleDirOrMetaPath: string): Promise<BundleMeta> {
   const source = await resolveBundleSource(bundleDirOrMetaPath);
@@ -882,7 +1011,13 @@ export async function readBundleAsRecording(
     }
     const meta = parse(bundleMetaSchema, JSON.parse(metaBytes.toString("utf8")), "bundle meta.json");
     await readBundleHar(source.dir);
-    return readBundleRecordingFromMeta(source.dir, meta);
+    const recording = await readBundleRecordingFromMeta(source.dir, meta);
+    const expectedBlobTypes = new Map<string, string>();
+    for (const doc of recording.documents) {
+      collectBlobTypes(doc.events, expectedBlobTypes);
+    }
+    await readBundleBlobs(source.dir, expectedBlobTypes.keys());
+    return recording;
   }
   if (sha256) {
     const bytes = await fsp.readFile(source.filePath);
@@ -909,12 +1044,16 @@ export async function copyBundle(
   const resolvedDest = path.resolve(destDir);
   await fsp.mkdir(resolvedDest, { recursive: true, mode: 0o700 });
   const sameDir = (await fsp.realpath(source.dir)) === (await fsp.realpath(resolvedDest));
+  const expectedBlobTypes = new Map<string, string>();
   for (const doc of meta.documents) {
     const name = docFileName(doc.n);
     const srcDocPath = path.join(source.dir, name);
     const expectedSha = expectedDocSha256(meta, doc, doc.n);
     if (expectedSha !== undefined && (await digestFile(srcDocPath)) !== expectedSha) {
       throw new Error(`Replay changed after recording: ${name} digest mismatch`);
+    }
+    for await (const ev of streamBundleDocumentFromMeta(source.dir, meta, doc.n)) {
+      collectBlobTypes([ev], expectedBlobTypes);
     }
     if (!sameDir) {
       await fsp.copyFile(srcDocPath, path.join(resolvedDest, name));
@@ -930,6 +1069,16 @@ export async function copyBundle(
       const destBody = path.join(resolvedDest, fileName);
       await fsp.copyFile(path.join(source.dir, fileName), destBody);
       await fsp.chmod(destBody, 0o600);
+    }
+  }
+  const verifiedBlobs = await readBundleBlobs(source.dir, expectedBlobTypes.keys());
+  if (!sameDir && verifiedBlobs.size > 0) {
+    const destBlobsDir = bundleBlobsDir(resolvedDest);
+    await fsp.mkdir(destBlobsDir, { recursive: true, mode: 0o700 });
+    for (const [sha, bytes] of verifiedBlobs) {
+      const destBlob = path.join(destBlobsDir, sha);
+      await fsp.writeFile(destBlob, bytes, { mode: 0o600 });
+      await fsp.chmod(destBlob, 0o600);
     }
   }
   const updated: BundleMeta = {

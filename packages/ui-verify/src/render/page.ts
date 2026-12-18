@@ -3,14 +3,17 @@ import fs from "node:fs/promises";
 import type { ReplayPlugin, Replayer, playerConfig } from "rrweb";
 import { rrwebAssets } from "../project.ts";
 import {
+  createBlobRewritePlugin,
   createCanvasTouchedPlugin,
   createStripHandlersPlugin,
+  type BlobRewriteController,
   type CanvasTouchedController,
   type StripHandlersController,
 } from "./plugins.ts";
 
 export const RENDER_ORIGIN = "http://uv-render.invalid";
 export const RENDER_PAGE_URL = `${RENDER_ORIGIN}/`;
+export const BLOB_ASSETS_ORIGIN = "http://uv-assets.invalid";
 export const DEFAULT_SETTLE_TIMEOUT_MS = 2000;
 export const VIEWER_BAR_HEIGHT = 52;
 
@@ -88,6 +91,8 @@ function buildRenderPageCsp(nonce: string): string {
 function installRenderPageRuntime(
   makeStripHandlers: () => StripHandlersController,
   makeCanvasTouched: () => CanvasTouchedController,
+  makeBlobRewrite: (origin: string) => BlobRewriteController,
+  blobOrigin: string,
   defaultSettleTimeoutMs: number,
 ): void {
   const EVENT_FULL_SNAPSHOT = 2;
@@ -121,6 +126,7 @@ function installRenderPageRuntime(
 
   const stripHandlers = makeStripHandlers();
   const canvasTouched = makeCanvasTouched();
+  const blobRewrite = makeBlobRewrite(blobOrigin);
 
   let replayer: Replayer | null = null;
   let firstSnapshotOffsetMs = 0;
@@ -282,6 +288,7 @@ function installRenderPageRuntime(
       currentTotalMs = 0;
       replayerRoot.replaceChildren();
       canvasTouched.clear();
+      blobRewrite.clear();
 
       const response = await fetch(`/events/${encodeURIComponent(docKey)}`);
       if (!response.ok) {
@@ -312,14 +319,17 @@ function installRenderPageRuntime(
         };
       }
 
-      const instance = new rrweb.Replayer(events, {
+      blobRewrite.indexEvents(events);
+      const preparedEvents = blobRewrite.prepareEvents(events);
+
+      const instance = new rrweb.Replayer(preparedEvents, {
         root: replayerRoot,
         UNSAFE_replayCanvas: true,
         pauseAnimation: false,
         mouseTail: false,
         showWarning: false,
         insertStyleRules: ["*{scroll-behavior:auto!important}"],
-        plugins: [stripHandlers.plugin, canvasTouched.plugin],
+        plugins: [stripHandlers.plugin, canvasTouched.plugin, blobRewrite.plugin],
       });
 
       replayer = instance;
@@ -587,7 +597,7 @@ html,body{margin:0;padding:0;overflow:hidden;background:#ffffff}
     : "";
 
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>ui-verify render</title><style>${rrwebCss}
-${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><div id="overlay"><div id="skip-badge" hidden></div><div id="case-card" hidden><div id="case-card-id"></div><div id="case-card-outcome"></div><div id="case-card-note" hidden></div></div></div></div>${controlsHtml}<!-- ${notices.replace(/--/g, "—")} --><script nonce="${nonce}">${rrwebUmd.replace(/<\/script/gi, "<\\/script")}</script><script nonce="${nonce}">(${installRenderPageRuntime.toString()})(${createStripHandlersPlugin.toString()},${createCanvasTouchedPlugin.toString()},${DEFAULT_SETTLE_TIMEOUT_MS});</script></body></html>`;
+${shellCss}</style></head><body><div id="stage"><div id="replayer-root"></div><div id="overlay"><div id="skip-badge" hidden></div><div id="case-card" hidden><div id="case-card-id"></div><div id="case-card-outcome"></div><div id="case-card-note" hidden></div></div></div></div>${controlsHtml}<!-- ${notices.replace(/--/g, "—")} --><script nonce="${nonce}">${rrwebUmd.replace(/<\/script/gi, "<\\/script")}</script><script nonce="${nonce}">(${installRenderPageRuntime.toString()})(${createStripHandlersPlugin.toString()},${createCanvasTouchedPlugin.toString()},${createBlobRewritePlugin.toString()},${JSON.stringify(BLOB_ASSETS_ORIGIN)},${DEFAULT_SETTLE_TIMEOUT_MS});</script></body></html>`;
 
   return { html, csp };
 }
