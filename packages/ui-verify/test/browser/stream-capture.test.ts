@@ -7,12 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
-import { readBundleAsRecording, readBundleMeta } from "../../src/bundle.ts";
+import { PNG } from "pngjs";
+import { readBundleAsRecording, readBundleHar, readBundleMeta } from "../../src/bundle.ts";
 import { attachCapture, type ReplayBrowserContext } from "../../src/capture/attach.ts";
 import { runCheck } from "../../src/check.ts";
 import { writeJSON } from "../../src/fsutil.ts";
 import { command, freePort, readJSON } from "../../src/proc.ts";
-import { EventType } from "../../src/rrweb-events.ts";
+import { runFrames } from "../../src/query.ts";
+import { openRenderSession, prepareCaseRender } from "../../src/render/session.ts";
+import { EventType, markerKind } from "../../src/rrweb-events.ts";
 import { parse, verdictRecordSchema, type RrwebEvent } from "../../src/schemas.ts";
 import { isRecord } from "../../src/util.ts";
 
@@ -771,4 +774,257 @@ test("slow test exceeds cap", async ({ page }) => {
   assert.equal(errorLines.length, 1, `expected 1 ERROR line, got:\n${result.text}`);
   assert.match(errorLines[0] ?? "", /^ERROR Timed out after /);
   assert.equal(result.text.includes("Playwright runner exited with SIGTERM"), false);
+}, 60_000);
+
+test("fixture inherits use options, records bypassCSP + HAR under strict CSP without http-error markers, and replays assets offline", async () => {
+  const root = await setupFixtureRoot("ui-verify-har-csp-");
+
+  const greenPng = new PNG({ width: 40, height: 40 });
+  for (let i = 0; i < greenPng.data.length; i += 4) {
+    greenPng.data[i] = 0;
+    greenPng.data[i + 1] = 220;
+    greenPng.data[i + 2] = 0;
+    greenPng.data[i + 3] = 255;
+  }
+  const greenBytes = PNG.sync.write(greenPng);
+
+  await fs.writeFile(
+    path.join(root, "playwright.config.ts"),
+    `import { defineConfig } from "@playwright/test";
+export default defineConfig({
+  testDir: "./tests",
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        browserName: "chromium",
+        viewport: { width: 840, height: 620 },
+        colorScheme: "dark",
+        locale: "fr-FR",
+        timezoneId: "Europe/Paris",
+        userAgent: "UiVerifyCustomUA/1.0",
+      },
+    },
+  ],
+});
+`,
+  );
+
+  await fs.writeFile(
+    path.join(root, "tests/form.spec.ts"),
+    `import { expect, test } from "@aashishsingla567/ui-verify/playwright";
+
+test("captures strict CSP assets and inherits use options", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForFunction(() => {
+    const img = document.getElementById("green");
+    return img instanceof HTMLImageElement && img.complete && img.naturalWidth === 40;
+  });
+  const env = await page.evaluate(async () => {
+    await fetch("/api-404").catch(() => {});
+    return {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      dark: window.matchMedia("(prefers-color-scheme: dark)").matches,
+      lang: navigator.language,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ua: navigator.userAgent,
+    };
+  });
+  expect(env).toEqual({
+    width: 840,
+    height: 620,
+    dark: true,
+    lang: "fr-FR",
+    tz: "Europe/Paris",
+    ua: "UiVerifyCustomUA/1.0",
+  });
+  await page.waitForTimeout(150);
+});
+`,
+  );
+
+  let serverClosed = false;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/green.png") {
+      res.writeHead(200, { "content-type": "image/png" });
+      res.end(greenBytes);
+      return;
+    }
+    if (req.url === "/box.css") {
+      res.writeHead(200, { "content-type": "text/css; charset=utf-8" });
+      res.end(
+        "body { margin: 0; background: rgb(255, 255, 255); }\n" +
+          "#card { width: 80px; height: 40px; background: rgb(12, 34, 210); }\n",
+      );
+      return;
+    }
+    if (req.url === "/api-404") {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found");
+      return;
+    }
+    res.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy":
+        "default-src 'none'; script-src 'nonce-strict123'; style-src 'self'; img-src 'self'; connect-src 'self'",
+    });
+    res.end(
+      '<!doctype html><html><head><link rel="stylesheet" href="/box.css"></head>' +
+        '<body><div id="card"></div><img id="green" src="/green.png" width="40" height="40"></body></html>',
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() =>
+    serverClosed ? undefined : new Promise<void>((resolve) => server.close(() => resolve())),
+  );
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  const checkResult = await runCheck({
+    root,
+    explicitUrl: baseUrl,
+  });
+  assert.equal(checkResult.exitCode, 0, checkResult.text);
+
+  // Shut down the target HTTP server completely before offline replay.
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  serverClosed = true;
+
+  const verdictsText = await fs.readFile(path.join(checkResult.runDir, "verdicts.jsonl"), "utf8");
+  const verdicts = verdictsText
+    .trim()
+    .split("\n")
+    .map((line) => parse(verdictRecordSchema, JSON.parse(line), "verdicts.jsonl line"));
+  assert.equal(verdicts.length, 1);
+  const verdict = verdicts[0];
+  assert.ok(verdict && verdict.kind === "test" && verdict.bundlePath);
+  const bundleDir = verdict.bundlePath;
+
+  const meta = await readBundleMeta(bundleDir);
+  assert.equal(meta.bypassCSP, true);
+  assert.equal(meta.status, "recorded");
+
+  const har = await readBundleHar(bundleDir);
+  assert.ok(har, "expected verified network.har in bundle");
+  assert.ok(
+    har.archive.log.entries.some((e) => e.request.url === `${baseUrl}/green.png`),
+    "expected green.png in HAR",
+  );
+  assert.ok(
+    har.archive.log.entries.some((e) => e.request.url === `${baseUrl}/box.css`),
+    "expected box.css in HAR",
+  );
+  assert.ok(har.bodyFiles.length >= 2, "expected sha1 HAR body files on disk");
+
+  const recording = await readBundleAsRecording(bundleDir);
+  const httpErrorMarkers = recording.documents.flatMap((d) =>
+    d.events.filter((e) => markerKind(e) === "http-error"),
+  );
+  assert.equal(httpErrorMarkers.length, 0, "expected no http-error markers when HAR is captured");
+
+  const doc = recording.documents[0];
+  assert.ok(doc && doc.events.length > 0);
+  const firstTs = doc.events[0]?.timestamp ?? 0;
+  const lastTs = doc.events.at(-1)?.timestamp ?? firstTs;
+  const renderOffsetMs = Math.max(0, lastTs - firstTs);
+
+  const framesOut = await runFrames({
+    casePath: bundleDir,
+    offsets: [renderOffsetMs],
+  });
+  assert.equal(framesOut.exitCode, 0, framesOut.text);
+  assert.deepEqual(framesOut.assetMisses, []);
+  const framePath = framesOut.frames[0]?.path;
+  assert.ok(framePath);
+  const renderedPng = PNG.sync.read(await fs.readFile(framePath));
+  assert.equal(renderedPng.width, 840);
+  assert.equal(renderedPng.height, 620);
+
+  // Pixel inside #card (y=20, x=20) should reflect /box.css blue (12, 34, 210).
+  const cardIdx = (20 * renderedPng.width + 20) * 4;
+  assert.ok((renderedPng.data[cardIdx] ?? 255) < 40);
+  assert.ok((renderedPng.data[cardIdx + 1] ?? 255) < 60);
+  assert.ok((renderedPng.data[cardIdx + 2] ?? 0) > 180);
+
+  // Pixel inside #green (y=60, x=20) should reflect /green.png green (0, 220, 0).
+  const greenIdx = (60 * renderedPng.width + 20) * 4;
+  assert.ok((renderedPng.data[greenIdx] ?? 255) < 30);
+  assert.ok((renderedPng.data[greenIdx + 1] ?? 0) > 190);
+  assert.ok((renderedPng.data[greenIdx + 2] ?? 255) < 30);
+
+  // Unrecorded asset requested during sealed HAR render must still count in assetMisses.
+  const missRecording: typeof recording = {
+    ...recording,
+    documents: [
+      {
+        documentId: "miss-check-doc",
+        url: `${baseUrl}/`,
+        events: [
+          { type: 4, timestamp: 1000, data: { href: `${baseUrl}/`, width: 200, height: 120 } },
+          {
+            type: 2,
+            timestamp: 1000,
+            data: {
+              node: {
+                type: 0,
+                id: 1,
+                childNodes: [
+                  {
+                    type: 2,
+                    tagName: "html",
+                    attributes: {},
+                    id: 2,
+                    childNodes: [
+                      { type: 2, tagName: "head", attributes: {}, id: 3, childNodes: [] },
+                      {
+                        type: 2,
+                        tagName: "body",
+                        attributes: {},
+                        id: 4,
+                        childNodes: [
+                          {
+                            type: 2,
+                            tagName: "img",
+                            attributes: { src: `${baseUrl}/green.png` },
+                            id: 5,
+                            childNodes: [],
+                          },
+                          {
+                            type: 2,
+                            tagName: "img",
+                            attributes: { src: `${baseUrl}/unrecorded.png` },
+                            id: 6,
+                            childNodes: [],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ],
+  };
+  const preparedMiss = await prepareCaseRender([
+    { outcome: "recorded", source: missRecording, bundleDir },
+  ]);
+  const browser = await chromium.launch();
+  cleanups.push(() => browser.close());
+  const session = await openRenderSession(browser, preparedMiss);
+  try {
+    const key = preparedMiss.cases[0]?.documents[0]
+      ? `0:${preparedMiss.cases[0].caseId}:0`
+      : "";
+    assert.ok(key);
+    await session.loadDocument(key);
+    await session.seekAndSettle(0);
+    assert.deepEqual(session.assetMisses, [`${baseUrl}/unrecorded.png`]);
+  } finally {
+    await session.close();
+  }
 }, 60_000);

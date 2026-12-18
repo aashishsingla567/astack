@@ -1,17 +1,20 @@
 import { afterEach, test } from "bun:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import {
   bundleDigest,
+  bundleHarPath,
   copyBundle,
   DEFAULT_BUNDLE_MAX_BYTES,
   openBundleWriter,
   readBundleAsRecording,
+  readBundleHar,
   readBundleMeta,
+  readHarContentBuffer,
   readableTimelineFromBundle,
   streamBundleDocument,
   streamBundleDocumentFromMeta,
@@ -550,4 +553,113 @@ test("readBundleAsRecording restores legacy .json/.json.gz defaults while reject
     }),
   );
   await assert.rejects(readBundleAsRecording(badDoc), /extraDocField/);
+});
+
+test("readBundleHar, readBundleAsRecording, and copyBundle verify network.har and sha1 body files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-bundle-har-"));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const bundleDir = path.join(root, "case");
+  const copyDir = path.join(root, "copied");
+
+  await writeBundleFromRecording(
+    {
+      version: 1,
+      provider: "rrweb",
+      recorderVersion: "2.2.0",
+      source: "automated",
+      caseId: "har-case",
+      documents: [
+        {
+          documentId: "30000000-0000-4000-8000-000000000001",
+          url: "http://127.0.0.1:4100/assets.html",
+          events: [{ type: 2, timestamp: 1000, data: { node: { type: 0, id: 1, childNodes: [] } } }],
+        },
+      ],
+    },
+    bundleDir,
+    { bypassCSP: true },
+  );
+
+  const meta = await readBundleMeta(bundleDir);
+  assert.equal(meta.bypassCSP, true);
+  assert.equal(await readBundleHar(bundleDir), null);
+
+  const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
+  const svgSha1 = createHash("sha1").update(svgBytes).digest("hex");
+  const bodyFile = `${svgSha1}.svg`;
+  await fs.writeFile(path.join(bundleDir, bodyFile), svgBytes);
+
+  await fs.writeFile(
+    bundleHarPath(bundleDir),
+    JSON.stringify({
+      log: {
+        version: "1.2",
+        entries: [
+          {
+            request: { method: "GET", url: "http://127.0.0.1:4100/tile.svg" },
+            response: {
+              status: 200,
+              statusText: "OK",
+              headers: [{ name: "content-type", value: "image/svg+xml" }],
+              content: { size: svgBytes.length, mimeType: "image/svg+xml", _file: bodyFile },
+            },
+          },
+        ],
+      },
+    }),
+  );
+
+  const verified = await readBundleHar(bundleDir);
+  assert.ok(verified);
+  assert.deepEqual(verified.bodyFiles, [bodyFile]);
+  const loadedBody = await readHarContentBuffer(
+    bundleDir,
+    verified.archive.log.entries[0]?.response.content,
+  );
+  assert.equal(loadedBody.equals(svgBytes), true);
+
+  await copyBundle(bundleDir, copyDir);
+  const copiedHar = await readBundleHar(copyDir);
+  assert.ok(copiedHar);
+  assert.deepEqual(copiedHar.bodyFiles, [bodyFile]);
+  const rec = await readBundleAsRecording(copyDir);
+  assert.equal(rec.documents.length, 1);
+
+  // Tamper body file -> reject in readBundleHar, readBundleAsRecording, readHarContentBuffer, and copyBundle
+  await fs.writeFile(path.join(bundleDir, bodyFile), Buffer.from("tampered"));
+  await assert.rejects(readBundleHar(bundleDir), /digest mismatch/);
+  await assert.rejects(readBundleAsRecording(bundleDir), /digest mismatch/);
+  await assert.rejects(
+    readHarContentBuffer(bundleDir, { _file: bodyFile }),
+    /digest mismatch/,
+  );
+  await assert.rejects(copyBundle(bundleDir, path.join(root, "copied-bad")), /digest mismatch/);
+
+  // Missing body file -> reject
+  await fs.unlink(path.join(bundleDir, bodyFile));
+  await assert.rejects(readBundleHar(bundleDir), /missing HAR body/);
+  await assert.rejects(readHarContentBuffer(bundleDir, { _file: bodyFile }), /missing HAR body/);
+
+  // Escaping symlink -> reject
+  const outsideFile = path.join(root, "outside.svg");
+  await fs.writeFile(outsideFile, svgBytes);
+  await fs.symlink(outsideFile, path.join(bundleDir, bodyFile));
+  await assert.rejects(readBundleHar(bundleDir), /leaves bundle/);
+
+  // Invalid filename -> reject
+  await fs.writeFile(
+    bundleHarPath(bundleDir),
+    JSON.stringify({
+      log: {
+        version: "1.2",
+        entries: [
+          {
+            request: { method: "GET", url: "http://127.0.0.1:4100/tile.svg" },
+            response: { status: 200, content: { _file: "../escape.svg" } },
+          },
+        ],
+      },
+    }),
+  );
+  await assert.rejects(readBundleHar(bundleDir), /Invalid HAR body filename/);
 });

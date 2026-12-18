@@ -293,7 +293,12 @@ async function judge(
   };
   const scratchAt = async (event: ProbeEvent, doc: ReplayDocument): Promise<Renderer> => {
     const scratch = trackRenderer(
-      await openRenderer({ browser, events: doc.events, recordedDpr: event.dpr }),
+      await openRenderer({
+        browser,
+        events: doc.events,
+        recordedDpr: event.dpr,
+        bundleDir: capture.bundleDir,
+      }),
     );
     try {
       const shot = await scratch.shotAt(event.timestamp);
@@ -360,6 +365,7 @@ async function judge(
             browser,
             events: doc.events,
             recordedDpr: event.dpr,
+            bundleDir: capture.bundleDir,
             settleTimeoutMs,
             installAssetRoutes,
           }),
@@ -751,19 +757,25 @@ async function runCorpus(label: string): Promise<Run> {
           // Rendering happens with both origins gone, so nothing can load from them.
           await servers.stop();
         }
-        if (capture.recording.truncated) run.truncated.add(`${spec.name}/${dprKey(dpr)}`);
-        if (capture.shots.some((shot) => shot.seek.freezeHook)) freezeHookPages.add(spec.name);
-        const markers = probeEvents(capture.recording.documents);
-        const cutAt = capture.shots.findIndex((shot) => !markers.has(shot.id));
-        run.recordings.set(`${spec.name}/${dprKey(dpr)}`, { cutAt: cutAt === -1 ? null : cutAt, bytes: recordedBytes(capture) });
-        await judge(browser, capture, {
-          rows: run.rows,
-          controls: run.controls,
-          dir: path.join(runDir, `${spec.name}-dpr${dpr}`),
-          reference: dpr === 1 ? null : reference,
-          seenCsps,
-          seenApis,
-        });
+        try {
+          if (capture.recording.truncated) run.truncated.add(`${spec.name}/${dprKey(dpr)}`);
+          if (capture.shots.some((shot) => shot.seek.freezeHook)) freezeHookPages.add(spec.name);
+          const markers = probeEvents(capture.recording.documents);
+          const cutAt = capture.shots.findIndex((shot) => !markers.has(shot.id));
+          run.recordings.set(`${spec.name}/${dprKey(dpr)}`, { cutAt: cutAt === -1 ? null : cutAt, bytes: recordedBytes(capture) });
+          await judge(browser, capture, {
+            rows: run.rows,
+            controls: run.controls,
+            dir: path.join(runDir, `${spec.name}-dpr${dpr}`),
+            reference: dpr === 1 ? null : reference,
+            seenCsps,
+            seenApis,
+          });
+        } finally {
+          if (capture.bundleDir) {
+            await fs.rm(capture.bundleDir, { recursive: true, force: true });
+          }
+        }
         if (dpr === 1) {
           reference = new Map(capture.shots.map((shot) => [shot.id, { image: decodePng(shot.png), cells: shot.payload.cells }]));
         }

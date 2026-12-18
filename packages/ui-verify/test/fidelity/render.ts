@@ -14,7 +14,7 @@ export const productionRenderOptions = {
   csp: "production",
   replayCanvas: true,
   plugins: ["stripHandlers", "canvasTouched"],
-  assets: "none",
+  assets: "har",
   dpr: "fixed-1",
   viewportClamp: false,
   settle: "render-settle",
@@ -60,6 +60,7 @@ export async function openRenderer({
   browser,
   events,
   recordedDpr,
+  bundleDir,
   dpr = productionRenderOptions.dpr,
   settleTimeoutMs,
   installAssetRoutes,
@@ -67,6 +68,7 @@ export async function openRenderer({
   browser: Browser;
   events: RrwebEvent[];
   recordedDpr: number;
+  bundleDir?: string;
   dpr?: "fixed-1" | "recorded";
   settleTimeoutMs?: number;
   installAssetRoutes?: (context: BrowserContext) => Promise<void>;
@@ -78,7 +80,12 @@ export async function openRenderer({
     documents: [{ documentId: "doc-0", events }],
   };
   const prepared = await prepareCaseRender([
-    { caseId, outcome: "recorded", source: recording },
+    {
+      caseId,
+      outcome: "recorded",
+      source: recording,
+      ...(bundleDir !== undefined ? { bundleDir } : {}),
+    },
   ]);
   const effectiveDpr = renderDpr(dpr, recordedDpr);
   prepared.dpr = effectiveDpr;

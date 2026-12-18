@@ -1,5 +1,5 @@
 import path from "node:path";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 import { parseIdentity, type Identity } from "../schemas.ts";
 import { isRecord } from "../util.ts";
 import { attachCapture } from "./attach.ts";
@@ -34,21 +34,37 @@ async function captureNamedThingsOnFailure(page: Page, timeout: number): Promise
   return extractNamedThings(snapshot);
 }
 
+function bundleLocationForTest(
+  testInfo: Pick<TestInfo, "testId" | "titlePath" | "project" | "annotations" | "outputPath">,
+): { caseId: string; bundleDir: string } {
+  const caseId = caseIdForTest({
+    testId: testInfo.testId,
+    titlePath: testInfo.titlePath,
+    projectName: testInfo.project.name,
+    annotations: testInfo.annotations,
+  });
+  const runDir = process.env.UI_VERIFY_RUN_DIR;
+  const bundleDir = runDir
+    ? path.join(runDir, "cases", caseId)
+    : testInfo.outputPath("ui-verify-bundle");
+  return { caseId, bundleDir };
+}
+
 export const test = base.extend<{}>({
-  contextOptions: async ({ contextOptions }, use) => {
-    await use({ ...contextOptions });
-  },
-  context: async ({ context }, use, testInfo) => {
-    const caseId = caseIdForTest({
-      testId: testInfo.testId,
-      titlePath: testInfo.titlePath,
-      projectName: testInfo.project.name,
-      annotations: testInfo.annotations,
+  contextOptions: async ({ contextOptions }, use, testInfo) => {
+    const { bundleDir } = bundleLocationForTest(testInfo);
+    await use({
+      ...contextOptions,
+      bypassCSP: true,
+      recordHar: {
+        path: path.join(bundleDir, "network.har"),
+        content: "attach",
+        mode: "full",
+      },
     });
-    const runDir = process.env.UI_VERIFY_RUN_DIR;
-    const bundleDir = runDir
-      ? path.join(runDir, "cases", caseId)
-      : testInfo.outputPath("ui-verify-bundle");
+  },
+  context: async ({ context, bypassCSP }, use, testInfo) => {
+    const { caseId, bundleDir } = bundleLocationForTest(testInfo);
     const runId = process.env.UI_VERIFY_RUN_ID || "standalone";
     const head = process.env.UI_VERIFY_TESTED_HEAD || undefined;
     const testedIdentity = parseEnvIdentity();
@@ -61,6 +77,7 @@ export const test = base.extend<{}>({
       source: "automated",
       head,
       testedIdentity,
+      bypassCSP,
     });
 
     try {

@@ -210,6 +210,47 @@ export const replayBatchPayloadSchema = z.strictObject({
 });
 export type ReplayBatchPayload = z.infer<typeof replayBatchPayloadSchema>;
 
+export const harHeaderSchema = z.looseObject({
+  name: z.string(),
+  value: z.string(),
+});
+export type HarHeader = z.infer<typeof harHeaderSchema>;
+
+export const harContentSchema = z.looseObject({
+  size: z.number().optional(),
+  mimeType: z.string().optional(),
+  text: z.string().optional(),
+  encoding: z.string().optional(),
+  _file: z.string().optional(),
+  _sha1: z.string().optional(),
+});
+export type HarContent = z.infer<typeof harContentSchema>;
+
+export const harEntrySchema = z.looseObject({
+  request: z.looseObject({
+    method: z.string(),
+    url: z.string(),
+    headers: z.array(harHeaderSchema).optional(),
+    postData: harContentSchema.optional(),
+  }),
+  response: z.looseObject({
+    status: z.number().int(),
+    statusText: z.string().optional(),
+    headers: z.array(harHeaderSchema).optional(),
+    content: harContentSchema.optional(),
+    redirectURL: z.string().optional(),
+  }),
+});
+export type HarEntry = z.infer<typeof harEntrySchema>;
+
+export const harArchiveSchema = z.looseObject({
+  log: z.looseObject({
+    version: z.string(),
+    entries: z.array(harEntrySchema),
+  }),
+});
+export type HarArchive = z.infer<typeof harArchiveSchema>;
+
 // ---------------------------------------------------------------------------
 // Project configuration (`ui-verify.json`)
 // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   SchemaError,
   bundleMetaSchema,
+  harArchiveSchema,
   identitySchema,
   jsonSchemaFor,
   packagedReviewMetadataSchema,
@@ -195,4 +196,61 @@ test("named schema registry resolves aliases and produces valid JSON Schema obje
     const jsonSchema = jsonSchemaFor(name);
     assert.equal(typeof jsonSchema.$schema, "string");
   }
+});
+
+test("harArchiveSchema validates HAR 1.2 archives with attached sha1 content and rejects malformed entries", () => {
+  const parsed = parse(
+    harArchiveSchema,
+    {
+      log: {
+        version: "1.2",
+        entries: [
+          {
+            request: {
+              method: "GET",
+              url: "http://127.0.0.1:4100/assets/tile.svg",
+              headers: [{ name: "accept", value: "image/*" }],
+            },
+            response: {
+              status: 200,
+              statusText: "OK",
+              headers: [{ name: "content-type", value: "image/svg+xml" }],
+              content: {
+                size: 42,
+                mimeType: "image/svg+xml",
+                _file: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",
+                _sha1: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              },
+            },
+          },
+        ],
+      },
+    },
+    "network.har",
+  );
+  assert.equal(parsed.log.entries.length, 1);
+
+  assert.throws(
+    () => parse(harArchiveSchema, { log: { version: "1.2" } }, "network.har"),
+    /entries/,
+  );
+  assert.throws(
+    () =>
+      parse(
+        harArchiveSchema,
+        {
+          log: {
+            version: "1.2",
+            entries: [
+              {
+                request: { method: "GET", url: "http://127.0.0.1:4100/x" },
+                response: { status: "200" },
+              },
+            ],
+          },
+        },
+        "network.har",
+      ),
+    /status/,
+  );
 });

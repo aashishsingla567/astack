@@ -5,8 +5,11 @@ import {
   bundleMetaSchema,
   caseIdFromFile,
   readBundleAsRecording,
+  readBundleHar,
+  readHarContentBuffer,
   resolveBundleSource,
   streamBundleDocumentFromMeta,
+  type VerifiedBundleHar,
 } from "../bundle.ts";
 import { hash } from "../proc.ts";
 import { rrwebAssets } from "../project.ts";
@@ -14,6 +17,8 @@ import { EventType, isMarker } from "../rrweb-events.ts";
 import {
   metaViewportSchema,
   parse,
+  type HarEntry,
+  type HarHeader,
   type Recording,
   type ReplayDocument,
   type RrwebEvent,
@@ -48,6 +53,7 @@ export interface RenderCaseInput {
   caseId?: string;
   outcome: string;
   source: Recording | string;
+  bundleDir?: string;
   sha256?: string;
   within?: string;
 }
@@ -65,6 +71,7 @@ export interface PreparedCaseRender {
   cases: PlannedCaseInput[];
   docLoaders: Map<string, () => Promise<string>>;
   docEventOffsets: Map<string, number[]>;
+  hars: VerifiedBundleHar[];
 }
 
 export interface PreparedRenderPlan extends PreparedCaseRender {
@@ -234,6 +241,16 @@ export async function prepareCaseRender(
   const docLoaders = new Map<string, () => Promise<string>>();
   const docEventOffsets = new Map<string, number[]>();
   const plannedCases: PlannedCaseInput[] = [];
+  const hars: VerifiedBundleHar[] = [];
+  const loadedHarDirs = new Set<string>();
+
+  const loadHarFromDir = async (dir: string) => {
+    const resolvedDir = path.resolve(dir);
+    if (loadedHarDirs.has(resolvedDir)) return;
+    loadedHarDirs.add(resolvedDir);
+    const har = await readBundleHar(resolvedDir);
+    if (har) hars.push(har);
+  };
 
   for (const [caseIndex, item] of cases.entries()) {
     signal?.throwIfAborted();
@@ -249,6 +266,9 @@ export async function prepareCaseRender(
         docLoaders,
         docEventOffsets,
       });
+      if (item.bundleDir !== undefined) {
+        await loadHarFromDir(item.bundleDir);
+      }
       plannedCases.push({ caseId, outcome: item.outcome, documents });
       continue;
     }
@@ -295,6 +315,7 @@ export async function prepareCaseRender(
           summary,
         });
       }
+      await loadHarFromDir(resolved.dir);
       plannedCases.push({ caseId, outcome: item.outcome, documents });
     } else {
       const recording = await readBundleAsRecording(resolved.filePath, {
@@ -312,6 +333,9 @@ export async function prepareCaseRender(
         docLoaders,
         docEventOffsets,
       });
+      if (item.bundleDir !== undefined) {
+        await loadHarFromDir(item.bundleDir);
+      }
       plannedCases.push({ caseId, outcome: item.outcome, documents });
     }
   }
@@ -327,7 +351,7 @@ export async function prepareCaseRender(
     ...(tracker.timezoneId !== undefined ? { timezoneId: tracker.timezoneId } : {}),
   };
 
-  return { width, height, dpr, contextOptions, cases: plannedCases, docLoaders, docEventOffsets };
+  return { width, height, dpr, contextOptions, cases: plannedCases, docLoaders, docEventOffsets, hars };
 }
 
 /** Formats off-route asset and unsettled-frame `NOTE` lines for CLI output. */
@@ -410,13 +434,167 @@ function hasEventInWindow(sortedOffsets: readonly number[], prevMs: number, next
   return candidate !== undefined && candidate < maxExclusive;
 }
 
+export interface HarRouteRequestLike {
+  url(): string;
+  method(): string;
+  headersArray(): Promise<Array<{ name: string; value: string }>>;
+  postDataBuffer(): Buffer | null;
+}
+
+export interface HarRouteLike {
+  request(): HarRouteRequestLike;
+  fulfill(response: {
+    status?: number;
+    headers?: Record<string, string>;
+    body?: Buffer | string;
+  }): Promise<void>;
+  fallback(): Promise<void>;
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const STRIPPED_RESPONSE_HEADERS = new Set([
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+]);
+
+function countMatchingHeaders(
+  recorded: readonly HarHeader[],
+  actual: readonly HarHeader[],
+): number {
+  const actualSet = new Set(actual.map((h) => `${h.name.toLowerCase()}\0${h.value}`));
+  let matches = 0;
+  for (const h of recorded) {
+    if (actualSet.has(`${h.name.toLowerCase()}\0${h.value}`)) matches++;
+  }
+  return matches;
+}
+
+async function findHarEntry(
+  har: VerifiedBundleHar,
+  url: string,
+  method: string,
+  reqHeaders: readonly HarHeader[],
+  postData: Buffer | null,
+): Promise<HarEntry | undefined> {
+  const visited = new Set<HarEntry>();
+  let currentUrl = url;
+  let currentMethod = method;
+  for (let hop = 0; hop < 20; hop++) {
+    const candidates: HarEntry[] = [];
+    for (const candidate of har.archive.log.entries) {
+      if (candidate.response.status < 100) continue;
+      if (candidate.request.url !== currentUrl || candidate.request.method !== currentMethod) {
+        continue;
+      }
+      if (currentMethod === "POST" && postData && candidate.request.postData) {
+        const expectedBody = await readHarContentBuffer(har.dir, candidate.request.postData);
+        if (!expectedBody.equals(postData)) continue;
+      }
+      candidates.push(candidate);
+    }
+    if (candidates.length === 0) return undefined;
+    let chosen = candidates[0];
+    if (candidates.length > 1) {
+      let bestScore = -1;
+      for (const candidate of candidates) {
+        const score = countMatchingHeaders(candidate.request.headers ?? [], reqHeaders);
+        if (score > bestScore) {
+          bestScore = score;
+          chosen = candidate;
+        }
+      }
+    }
+    if (!chosen || visited.has(chosen)) return undefined;
+    visited.add(chosen);
+
+    const status = chosen.response.status;
+    const location = (chosen.response.headers ?? []).find(
+      (h) => h.name.toLowerCase() === "location",
+    )?.value;
+    if (REDIRECT_STATUSES.has(status) && location) {
+      currentUrl = new URL(location, currentUrl).toString();
+      if (
+        ((status === 301 || status === 302) && currentMethod === "POST") ||
+        (status === 303 && currentMethod !== "GET" && currentMethod !== "HEAD")
+      ) {
+        currentMethod = "GET";
+      }
+      continue;
+    }
+    return chosen;
+  }
+  return undefined;
+}
+
+function buildHarResponseHeaders(entry: HarEntry): Record<string, string> {
+  const headers: Record<string, string> = {};
+  let hasContentType = false;
+  for (const h of entry.response.headers ?? []) {
+    const lower = h.name.toLowerCase();
+    if (STRIPPED_RESPONSE_HEADERS.has(lower)) continue;
+    if (lower === "content-type") hasContentType = true;
+    if (lower === "set-cookie") {
+      headers["set-cookie"] = headers["set-cookie"]
+        ? `${headers["set-cookie"]}\n${h.value}`
+        : h.value;
+    } else {
+      headers[h.name] = h.value;
+    }
+  }
+  const mimeType = entry.response.content?.mimeType;
+  if (!hasContentType && mimeType && mimeType !== "x-unknown") {
+    headers["content-type"] = mimeType;
+  }
+  return headers;
+}
+
+/** Creates a sealed Playwright route handler serving recorded responses from a verified HAR or falling back on miss. */
+export function createHarRouteHandler(har: VerifiedBundleHar): (route: HarRouteLike) => Promise<void> {
+  return async (route) => {
+    const request = route.request();
+    const reqHeaders = await request.headersArray();
+    const entry = await findHarEntry(
+      har,
+      request.url(),
+      request.method(),
+      reqHeaders,
+      request.postDataBuffer(),
+    );
+    if (!entry) {
+      await route.fallback();
+      return;
+    }
+    const status = entry.response.status;
+    const headers = buildHarResponseHeaders(entry);
+    if (status === 204 || status === 304) {
+      await route.fulfill({ status, headers });
+      return;
+    }
+    const body = await readHarContentBuffer(har.dir, entry.response.content);
+    await route.fulfill({ status, headers, body });
+  };
+}
+
+/** Installs verified HAR routes for a case bundle onto `context`, falling back to the catch-all abort on miss. */
+export async function installHarRoute(
+  context: BrowserContext,
+  har: VerifiedBundleHar,
+): Promise<void> {
+  const handler = createHarRouteHandler(har);
+  await context.route("**/*", (route) => handler(route));
+}
+
 /**
  * Opens an isolated render context on the production render page with nonce CSP and sealed
  * routes, exposing one `shoot()` helper and one in-page API handle.
  */
 export async function openRenderSession(
   browser: Browser,
-  prepared: Pick<PreparedCaseRender, "width" | "height" | "dpr" | "contextOptions" | "docLoaders">,
+  prepared: Pick<PreparedCaseRender, "width" | "height" | "dpr" | "contextOptions" | "docLoaders"> &
+    Partial<Pick<PreparedCaseRender, "hars">>,
   options: RenderSessionOptions = {},
 ): Promise<RenderSession> {
   const {
@@ -472,7 +650,12 @@ export async function openRenderSession(
       return route.abort();
     });
 
-    // 2. Extra asset routes (fall back via route.fallback() on miss).
+    // 2. Verified HAR asset routes (fall back to catch-all on miss).
+    for (const har of prepared.hars ?? []) {
+      await installHarRoute(context, har);
+    }
+
+    // 3. Extra asset routes (fall back via route.fallback() on miss).
     if (installAssetRoutes) {
       await installAssetRoutes(context);
     }

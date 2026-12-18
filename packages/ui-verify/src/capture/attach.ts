@@ -48,6 +48,7 @@ export interface AttachCaptureOptions {
   source?: "automated" | "manual";
   head?: string;
   testedIdentity?: Identity;
+  bypassCSP?: boolean;
   maxBytes?: number;
 }
 
@@ -78,6 +79,7 @@ export async function attachCapture(
     source,
     testedCommit: options.head || "unknown",
     ...(options.testedIdentity !== undefined ? { testedIdentity: options.testedIdentity } : {}),
+    ...(options.bypassCSP !== undefined ? { bypassCSP: options.bypassCSP } : {}),
     recorderVersion: assets.version,
     maxBytes,
   });

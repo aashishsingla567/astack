@@ -276,30 +276,6 @@ export function installRecorder() {
   window.addEventListener("error", error);
   window.addEventListener("unhandledrejection", error);
 
-  const resourceObserver =
-    typeof PerformanceObserver === "function"
-      ? new PerformanceObserver((list) => {
-          for (const entry of list.getEntries()) {
-            if (
-              "responseStatus" in entry &&
-              typeof entry.responseStatus === "number" &&
-              entry.responseStatus >= 400
-            ) {
-              marker({
-                kind: "http-error",
-                url: entry.name,
-                status: entry.responseStatus,
-              });
-            }
-          }
-        })
-      : null;
-  try {
-    resourceObserver?.observe({ type: "resource", buffered: true });
-  } catch (err) {
-    marker({ kind: "capture-error", message: clip(`PerformanceObserver unsupported: ${String(err)}`) });
-  }
-
   async function stop() {
     if (!stopped) {
       if (booted) {
@@ -310,7 +286,6 @@ export function installRecorder() {
       stopped = true;
       clearTimeout(timer);
       observer?.disconnect();
-      resourceObserver?.disconnect();
       for (const type of ["click", "input", "submit"]) {
         document.removeEventListener(type, action, true);
       }

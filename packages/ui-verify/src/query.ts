@@ -682,7 +682,14 @@ export async function runSteps(options: RunStepsOptions): Promise<RunStepsResult
 
     const caseId = report.caseId ?? identity.caseId;
     const preparedCase = await prepareCaseRender(
-      [{ caseId, outcome: "recorded", source: recording }],
+      [
+        {
+          caseId,
+          outcome: "recorded",
+          source: recording,
+          ...(identity.kind === "bundle" ? { bundleDir: identity.resolved.dir } : {}),
+        },
+      ],
       { signal },
     );
     const preparedDocs = preparedCase.cases[0]?.documents ?? [];

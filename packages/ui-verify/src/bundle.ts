@@ -10,12 +10,15 @@ import {
   bundleDocumentMetaSchema,
   bundleMetaSchema,
   bundleStatusSchema,
+  harArchiveSchema,
   legacyRecordingSchema,
   parse,
   rrwebEventSchema,
   type BundleDocumentMeta,
   type BundleMeta,
   type BundleStatus,
+  type HarArchive,
+  type HarContent,
   type Identity,
   type Recording,
   type ReplayDocument,
@@ -23,7 +26,7 @@ import {
   type ResultJson,
   type RrwebEvent,
 } from "./schemas.ts";
-import { errorMessage } from "./util.ts";
+import { errorMessage, isRecord } from "./util.ts";
 
 export {
   bundleDocumentMetaSchema,
@@ -37,6 +40,20 @@ export {
 export const DEFAULT_BUNDLE_MAX_BYTES = 1024 * 1024 * 1024;
 export const BATCH_FLUSH_MS = 100;
 export const BATCH_FLUSH_BYTES = 256 * 1024;
+export const BUNDLE_HAR_FILE = "network.har";
+
+const HAR_BODY_FILE_RE = /^([a-f0-9]{40})(?:\.[^\\/]+)?$/i;
+
+export function bundleHarPath(bundleDir: string): string {
+  return path.join(bundleDir, BUNDLE_HAR_FILE);
+}
+
+export interface VerifiedBundleHar {
+  dir: string;
+  harPath: string;
+  archive: HarArchive;
+  bodyFiles: string[];
+}
 
 export interface BundleBatch {
   documentId: string;
@@ -93,13 +110,33 @@ interface OpenDocState {
 const digest = (data: string | Uint8Array): string =>
   createHash("sha256").update(data).digest("hex");
 
-async function digestFile(filePath: string): Promise<string> {
-  const hasher = createHash("sha256");
+const sha1Digest = (data: string | Uint8Array): string =>
+  createHash("sha1").update(data).digest("hex");
+
+async function digestFileWith(filePath: string, algorithm: "sha1" | "sha256"): Promise<string> {
+  const hasher = createHash(algorithm);
   const stream = fs.createReadStream(filePath);
   for await (const chunk of stream) {
     hasher.update(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   }
   return hasher.digest("hex");
+}
+
+async function digestFile(filePath: string): Promise<string> {
+  return digestFileWith(filePath, "sha256");
+}
+
+async function assertContainedFile(
+  bundleDir: string,
+  targetPath: string,
+  what: string,
+): Promise<string> {
+  const realDir = await fsp.realpath(bundleDir);
+  const realTarget = await fsp.realpath(targetPath);
+  if (!realTarget.startsWith(realDir + path.sep)) {
+    throw new Error(`${what} leaves bundle directory`);
+  }
+  return realTarget;
 }
 
 /** Computes a digest binding `meta.json` and every document's compressed `sha256`. */
@@ -554,6 +591,114 @@ export function caseIdFromFile(filePath: string): string {
   return path.basename(filePath).replace(/\.json(\.gz)?$/i, "");
 }
 
+function expectedHarBodySha1(fileName: string): string {
+  if (!fileName || /[\\/]/.test(fileName)) {
+    throw new Error(`Invalid HAR body filename: ${fileName}`);
+  }
+  const match = HAR_BODY_FILE_RE.exec(fileName);
+  const sha1 = match?.[1]?.toLowerCase();
+  if (!sha1) {
+    throw new Error(`Invalid HAR body filename (expected sha1 stem): ${fileName}`);
+  }
+  return sha1;
+}
+
+async function verifyHarBodyFile(bundleDir: string, fileName: string): Promise<string> {
+  const expectedSha1 = expectedHarBodySha1(fileName);
+  const targetPath = path.join(bundleDir, fileName);
+  let realTarget: string;
+  try {
+    realTarget = await assertContainedFile(bundleDir, targetPath, `HAR body ${fileName}`);
+  } catch (error: unknown) {
+    if (isRecord(error) && error.code === "ENOENT") {
+      throw new Error(`Replay changed after recording: missing HAR body ${fileName}`, {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+  const actualSha1 = await digestFileWith(realTarget, "sha1");
+  if (actualSha1 !== expectedSha1) {
+    throw new Error(`Replay changed after recording: HAR body ${fileName} digest mismatch`);
+  }
+  return realTarget;
+}
+
+/** Reads and verifies `network.har` and every sha1-named body file in the case directory, or returns null when absent. */
+export async function readBundleHar(
+  bundleDirOrMetaPath: string,
+): Promise<VerifiedBundleHar | null> {
+  const source = await resolveBundleSource(bundleDirOrMetaPath);
+  if (source.kind !== "bundle") {
+    throw new Error(`Expected a bundle directory or meta.json: ${bundleDirOrMetaPath}`);
+  }
+  const harPath = bundleHarPath(source.dir);
+  let rawText: string;
+  try {
+    await assertContainedFile(source.dir, harPath, "Bundle network.har");
+    rawText = await fsp.readFile(harPath, "utf8");
+  } catch (error: unknown) {
+    if (isRecord(error) && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+  const parsed: unknown = JSON.parse(rawText);
+  const archive = parse(harArchiveSchema, parsed, "bundle network.har");
+  const bodyFiles = new Set<string>();
+  for (const entry of archive.log.entries) {
+    const respFile = entry.response.content?._file;
+    if (respFile !== undefined) bodyFiles.add(respFile);
+    const reqFile = entry.request.postData?._file;
+    if (reqFile !== undefined) bodyFiles.add(reqFile);
+  }
+  const verifiedFiles = [...bodyFiles].sort();
+  for (const fileName of verifiedFiles) {
+    await verifyHarBodyFile(source.dir, fileName);
+  }
+  return {
+    dir: source.dir,
+    harPath,
+    archive,
+    bodyFiles: verifiedFiles,
+  };
+}
+
+/** Reads and verifies a single HAR content payload (from sha1 sidecar file or inline text). */
+export async function readHarContentBuffer(
+  bundleDir: string,
+  content: HarContent | undefined,
+): Promise<Buffer> {
+  if (!content) return Buffer.alloc(0);
+  if (content._file !== undefined) {
+    const expectedSha1 = expectedHarBodySha1(content._file);
+    let realTarget: string;
+    try {
+      realTarget = await assertContainedFile(
+        bundleDir,
+        path.join(bundleDir, content._file),
+        `HAR body ${content._file}`,
+      );
+    } catch (error: unknown) {
+      if (isRecord(error) && error.code === "ENOENT") {
+        throw new Error(`Replay changed after recording: missing HAR body ${content._file}`, {
+          cause: error,
+        });
+      }
+      throw error;
+    }
+    const bytes = await fsp.readFile(realTarget);
+    if (sha1Digest(bytes) !== expectedSha1) {
+      throw new Error(`Replay changed after recording: HAR body ${content._file} digest mismatch`);
+    }
+    return bytes;
+  }
+  if (content.text !== undefined) {
+    return Buffer.from(content.text, content.encoding === "base64" ? "base64" : "utf8");
+  }
+  return Buffer.alloc(0);
+}
+
 /** Reads and schema-validates `meta.json` from a bundle directory or `meta.json` path. */
 export async function readBundleMeta(bundleDirOrMetaPath: string): Promise<BundleMeta> {
   const source = await resolveBundleSource(bundleDirOrMetaPath);
@@ -736,6 +881,7 @@ export async function readBundleAsRecording(
       throw new Error("Replay changed after recording");
     }
     const meta = parse(bundleMetaSchema, JSON.parse(metaBytes.toString("utf8")), "bundle meta.json");
+    await readBundleHar(source.dir);
     return readBundleRecordingFromMeta(source.dir, meta);
   }
   if (sha256) {
@@ -773,6 +919,17 @@ export async function copyBundle(
     if (!sameDir) {
       await fsp.copyFile(srcDocPath, path.join(resolvedDest, name));
       await fsp.chmod(path.join(resolvedDest, name), 0o600);
+    }
+  }
+  const verifiedHar = await readBundleHar(source.dir);
+  if (verifiedHar && !sameDir) {
+    const destHar = bundleHarPath(resolvedDest);
+    await fsp.copyFile(verifiedHar.harPath, destHar);
+    await fsp.chmod(destHar, 0o600);
+    for (const fileName of verifiedHar.bodyFiles) {
+      const destBody = path.join(resolvedDest, fileName);
+      await fsp.copyFile(path.join(source.dir, fileName), destBody);
+      await fsp.chmod(destBody, 0o600);
     }
   }
   const updated: BundleMeta = {

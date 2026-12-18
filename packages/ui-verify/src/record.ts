@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   buildCaseReplay,
+  bundleHarPath,
   writeResult,
   type BundleMeta,
 } from "./bundle.ts";
@@ -70,7 +71,14 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
       handleSIGTERM: false,
       handleSIGHUP: false,
     });
-    const context = await browser.newContext();
+    const context = await browser.newContext({
+      bypassCSP: true,
+      recordHar: {
+        path: bundleHarPath(bundleDir),
+        content: "attach",
+        mode: "full",
+      },
+    });
     const capture = await attachCapture(context, {
       bundleDir,
       caseId: "manual",
@@ -78,6 +86,7 @@ export async function runRecord(options: RecordOptions): Promise<RecordResult> {
       source: "manual",
       head: identity.head ?? undefined,
       testedIdentity: identity,
+      bypassCSP: true,
     });
 
     let disconnected = false;

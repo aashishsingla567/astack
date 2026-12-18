@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Browser, Page, Request } from "@playwright/test";
-import { readBundleAsRecording } from "../../src/bundle.ts";
+import { bundleHarPath, readBundleAsRecording } from "../../src/bundle.ts";
 import { attachCapture } from "../../src/capture/attach.ts";
 import { parse, z, type Recording } from "../../src/schemas.ts";
 import type { PageSpec } from "../../examples/deviations/corpus.ts";
@@ -90,6 +90,8 @@ export interface Capture {
   shots: ProbeShot[];
   /** Page errors, failed requests and 4xx/5xx responses seen during capture. */
   problems: string[];
+  /** Captured bundle directory (holding network.har and blobs) for fidelity rendering; caller cleans up. */
+  bundleDir?: string;
 }
 
 export const captureViewport = { width: 960, height: 720 };
@@ -345,11 +347,18 @@ export async function capturePage({
   origin: string;
   dpr: number;
 }): Promise<Capture> {
+  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fidelity-"));
   const context = await browser.newContext({
     viewport: captureViewport,
     deviceScaleFactor: dpr,
     colorScheme: spec.colorScheme ?? "light",
     serviceWorkers: "block",
+    bypassCSP: true,
+    recordHar: {
+      path: bundleHarPath(bundleDir),
+      content: "attach",
+      mode: "full",
+    },
   });
   const problems: string[] = [];
   // The frame's URL when each request started, to tell a request cut off by navigation.
@@ -369,7 +378,8 @@ export async function capturePage({
   context.on("response", (response) => {
     if (response.status() >= 400) problems.push(`HTTP ${response.status()}: ${response.url()}`);
   });
-  const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-fidelity-"));
+  let contextClosed = false;
+  let keepBundle = false;
   try {
     // The real pointer position, kept in page scope so the recording does not change.
     await context.addInitScript(() => {
@@ -388,6 +398,7 @@ export async function capturePage({
     const capture = await attachCapture(context, {
       bundleDir,
       caseId: `FID-${spec.name.toUpperCase()}`,
+      bypassCSP: true,
     });
     const page = await context.newPage();
     page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
@@ -407,10 +418,13 @@ export async function capturePage({
       shots.push(await probe(page, { id: step.id, dpr, seekMs: probeScheduleMs(spec.probes, index) }));
     }
     await capture.stop();
-    const recording = await readBundleAsRecording(bundleDir);
-    return { spec, dpr, recording, shots, problems };
-  } finally {
     await context.close();
-    await fs.rm(bundleDir, { recursive: true, force: true });
+    contextClosed = true;
+    const recording = await readBundleAsRecording(bundleDir);
+    keepBundle = true;
+    return { spec, dpr, recording, shots, problems, bundleDir };
+  } finally {
+    if (!contextClosed) await context.close();
+    if (!keepBundle) await fs.rm(bundleDir, { recursive: true, force: true });
   }
 }
