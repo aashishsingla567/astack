@@ -36,6 +36,7 @@
         "./skills/optional/babysit-pr",
         "./skills/optional/network-devtools-scraping",
         "./skills/optional/pr-comment-resolver",
+        "./skills/optional/product-video",
         "./skills/optional/repo-doctor",
         "./skills/optional/ui-verify"
       ]

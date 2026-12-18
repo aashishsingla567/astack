@@ -17,6 +17,7 @@
     "./skills/core/mechanical-flow",
     "./skills/optional/network-devtools-scraping",
     "./skills/optional/pr-comment-resolver",
+    "./skills/optional/product-video",
     "./skills/optional/repo-doctor",
     "./skills/core/tech-writing",
     "./skills/core/ts-discipline",
