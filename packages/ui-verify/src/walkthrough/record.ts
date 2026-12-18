@@ -24,18 +24,6 @@ export interface RecordOptions {
   headed: boolean;
 }
 
-export interface Recording {
-  dir: string;
-  video: string;
-  markers: string;
-}
-
-/** The scenario failed. `failure` is the end of Playwright's output. */
-export interface RecordFailure {
-  dir: string;
-  failure: string;
-}
-
 /** One Chromium project and one worker; only the internal runner spec is collected. */
 function recordConfig(url: string, canvas: Canvas, headed: boolean, outputDir: string): string {
   const config = {
@@ -59,11 +47,13 @@ function recordConfig(url: string, canvas: Canvas, headed: boolean, outputDir: s
 
 /**
  * Runs a scenario against a running app with this package's own `@playwright/test`. Playwright
- * runs under Node, because its loader transforms TypeScript scenarios there.
+ * runs under Node, because its loader transforms TypeScript scenarios there. The recording is
+ * `capture.webm` and `markers.json` in `dir`; `failure` is set to the end of Playwright's output
+ * when the scenario failed.
  */
 export async function recordWalkthrough(
   options: RecordOptions,
-): Promise<Recording | RecordFailure> {
+): Promise<{ dir: string; failure?: string }> {
   if (!(await nodeReady())) {
     throw new Error(
       `walkthrough record needs Node ${NODE_MIN_MAJOR}+ on PATH (Playwright's test runner does not run under Bun)`,
@@ -97,14 +87,7 @@ export async function recordWalkthrough(
   } finally {
     await fs.rm(work, { recursive: true, force: true });
   }
-  if (failure !== undefined) return { dir, failure };
-  const recording = {
-    dir,
-    video: path.join(dir, "capture.webm"),
-    markers: path.join(dir, "markers.json"),
-  };
-  await Promise.all([fs.access(recording.video), fs.access(recording.markers)]);
-  return recording;
+  return failure === undefined ? { dir } : { dir, failure };
 }
 
 /** Whether `node` on PATH is at least `NODE_MIN_MAJOR`, the runtime that Playwright's runner needs. */

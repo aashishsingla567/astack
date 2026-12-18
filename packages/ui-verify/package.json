@@ -10,7 +10,7 @@
   },
   "exports": {
     "./playwright": "./src/capture.ts",
-    "./walkthrough": "./src/walkthrough/scenario.ts"
+    "./walkthrough": "./src/walkthrough/fixture.ts"
   },
   "scripts": {
     "typecheck": "bunx tsc --noEmit",

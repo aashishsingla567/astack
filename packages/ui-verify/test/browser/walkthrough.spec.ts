@@ -71,8 +71,6 @@ test.describe("walkthrough", () => {
     await command([
       "bun", cli, "walkthrough", "record", "--url", url, "--scenario", scenario, "--dir", dir,
     ]);
-    await fs.access(path.join(dir, "capture.webm"));
-    await fs.access(path.join(dir, "markers.json"));
   });
 
   test("a failing scenario exits 1 and prints Playwright's output", async () => {

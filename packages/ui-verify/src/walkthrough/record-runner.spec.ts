@@ -2,8 +2,7 @@
 import { expect, test } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { isRecord } from "../schema.ts";
-import { withWalk } from "./fixture.ts";
-import type { Scenario } from "./scenario.ts";
+import { withWalk, type Scenario } from "./fixture.ts";
 
 const requiredEnv = (name: string): string => {
   const value = process.env[name];

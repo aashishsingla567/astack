@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { test, type Page } from "@playwright/test";
+import { test, type expect, type Page } from "@playwright/test";
 import { runAll } from "../core.ts";
 import { writeMarkers, type Marker } from "./markers.ts";
 import { keycapHtml, loadTheme, titleCardHtml } from "./theme.ts";
@@ -17,6 +17,9 @@ export interface Walk {
   title(): Promise<void>;
   hold(ms: number): Promise<void>;
 }
+
+/** A scenario is a module whose default export drives the page while the walkthrough records. */
+export type Scenario = (args: { page: Page; walk: Walk; expect: typeof expect }) => Promise<void>;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

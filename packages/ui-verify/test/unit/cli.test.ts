@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { command, writeJSON } from "../../src/core.ts";
-import { boolean, isRecord, literal, nullable, object, parse, string } from "../../src/schema.ts";
+import { array, boolean, isRecord, literal, nullable, object, parse, string } from "../../src/schema.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -35,6 +35,7 @@ const doctorSelfSchema = object({
     ffprobe: binaryStatusSchema,
     gh: binaryStatusSchema,
   }),
+  record: object({ ready: boolean, missing: array(string) }),
 });
 
 test("cli help prints usage and supported commands", async () => {

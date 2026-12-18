@@ -235,7 +235,7 @@ async function main() {
         headed: flags.headed === true,
       });
       print(recorded);
-      if ("failure" in recorded) process.exitCode = 1;
+      if (recorded.failure !== undefined) process.exitCode = 1;
       return;
     }
     const dir = path.resolve(needed("dir"));

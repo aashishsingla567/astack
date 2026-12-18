@@ -20,7 +20,7 @@ bun run doctor
 
 ## Project workflow
 
-Run commands from the target application root, using either an installed `ui-verify` binary or `bun run <path-to-astack>/packages/ui-verify/src/cli.ts`:
+Run commands from the target application root, using either an installed `ui-verify` binary or `bun run <astack-checkout>/packages/ui-verify/src/cli.ts`:
 
 ```sh
 ui-verify init --root /path/to/app

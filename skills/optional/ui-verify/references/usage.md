@@ -4,7 +4,7 @@ Profiles are reviewed adapters rather than an automatic source of product intent
 
 ## Command sequence
 
-Run commands from the target application root. Replace `ui-verify` with `bun run packages/ui-verify/src/cli.ts` inside `astack`, or `bun run <path-to-astack>/packages/ui-verify/src/cli.ts` from another repository, when no installed binary is on `PATH`. Profile and manifest filenames below are examples.
+Run commands from the target application root. When no installed binary is on `PATH`, replace `ui-verify` with `bun run <astack-checkout>/packages/ui-verify/src/cli.ts`. Profile and manifest filenames below are examples.
 
 ```sh
 ui-verify help
