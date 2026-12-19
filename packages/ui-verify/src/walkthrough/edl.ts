@@ -42,11 +42,14 @@ export interface EdlInput {
 
 /**
  * Maps each cue's step range to output time. A cue lasts for the longest of its source range
- * (plus holdMs), its lead, voice and tail, and minCueMs, rounded to whole frames; the last frame
+ * (plus holdMs), its lead, voice and tail, and minCueMs, rounded up to whole frames; the last frame
  * is held for the rest.
  */
 export function buildEdl({ cues, markers, pacing, voices, audio, fps }: EdlInput): Edl {
   const snap = (ms: number) => (Math.round((ms * fps) / 1000) * 1000) / fps;
+  // Rounds up, so a cue is never shorter than its voice. The tolerance stops float noise on a
+  // length already on the grid from adding a frame.
+  const snapUp = (ms: number) => (Math.ceil((ms * fps) / 1000 - 1e-6) * 1000) / fps;
   const segments: Segment[] = [];
   let outStart = 0;
   for (const cue of cues) {
@@ -62,7 +65,7 @@ export function buildEdl({ cues, markers, pacing, voices, audio, fps }: EdlInput
     // A step shorter than one frame still keeps one source frame, so the hold has a frame to clone.
     const sourceOutMs = Math.max(snap(end.tMs), sourceInMs + 1000 / fps);
     const sourceMs = sourceOutMs - sourceInMs;
-    const length = snap(
+    const length = snapUp(
       Math.max(
         sourceMs + (cue.holdMs ?? 0),
         pacing.leadMs + voice.durationMs + pacing.tailMs,
