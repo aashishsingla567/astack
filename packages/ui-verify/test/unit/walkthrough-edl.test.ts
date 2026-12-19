@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { buildEdl } from "../../src/walkthrough/edl.ts";
 import type { Marker } from "../../src/walkthrough/markers.ts";
 import { DEFAULT_PACING, type Cue } from "../../src/walkthrough/script.ts";
+import { buildSrt, captionsFrom } from "../../src/walkthrough/srt.ts";
 
 const cue = (id: string, extra: { step?: string; holdMs?: number } = {}): Cue => ({
   id,
@@ -63,6 +64,36 @@ test("EDL keeps one source frame for a step shorter than a frame", () => {
   assert.equal(frame(segment.sourceInMs), 45);
   assert.equal(frame(segment.sourceOutMs), 46);
   assert.equal(frame(segment.outEndMs - segment.outStartMs), frame(segment.sourceOutMs - segment.sourceInMs + segment.holdMs));
+});
+
+test("EDL rounds a narration-led cue up so its captions never overlap", () => {
+  const edl = buildEdl({
+    cues: [cue("a"), cue("b")],
+    markers: [...steps("a", 0, 100), ...steps("b", 100, 200)],
+    pacing: { ...DEFAULT_PACING, leadMs: 0, tailMs: 0, minCueMs: 0 },
+    voices: voices({ a: 438, b: 438 }),
+    audio: true,
+    fps: 30,
+  });
+  for (const segment of edl.segments) {
+    assert.ok(segment.outEndMs - segment.outStartMs >= segment.voiceMs, `${segment.cueId} is shorter than its voice`);
+  }
+  assert.doesNotThrow(() => buildSrt(captionsFrom(edl.segments, 0)));
+});
+
+test("EDL does not add a frame to a length already on the grid", () => {
+  const edl = buildEdl({
+    cues: [cue("a")],
+    markers: steps("a", 1500, 2333),
+    pacing: { ...DEFAULT_PACING, leadMs: 0, tailMs: 0, minCueMs: 0 },
+    voices: voices({ a: 0 }),
+    audio: false,
+    fps: 30,
+  });
+  const segment = edl.segments[0];
+  assert.ok(segment);
+  assert.equal(Math.round(((segment.outEndMs - segment.outStartMs) * 30) / 1000), 25);
+  assert.ok(Math.abs(segment.holdMs) < 1e-9, `holdMs is ${segment.holdMs}`);
 });
 
 test("EDL names the cue whose step is missing from the markers", () => {
