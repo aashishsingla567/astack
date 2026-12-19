@@ -125,7 +125,9 @@ test.describe("walkthrough", () => {
     };
     const name = ({ r, g, b }: { r: number; g: number; b: number }) =>
       r > 200 && b < 60 ? "red" : b > 200 && r < 60 ? "blue" : `rgb(${r},${g},${b})`;
-    expect(name(colourAt(begin.tMs - frameMs))).toBe("red");
-    expect(name(colourAt(begin.tMs + frameMs))).toBe("blue");
+    // Playwright's recorder converts frames to a constant rate with ffmpeg, which can move a frame
+    // by up to about one frame, so the check allows two frames either side of the marker.
+    expect(name(colourAt(begin.tMs - 2 * frameMs))).toBe("red");
+    expect(name(colourAt(begin.tMs + 2 * frameMs))).toBe("blue");
   });
 });
