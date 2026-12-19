@@ -17,6 +17,16 @@ export type Clip =
 
 const cardSeconds = 0.6;
 
+/** Scales and pads frames to one even-sized, constant-rate yuv420p layout. */
+export function normalizeFilter(width: number, height: number, fps: number): string {
+  return `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},format=yuv420p,setpts=PTS-STARTPTS`;
+}
+
+/** H.264 needs even dimensions; `subject` names the output in the error. */
+export function assertEvenDimensions(width: number, height: number, subject: string): void {
+  if (width % 2 || height % 2) throw new Error(`H.264 ${subject} dimensions must be even`);
+}
+
 /** Joins cards and clips into one H.264 file in a single encode. */
 export async function encodeClips(
   clips: Clip[],
@@ -27,12 +37,12 @@ export async function encodeClips(
     maxBytes,
   }: { tempDir: string; width: number; height: number; maxBytes: number },
 ) {
-  if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
+  assertEvenDimensions(width, height, "evidence");
   const inputs: string[] = [];
   const filters: string[] = [];
   const mapping: ReviewMappingEntry[] = [];
   let timeline = 0;
-  const normalize = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=20,format=yuv420p,setpts=PTS-STARTPTS`;
+  const normalize = normalizeFilter(width, height, 20);
 
   for (const [index, clip] of clips.entries()) {
     let seconds = cardSeconds;

@@ -4,11 +4,8 @@
   "version": "0.1.0",
   "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",
   "author": {
-    "name": "Aashish Singla",
-    "url": "https://github.com/aashishsingla567"
+    "name": "astack contributors"
   },
-  "homepage": "https://github.com/aashishsingla567/astack",
-  "repository": "https://github.com/aashishsingla567/astack",
   "license": "MIT",
   "skills": [
     "./skills/optional/babysit-pr",
@@ -17,6 +14,7 @@
     "./skills/core/mechanical-flow",
     "./skills/optional/network-devtools-scraping",
     "./skills/optional/pr-comment-resolver",
+    "./skills/optional/product-video",
     "./skills/optional/repo-doctor",
     "./skills/core/tech-writing",
     "./skills/core/ts-discipline",

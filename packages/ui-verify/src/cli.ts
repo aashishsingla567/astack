@@ -3,14 +3,21 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { readJSON, writeJSON, freeze, command, loadProfile } from "./core.ts";
+import { readJSON, writeJSON, freeze, command, loadProfile, parseBaseURL } from "./core.ts";
 import { run } from "./run.ts";
 import { packageVideo } from "./media.ts";
 import { cleanCompact } from "./cleanup.ts";
 import { publish } from "./publish.ts";
 import { errorMessage, isRecord, object, parse, string } from "./schema.ts";
+import { buildWalkthrough } from "./walkthrough/build.ts";
+import { recordReadiness, recordWalkthrough } from "./walkthrough/record.ts";
+import { verifyWalkthrough } from "./walkthrough/verify.ts";
+import { loadVoiceSpec } from "./walkthrough/voice.ts";
 
-const [, , operation, ...args] = process.argv;
+const [, , operation, ...rawArgs] = process.argv;
+// `walkthrough` takes a sub-operation (build or verify) before its flags.
+const walkthroughOperation = operation === "walkthrough" ? rawArgs[0] : undefined;
+const args = operation === "walkthrough" ? rawArgs.slice(1) : rawArgs;
 const flags: Record<string, string | true> = {};
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
@@ -41,6 +48,7 @@ const optionalFlag = (name: string): string | undefined => {
 };
 
 const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+
 const kitRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 const pkgVersionSchema = object({ version: string });
@@ -87,13 +95,14 @@ async function runSelfDoctor() {
       ffprobe: await probeBinary("ffprobe", ["-version"]),
       gh: await probeBinary("gh", ["--version"]),
     },
+    record: await recordReadiness(),
   });
 }
 
 async function main() {
   if (!operation || ["help", "--help"].includes(operation)) {
     console.log(
-      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\n\nRuns require an approved fixture-only profile. Publishing is always explicit.\nSee ${kitRoot}/README.md`,
+      `ui-verify 0.1.0\n\ninit --root PATH [--out FILE] [--url URL]\ndoctor --self | --profile FILE\nfreeze --profile FILE --manifest FILE [--out FILE]\nrun --contract FILE\npackage --run DIR [--max-bytes 8000000] [--keep-debug]\nopen --run DIR\nclean --profile FILE [--keep 1]\npublish --run DIR --pr FULL_URL [--allow-candidate] [--allow-incomplete]\nwalkthrough record --url URL --scenario FILE --dir DIR [--headed]\n  FILE is a module whose default export is async ({ page, walk, expect }) => {...}.\nwalkthrough build --dir DIR [--voice-config FILE]\n  FILE is JSON: {\"kind\":\"silent\"}, {\"kind\":\"command\",\"argv\":[\"espeak-ng\",\"-w\",\"{out}\",\"{text}\"]} or {\"kind\":\"files\",\"dir\":\"voices\"}.\n  Without FILE, DIR/voice.json is used when present, else silent.\nwalkthrough verify --dir DIR [--level quick|full]\n\nRuns require an approved profile with exactly one of server (fixture mode, owned server) or baseURL (external mode, app not isolated). Publishing is always explicit.\nSee ${kitRoot}/README.md`,
     );
     return;
   }
@@ -111,17 +120,19 @@ async function main() {
     const names = await fs.readdir(root);
     const config =
       names.find((n) => /^playwright\.config\.[cm]?[jt]s$/.test(n)) ?? "playwright.config.ts";
+    const url = optionalFlag("url");
     await writeJSON(out, {
       version: 1,
       approved: false,
       root: path.relative(path.dirname(out), root) || ".",
-      stateMode: "fixture",
       captureMode: "scoped",
       debugArtifacts: false,
       playwrightConfig: config,
       projects: [],
       runCommand: [],
-      server: { command: [], readyPath: "/", timeoutMs: 60000 },
+      ...(url === undefined
+        ? { stateMode: "fixture", server: { command: [], readyPath: "/", timeoutMs: 60000 } }
+        : { stateMode: "external", baseURL: parseBaseURL(url) }),
       viewport: { width: 1280, height: 800 },
       timeoutMs: 180000,
       caseTimeoutMs: 45000,
@@ -130,7 +141,7 @@ async function main() {
     print({
       profile: out,
       status: "draft",
-      next: "Review repo instructions, fill safe project/runner/server fields, and set approved:true",
+      next: "Review repo instructions, fill safe project and runner fields (and server fields in fixture mode), and set approved:true",
     });
     return;
   }
@@ -159,6 +170,8 @@ async function main() {
       playwright: playwright.version,
       projectRoot: root,
       project: profile.projects[0],
+      stateMode: profile.stateMode,
+      target: profile.baseURL ?? "owned fixture server",
       runCommand: profile.runCommand,
       tools: "ffmpeg and ffprobe available",
       publication: "gh authentication/attachment permission checked only on publish",
@@ -212,6 +225,33 @@ async function main() {
       }),
     );
     return;
+  }
+  if (operation === "walkthrough") {
+    if (walkthroughOperation === "record") {
+      const recorded = await recordWalkthrough({
+        url: needed("url"),
+        scenario: needed("scenario"),
+        dir: needed("dir"),
+        headed: flags.headed === true,
+      });
+      print(recorded);
+      if (recorded.failure !== undefined) process.exitCode = 1;
+      return;
+    }
+    const dir = path.resolve(needed("dir"));
+    if (walkthroughOperation === "build") {
+      print(await buildWalkthrough(dir, await loadVoiceSpec(optionalFlag("voice-config"), dir)));
+      return;
+    }
+    if (walkthroughOperation === "verify") {
+      const level = optionalFlag("level") ?? "full";
+      if (level !== "quick" && level !== "full") throw new Error("--level must be quick or full");
+      const results = await verifyWalkthrough(dir, level);
+      print(results);
+      if (results.some((r) => !r.ok)) process.exitCode = 1;
+      return;
+    }
+    throw new Error("Usage: walkthrough record|build|verify (see ui-verify help)");
   }
   if (operation === "open") {
     const result = parse(

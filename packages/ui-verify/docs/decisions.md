@@ -3,7 +3,7 @@
 | Review finding               | Version 0.1 response                                                                                                                                                         |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Contract-to-code gap         | Executable specs plus manifest, profile, helper, and config hashes; frozen copies retained during execution or debug; case IDs, assertions, videos, and traces reconciled.   |
-| No shared-tenant reset       | Fixture-only runs; provisioning and reset are prerequisites for a future integration adapter.                                                                                |
+| No shared-tenant reset       | Isolated fixture runs are the default. `baseURL` runs use the app as it is, with no reset, and every record says it is not isolated.                                          |
 | Native capture and traces    | Scoped contexts record `recordVideo` (`showActions`) for one-pass H.264 `review.mp4` assembly and `context.tracing` (`traces/<CASE-ID>.zip`) for agents; no custom recorder. |
 | Overbuilt controller and viewer | Project's Playwright (`@playwright/test` 1.63+), `npx playwright trace` and `show-trace`, and HTML report; thin orchestration for provenance, ownership, media, and publication. |
 | Task runner and version mismatch | Project supplies its runner and `@playwright/test` (1.63+); validate config argument forwarding (`doctor --profile`, `{OVERLAY}`). |

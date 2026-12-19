@@ -7,7 +7,7 @@ description: Check local bun, git, and gh CLI prerequisites and minimum versions
 
 Verify that `bun`, `git`, and `gh` are installed and meet the minimum versions that astack requires.
 
-This skill is a thin wrapper around [packages/repo-doctor](../../../packages/repo-doctor). Keep dependency manifests and TypeScript source inside that package. Do not add code or a `package.json` under `skills/`.
+This skill is a thin wrapper around the `packages/repo-doctor` package. Keep dependency manifests and TypeScript source inside that package. Do not add code or a `package.json` under `skills/`.
 
 ## Run the check
 

@@ -6,13 +6,7 @@
   "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",
   "license": "MIT",
   "author": {
-    "name": "Aashish Singla",
-    "url": "https://github.com/aashishsingla567"
-  },
-  "homepage": "https://github.com/aashishsingla567/astack",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/aashishsingla567/astack.git"
+    "name": "astack contributors"
   },
   "keywords": [
     "agent-skills",

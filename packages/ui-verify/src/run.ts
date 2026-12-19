@@ -16,9 +16,10 @@ import {
   command,
   inside,
   hash,
+  externalNotice,
 } from "./core.ts";
 import { reconcile } from "./reconcile.ts";
-import { errorMessage, parse } from "./schema.ts";
+import { errorMessage, isRecord, parse } from "./schema.ts";
 import {
   processStateSchema,
   rawTestReportSchema,
@@ -46,6 +47,38 @@ export async function reservePort(): Promise<number> {
   return address.port;
 }
 
+/** The port a run reports as {PORT}: the explicit port of an external URL, or its scheme default. */
+function urlPort(url: string): number {
+  const parsed = new URL(url);
+  return Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
+}
+
+/** Node's fetch reports only "fetch failed" and keeps the reason, like ECONNREFUSED, in `cause`. */
+function failureDetail(error: unknown): string {
+  return isRecord(error) && error.cause !== undefined
+    ? `${errorMessage(error)}: ${errorMessage(error.cause)}`
+    : errorMessage(error);
+}
+
+/** Confirms that an external app answers a GET with a status below 500, before any run state exists. */
+export async function assertAnswers(url: string, timeoutMs: number): Promise<void> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }).catch(
+    (error: unknown) => {
+      const timedOut = isRecord(error) && error.name === "TimeoutError";
+      const when = timedOut ? ` within ${timeoutMs} ms` : "";
+      throw new Error(`External app at ${url} did not answer${when}: ${failureDetail(error)}`, {
+        cause: error,
+      });
+    },
+  );
+  await response.body?.cancel();
+  if (response.status >= 500) {
+    throw new Error(
+      `External app at ${url} answered HTTP ${response.status}; a status below 500 is required`,
+    );
+  }
+}
+
 export async function run(contractFile: string) {
   const contract = parseContract(await readJSON(path.resolve(contractFile)));
   await verifyContract(contract);
@@ -53,6 +86,9 @@ export async function run(contractFile: string) {
   const envReceipt = bindRuntime(profile, process.env);
   const auth = await readAuthState(root, profile.authState);
   await command(["ffprobe", "-version"]);
+  if (profile.baseURL !== undefined) {
+    await assertAnswers(profile.baseURL, profile.timeoutMs ?? 180000);
+  }
   const lockFile = inside(root, ".ui-verify/run.lock");
   await fs.mkdir(path.dirname(lockFile), { recursive: true });
   let lock: Awaited<ReturnType<typeof fs.open>>;
@@ -93,8 +129,8 @@ export async function run(contractFile: string) {
       await fs.copyFile(inside(root, name), copy);
       await fs.chmod(copy, 0o400);
     }
-    const port = await reservePort();
-    const url = `http://127.0.0.1:${port}`;
+    const port = profile.baseURL === undefined ? await reservePort() : urlPort(profile.baseURL);
+    const url = profile.baseURL ?? `http://127.0.0.1:${port}`;
     const viewport = profile.viewport ?? { width: 1280, height: 800 };
     const selected = profile.projects[0];
     if (!selected) throw new Error("Profile must select a Playwright project");
@@ -216,6 +252,8 @@ export default {
       contractHash: contract.hash,
       contractFile: path.resolve(contractFile),
       captureMode: profile.captureMode ?? "scoped",
+      stateMode: profile.stateMode,
+      ...(profile.baseURL === undefined ? {} : { isolation: externalNotice(profile.baseURL) }),
       runtime: {
         toolkit: "0.1.0",
         toolkitHash: hash(
@@ -234,9 +272,12 @@ export default {
         url,
         cwd: root,
         serverPid: processState.serverPid,
-        identityMethod: profile.server.identityHeader
-          ? "run-header-verified"
-          : "owned-start-command; app SHA endpoint not asserted",
+        identityMethod:
+          profile.server === undefined
+            ? "external URL; run identity not asserted"
+            : profile.server.identityHeader
+              ? "run-header-verified"
+              : "owned-start-command; app SHA endpoint not asserted",
       },
       executableIntegrity: integrity,
       exitCode,

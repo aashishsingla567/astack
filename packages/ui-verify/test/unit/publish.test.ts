@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { writeJSON, readJSON, hash } from "../../src/core.ts";
-import { publish, stableMarker } from "../../src/publish.ts";
+import { writeJSON, readJSON, hash, externalNotice } from "../../src/core.ts";
+import { commentBody, publish, stableMarker } from "../../src/publish.ts";
 import { array, number, object, optional, parse, string } from "../../src/schema.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -29,6 +29,28 @@ const mockStateSchema = object({
     state: string,
     head: object({ sha: string }),
   }),
+});
+
+test("the PR evidence comment states the external-app notice for baseURL runs", () => {
+  const notice = externalNotice("https://app.example.test");
+  const body = commentBody(
+    {
+      id: "1700000000000-abcdef12",
+      identity: { head: "abc1234", dirty: false, diffHash: null },
+      contractHash: "contract-hash",
+      executionStatus: "passed",
+      evidenceStatus: "not-required",
+      planned: 1,
+      counts: { passed: 1 },
+      cases: [{ id: "CASE-1", outcome: "passed", evidenceStatus: "not-required" }],
+      isolation: notice,
+    },
+    { sha256: "video-hash", bytes: 1000, duration: 2 },
+    { state: "open", head: { sha: "abc1234" } },
+    "",
+    stableMarker,
+  );
+  assert.ok(body.includes(`${notice}.`));
 });
 
 test("one latest video/comment survives repeat and a later run", async () => {

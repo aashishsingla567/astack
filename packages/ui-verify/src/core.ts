@@ -32,6 +32,20 @@ export async function writeJSON(file: string, value: unknown): Promise<void> {
   await fs.rename(temp, file);
 }
 
+/** Runs every task in order even when one fails, then reports every failure under `label`. */
+export async function runAll(tasks: Array<() => Promise<void>>, label: string): Promise<void> {
+  const errors: unknown[] = [];
+  for (const task of tasks) {
+    try {
+      await task();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, label);
+}
+
 export async function command(
   argv: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; allowFailure?: boolean } = {},
@@ -378,6 +392,59 @@ export function expand(argv: string[], replacements: Record<string, string | num
   );
 }
 
+type ProfileServer = NonNullable<Profile["server"]>;
+
+/** Validates the owned-server block of a fixture-mode profile. */
+function parseServer(raw: unknown): ProfileServer {
+  if (
+    !isRecord(raw) ||
+    !isStringArray(raw.command) ||
+    !raw.command.length ||
+    !raw.command.some((v) => v.includes("{PORT}"))
+  ) {
+    throw new Error("A run-owned server command with an allocated {PORT} is required");
+  }
+  const identityHeader = typeof raw.identityHeader === "string" ? raw.identityHeader : "";
+  if (!/^[a-z0-9-]+$/i.test(identityHeader)) {
+    throw new Error("server.identityHeader is required to verify run-owned server identity");
+  }
+  if (raw.env !== undefined && !isStringRecord(raw.env)) {
+    throw new Error("server.env values must be strings");
+  }
+  if (raw.readyPath !== undefined && typeof raw.readyPath !== "string") {
+    throw new Error("server.readyPath must be a string");
+  }
+  if (raw.timeoutMs !== undefined && typeof raw.timeoutMs !== "number") {
+    throw new Error("server.timeoutMs must be a number");
+  }
+  return {
+    command: raw.command,
+    ...(typeof raw.readyPath === "string" ? { readyPath: raw.readyPath } : {}),
+    ...(typeof raw.timeoutMs === "number" ? { timeoutMs: raw.timeoutMs } : {}),
+    identityHeader,
+    ...(isStringRecord(raw.env) ? { env: raw.env } : {}),
+  };
+}
+
+/** Accepts an http or https URL without credentials, since the URL is written into evidence. */
+export function parseBaseURL(value: unknown): string {
+  if (typeof value !== "string" || !URL.canParse(value)) {
+    throw new Error("baseURL must be an http or https URL");
+  }
+  const { protocol, username, password } = new URL(value);
+  if (protocol !== "http:" && protocol !== "https:") {
+    throw new Error("baseURL must be an http or https URL");
+  }
+  if (username !== "" || password !== "") {
+    throw new Error("baseURL must not contain credentials");
+  }
+  return value;
+}
+
+/** The line every external-app run states, so reviewers know nothing was isolated or masked. */
+export const externalNotice = (url: string): string =>
+  `External app at ${url}: not isolated, nothing masked`;
+
 /** Validates an untrusted profile object against ui-verify v1 rules. */
 export function parseProfile(raw: unknown, root: string): Profile {
   if (!isRecord(raw) || raw.version !== 1 || raw.approved !== true) {
@@ -395,10 +462,9 @@ export function parseProfile(raw: unknown, root: string): Profile {
       throw new Error(`Profile key \`${key}\` was removed; delete it from the profile`);
     }
   }
-  if (raw.stateMode !== "fixture") {
-    throw new Error(
-      "v0.1 supports isolated fixture runs only; shared live tenants need a reviewed reset adapter",
-    );
+  const stateMode = raw.stateMode;
+  if (stateMode !== "fixture" && stateMode !== "external") {
+    throw new Error('stateMode must be "fixture" (owned server) or "external" (baseURL)');
   }
   if (raw.debugArtifacts !== undefined && typeof raw.debugArtifacts !== "boolean") {
     throw new Error("debugArtifacts must be true or false");
@@ -420,35 +486,27 @@ export function parseProfile(raw: unknown, root: string): Profile {
   if (raw.runEnv !== undefined && !isStringRecord(raw.runEnv)) {
     throw new Error("runEnv values must be strings");
   }
-  if (
-    !isRecord(raw.server) ||
-    !isStringArray(raw.server.command) ||
-    !raw.server.command.length ||
-    !raw.server.command.some((v) => v.includes("{PORT}"))
-  ) {
-    throw new Error("A run-owned server command with an allocated {PORT} is required");
+  const hasServer = raw.server !== undefined;
+  const hasBaseURL = raw.baseURL !== undefined;
+  if (hasServer === hasBaseURL) {
+    throw new Error("Set exactly one of server (fixture mode) or baseURL (external mode)");
   }
-  const identityHeader =
-    typeof raw.server.identityHeader === "string" ? raw.server.identityHeader : "";
-  if (!/^[a-z0-9-]+$/i.test(identityHeader)) {
-    throw new Error("server.identityHeader is required to verify run-owned server identity");
+  if (hasServer && stateMode !== "fixture") throw new Error('server requires stateMode "fixture"');
+  if (hasBaseURL && stateMode !== "external") {
+    throw new Error('baseURL requires stateMode "external"');
   }
-  if (raw.server.env !== undefined && !isStringRecord(raw.server.env)) {
-    throw new Error("server.env values must be strings");
-  }
+  const server = hasServer ? parseServer(raw.server) : undefined;
+  const baseURL = hasBaseURL ? parseBaseURL(raw.baseURL) : undefined;
   const env = extractEnvSpec(raw);
+  if (stateMode === "external" && (env?.server !== undefined || env?.serverSecrets !== undefined)) {
+    throw new Error("env.server lists need an owned server (fixture mode)");
+  }
   let authState: string | undefined;
   if (raw.authState !== undefined) {
     if (typeof raw.authState !== "string" || !isAuthStatePath(raw.authState)) {
       throw new Error("authState must be a single file under .ui-verify/auth/");
     }
     authState = raw.authState;
-  }
-  if (raw.server.readyPath !== undefined && typeof raw.server.readyPath !== "string") {
-    throw new Error("server.readyPath must be a string");
-  }
-  if (raw.server.timeoutMs !== undefined && typeof raw.server.timeoutMs !== "number") {
-    throw new Error("server.timeoutMs must be a number");
   }
   let viewport: { width: number; height: number } | undefined;
   if (raw.viewport !== undefined) {
@@ -485,7 +543,7 @@ export function parseProfile(raw: unknown, root: string): Profile {
     version: 1,
     approved: true,
     ...(typeof raw.root === "string" ? { root: raw.root } : {}),
-    stateMode: "fixture",
+    stateMode,
     ...(captureMode !== undefined ? { captureMode } : {}),
     ...(typeof raw.debugArtifacts === "boolean" ? { debugArtifacts: raw.debugArtifacts } : {}),
     playwrightConfig: raw.playwrightConfig,
@@ -494,13 +552,8 @@ export function parseProfile(raw: unknown, root: string): Profile {
     ...(isStringRecord(raw.runEnv) ? { runEnv: raw.runEnv } : {}),
     ...(env !== undefined ? { env } : {}),
     ...(authState !== undefined ? { authState } : {}),
-    server: {
-      command: raw.server.command,
-      ...(typeof raw.server.readyPath === "string" ? { readyPath: raw.server.readyPath } : {}),
-      ...(typeof raw.server.timeoutMs === "number" ? { timeoutMs: raw.server.timeoutMs } : {}),
-      identityHeader,
-      ...(isStringRecord(raw.server.env) ? { env: raw.server.env } : {}),
-    },
+    ...(server !== undefined ? { server } : {}),
+    ...(baseURL !== undefined ? { baseURL } : {}),
     ...(viewport !== undefined ? { viewport } : {}),
     ...(typeof raw.timeoutMs === "number" ? { timeoutMs: raw.timeoutMs } : {}),
     ...(typeof raw.caseTimeoutMs === "number" ? { caseTimeoutMs: raw.caseTimeoutMs } : {}),

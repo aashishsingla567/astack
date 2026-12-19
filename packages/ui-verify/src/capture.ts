@@ -8,6 +8,7 @@ import type {
   Video,
   test,
 } from "@playwright/test";
+import { runAll } from "./core.ts";
 
 export interface Evidence {
   page(options?: { storageState?: BrowserContextOptions["storageState"] }): Promise<Page>;
@@ -24,20 +25,6 @@ interface OwnedContextEntry {
 function isTraceActive(trace: PlaywrightWorkerOptions["trace"] | undefined): boolean {
   if (!trace || trace === "off") return false;
   return typeof trace === "string" ? true : trace.mode !== "off";
-}
-
-/** Runs every task in order even when one fails, then reports every failure. */
-async function runAll(tasks: Array<() => Promise<void>>): Promise<void> {
-  const errors: unknown[] = [];
-  for (const task of tasks) {
-    try {
-      await task();
-    } catch (error) {
-      errors.push(error);
-    }
-  }
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) throw new AggregateError(errors, "Evidence capture teardown failed");
 }
 
 /** Extends a project's Playwright `test` instance with scoped `evidence` capture. */
@@ -59,10 +46,13 @@ export function withEvidence(base: typeof test) {
         entry.closed = true;
         const videos = entry.pages.map((p) => p.video()).filter((v): v is Video => v !== null);
         const tracePath = testInfo.outputPath(`trace-${entry.index}.zip`);
-        await runAll([
-          () => entry.context.tracing.stop({ path: tracePath }),
-          () => entry.context.close(),
-        ]);
+        await runAll(
+          [
+            () => entry.context.tracing.stop({ path: tracePath }),
+            () => entry.context.close(),
+          ],
+          "Evidence capture teardown failed",
+        );
         for (const video of videos) {
           await testInfo.attach("video", { path: await video.path(), contentType: "video/webm" });
         }
@@ -107,7 +97,10 @@ export function withEvidence(base: typeof test) {
           stop,
         });
       } finally {
-        await runAll([...owned.keys()].map((page) => () => stop(page)));
+        await runAll(
+          [...owned.keys()].map((page) => () => stop(page)),
+          "Evidence capture teardown failed",
+        );
       }
     },
   });

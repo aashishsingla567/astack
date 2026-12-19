@@ -9,8 +9,10 @@ See [docs/skills.md](docs/skills.md) for the promoted skill index and [catalog/r
 Install promoted skills globally with the Skills CLI:
 
 ```bash
-bunx skills add aashishsingla567/astack -g
+bunx skills add <owner>/astack -g
 ```
+
+Replace `<owner>` with the GitHub account or fork that hosts the copy you want to install.
 
 To install from a local clone instead, run `bun scripts/install.ts`:
 
@@ -27,7 +29,7 @@ By default, `scripts/install.ts` symlinks skills from `skills/core/` into `~/.ag
 
 ## Claude Code marketplaces
 
-Add `aashishsingla567/astack` to `~/.claude/settings.json` to expose the `astack-core` and `astack-optional` plugin bundles:
+Add `<owner>/astack` to `~/.claude/settings.json` to expose the `astack-core` and `astack-optional` plugin bundles. Replace `<owner>` with the GitHub account or fork that hosts the copy you want to install:
 
 ```json
 {
@@ -35,7 +37,7 @@ Add `aashishsingla567/astack` to `~/.claude/settings.json` to expose the `astack
     "astack": {
       "source": {
         "source": "github",
-        "repo": "aashishsingla567/astack"
+        "repo": "<owner>/astack"
       }
     }
   },

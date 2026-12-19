@@ -80,52 +80,59 @@ let result: ProcessState & { code: number } = {
 };
 try {
   const values = { ...job.values };
-  const serverEnv = {
-    ...job.profile.server.env,
-    ...namedEnv(process.env, job.profile.env?.server),
-    ...namedEnv(process.env, job.profile.env?.serverSecrets),
-  };
   const runnerEnv = {
     ...job.profile.runEnv,
     ...namedEnv(process.env, job.profile.env?.runner),
     ...namedEnv(process.env, job.profile.env?.runnerSecrets),
   };
-  const server = launch(expand(job.profile.server.command, values), {
-    ...serverEnv,
-    PORT: String(values.PORT),
-    UI_VERIFY_RUN_ID: values.RUN_ID,
-  });
-  result.serverPid = server.pid;
-  await writeJSON(job.state, result);
-  const deadline = Date.now() + (job.profile.server.timeoutMs ?? 60000);
-  let ready = false;
-  while (Date.now() < deadline && !interrupted) {
-    if (server.launchError) throw server.launchError;
-    if (server.exitCode !== null) throw new Error("Owned server exited before readiness");
-    try {
-      const response = await fetch(values.URL + (job.profile.server.readyPath ?? "/"), {
-        signal: AbortSignal.timeout(1500),
-        redirect: "error",
-      });
-      if (response.ok) {
-        if (
-          job.profile.server.identityHeader &&
-          response.headers.get(job.profile.server.identityHeader) !== values.RUN_ID
-        ) {
-          throw new Error("Server run identity mismatch");
+  if (job.profile.server !== undefined) {
+    const serverEnv = {
+      ...job.profile.server.env,
+      ...namedEnv(process.env, job.profile.env?.server),
+      ...namedEnv(process.env, job.profile.env?.serverSecrets),
+    };
+    const server = launch(expand(job.profile.server.command, values), {
+      ...serverEnv,
+      PORT: String(values.PORT),
+      UI_VERIFY_RUN_ID: values.RUN_ID,
+    });
+    result.serverPid = server.pid;
+    await writeJSON(job.state, result);
+    const deadline = Date.now() + (job.profile.server.timeoutMs ?? 60000);
+    let ready = false;
+    let lastProblem = "no response yet";
+    while (Date.now() < deadline && !interrupted) {
+      if (server.launchError) throw server.launchError;
+      if (server.exitCode !== null) throw new Error("Owned server exited before readiness");
+      try {
+        const response = await fetch(values.URL + (job.profile.server.readyPath ?? "/"), {
+          signal: AbortSignal.timeout(1500),
+          redirect: "error",
+        });
+        lastProblem = `HTTP ${response.status}`;
+        if (response.ok) {
+          if (
+            job.profile.server.identityHeader &&
+            response.headers.get(job.profile.server.identityHeader) !== values.RUN_ID
+          ) {
+            throw new Error("Server run identity mismatch");
+          }
+          ready = true;
+          break;
         }
-        ready = true;
-        break;
+      } catch (e) {
+        if (errorMessage(e) === "Server run identity mismatch") throw e;
+        lastProblem = errorMessage(e);
       }
-    } catch (e) {
-      if (errorMessage(e) === "Server run identity mismatch") throw e;
+      await sleep(150);
     }
-    await sleep(150);
+    if (!ready) {
+      throw new Error(
+        interrupted ? "Run cancelled before readiness" : `Server readiness timeout: ${lastProblem}`,
+      );
+    }
+    result.readyAt = new Date().toISOString();
   }
-  if (!ready) {
-    throw new Error(interrupted ? "Run cancelled before readiness" : "Server readiness timeout");
-  }
-  result.readyAt = new Date().toISOString();
   const runner = launch(expand(job.profile.runCommand, values), {
     ...runnerEnv,
     UI_VERIFY_CAPTURE_MODULE: job.captureModule,

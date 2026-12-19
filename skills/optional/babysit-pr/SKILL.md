@@ -8,7 +8,7 @@ description: >-
 
 # PR babysitter
 
-Monitor an open GitHub pull request with [packages/babysit-pr](../../../packages/babysit-pr) until the PR merges, closes, or hits a blocker that needs human help.
+Monitor an open GitHub pull request with the `packages/babysit-pr` package until the PR merges, closes, or hits a blocker that needs human help.
 
 Treat a green, mergeable, review-clean snapshot as a progress milestone rather than a reason to stop. Keep watching while the PR stays open so late review comments and merge conflicts surface right away.
 

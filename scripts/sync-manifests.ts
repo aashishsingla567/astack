@@ -92,12 +92,10 @@ function renderRecommendedSection(entries: readonly RecommendedCatalogEntry[]): 
 }
 
 function renderDocsSkills(
-  pkg: RootPackageJson,
   coreSkills: readonly PromotedSkillInfo[],
   optionalSkills: readonly PromotedSkillInfo[],
   recommendedEntries: readonly RecommendedCatalogEntry[],
 ): string {
-  const repoSlug = normalizeRepositoryUrl(pkg.repositoryUrl).replace(/^https?:\/\/github\.com\//, "");
   return [
     "# Skills",
     "",
@@ -108,11 +106,13 @@ function renderDocsSkills(
     "Install promoted skills globally with the Skills CLI or the local installer script.",
     "",
     "```bash",
-    `bunx skills add ${repoSlug} -g`,
+    "bunx skills add <owner>/astack -g",
     "bun scripts/install.ts",
     "bun scripts/install.ts --all",
     "bun scripts/install.ts --skill <name>",
     "```",
+    "",
+    "Replace `<owner>` with the GitHub account or fork that hosts the copy you want to install.",
     "",
     "## Core skills",
     "",
@@ -171,7 +171,8 @@ async function loadPromotedSkills(rootDir: string): Promise<PromotedSkillInfo[]>
 export async function buildManifestOutputs(rootDir: string): Promise<GeneratedFile[]> {
   const root = resolve(rootDir);
   const pkg = await readRootPackage(root);
-  const repository = normalizeRepositoryUrl(pkg.repositoryUrl);
+  // JSON.stringify drops undefined fields, so homepage and repository are omitted when the root package does not define them.
+  const repository = pkg.repositoryUrl === undefined ? undefined : normalizeRepositoryUrl(pkg.repositoryUrl);
   const promoted = await loadPromotedSkills(root);
   const recommendedEntries = await readRecommendedCatalog(root);
 
@@ -268,7 +269,7 @@ export async function buildManifestOutputs(rootDir: string): Promise<GeneratedFi
     skills: allSkillPaths,
   };
 
-  const docsSkills = renderDocsSkills(pkg, coreSkills, optionalSkills, recommendedEntries);
+  const docsSkills = renderDocsSkills(coreSkills, optionalSkills, recommendedEntries);
 
   return [
     { relativePath: ".claude-plugin/marketplace.json", content: formatJson(marketplace) },

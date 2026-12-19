@@ -7,11 +7,13 @@ This index lists promoted skills from `skills/core/` and `skills/optional/`. Ski
 Install promoted skills globally with the Skills CLI or the local installer script.
 
 ```bash
-bunx skills add aashishsingla567/astack -g
+bunx skills add <owner>/astack -g
 bun scripts/install.ts
 bun scripts/install.ts --all
 bun scripts/install.ts --skill <name>
 ```
+
+Replace `<owner>` with the GitHub account or fork that hosts the copy you want to install.
 
 ## Core skills
 
@@ -30,6 +32,7 @@ bun scripts/install.ts --skill <name>
 | [babysit-pr](../skills/optional/babysit-pr/SKILL.md) | Monitor a GitHub pull request by polling CI checks, workflow runs, mergeability, and review comments until merged, closed, or blocked. Use when asked to watch a PR, diagnose CI failures, rerun flaky jobs, or handle review feedback. | [packages/babysit-pr](../packages/babysit-pr) |
 | [network-devtools-scraping](../skills/optional/network-devtools-scraping/SKILL.md) | Scrape dynamic web apps (Facebook, LinkedIn, Twitter, SPAs) that load content through GraphQL or REST JSON APIs. Covers monitoring network requests, capturing response bodies, decoding Base64 payload IDs (such as Facebook permalinks), and extracting timestamps. | None |
 | [pr-comment-resolver](../skills/optional/pr-comment-resolver/SKILL.md) | Audit every review thread and comment on a GitHub PR, check each against the code on the PR head, then post one status summary tagging the author and resolve the fixed threads. Load when asked to check, summarize or resolve PR review comments. | None |
+| [product-video](../skills/optional/product-video/SKILL.md) | Make narrated product walkthrough MP4s from a Playwright scenario using ui-verify. Use when asked for a product video, demo or narrated walkthrough of a web flow. Records with Playwright's own screencast, then builds captions, chapters and loudness-normalised audio. | None |
 | [repo-doctor](../skills/optional/repo-doctor/SKILL.md) | Check local bun, git, and gh CLI prerequisites and minimum versions for astack using the isolated repo-doctor package. | [packages/repo-doctor](../packages/repo-doctor) |
 | [ui-verify](../skills/optional/ui-verify/SKILL.md) | Use ui-verify for web UI testing, browser regression checks, visual feedback, reproducing UI bugs, and recorded PR proof. Prefer it when the project runs isolated Playwright Chromium fixtures. Covers automated runs and manual Playwright sessions with video and trace evidence. | [packages/ui-verify](../packages/ui-verify) |
 
