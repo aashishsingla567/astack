@@ -10,9 +10,14 @@ description: >-
 
 Pick one audience and one outcome. Open on the task the viewer wants to finish. Show the shortest path through the product, then leave the result visible long enough to read. For a change, use the same starting state before and after so the difference is obvious.
 
-Write a sentence per shot. Give the viewer a reason to use a shortcut before naming it. Say “Press Control K to search projects” and show separate Ctrl and K keycaps. Keep test locators and internal step IDs out of narration. Read the script aloud and cut words that repeat visible labels.
+Write a sentence per shot. Give the viewer a reason to use a shortcut before naming it. Keep test locators and internal step IDs out of narration. Read the script aloud and cut words that repeat visible labels.
 
 Use a dark theme throughout. Point to a specific result with an arrow, outline an area when several controls matter, and leave the rest of the frame clear. Wait for the result to appear before the callout. Keep labels short enough to read without pausing.
+
+## Example when demonstrating a shortcut
+
+- **Bad** "Now I'm pressing Control K." An arrow points at the empty search box before the results load.
+- **Good** "To reopen a recent project, press Control K." Show separate Ctrl and K keycaps as you press them. Point to the project once it appears.
 
 ## Compile the video
 

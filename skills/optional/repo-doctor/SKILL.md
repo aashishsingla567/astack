@@ -33,6 +33,11 @@ bun scripts/install.ts --doctor --dry-run
 bun scripts/install.ts --doctor
 ```
 
+## Example when checking GitHub access
+
+- **Bad** "The doctor passed, so I can push to this repo."
+- **Good** "The doctor confirmed the installed CLI versions. GitHub authentication and write access are still unchecked."
+
 ## Output and exit codes
 
 - Exit code `0` means that `bun`, `git`, and `gh` are present and meet their minimum versions.

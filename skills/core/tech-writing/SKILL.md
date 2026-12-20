@@ -21,7 +21,11 @@ Write so a tired engineer understands the text on the first read. Always pair th
 
 - Mix sentence lengths. Split a sentence that carries two thoughts. Keep a longer sentence that carries one.
 - Take a clear point of view in explanations. Keep reference docs dry.
-- Be specific. Write "a column rename fails the build" instead of "schema changes can cause issues".
+
+## Example from a troubleshooting guide
+
+- **Bad** "If startup fails, check your environment and try again."
+- **Good** "If startup reports `EADDRINUSE` on port 3000, run `lsof -i :3000` to identify the process using that port."
 
 ## Pick one mode first (Diátaxis)
 

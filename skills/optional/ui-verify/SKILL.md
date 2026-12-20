@@ -27,6 +27,11 @@ Run `doctor --profile`, `freeze`, and `run` with the documented flags. Import `w
 
 Package failed runs too. `run` exits `0` when all planned cases pass, `1` when execution or accounting fails, and `2` on CLI or configuration errors. A nonzero exit can still produce evidence. Run `package --run DIR` on the printed directory to build `review.mp4` and copy case traces to `traces/<CASE-ID>.zip`. Packaging deletes temporary clips and reports by default unless you pass `--keep-debug`.
 
+## Example when a saved setting disappears on reload
+
+- **Bad** Click **Save**, assert that the success toast appears, and report that the setting persists.
+- **Good** Change the setting from its known default, save, and reload. Wait for the saved settings to load. Assert the new value and package the run even if the value reverted.
+
 ## Read evidence efficiently
 
 `run` and `package` produce `review.mp4` (H.264 video with cursor and target outlines) for humans and `traces/<CASE-ID>.zip` (recorded in `result.json`) for agents. Start with `result.json`, then inspect a case trace with `npx playwright trace`. Supported subcommands are `open <trace>`, `close`, `actions`, `action <action-id>`, `requests`, `request <request-id>`, `console`, `errors`, `snapshot <action-id>`, `screenshot <action-id>`, `attachments`, `attachment <attachment-id>`, `install-skill`, and `help [command]`. Open the graphical Trace Viewer with `npx playwright show-trace <trace>`, or run `open --run DIR` to open `review.mp4`.

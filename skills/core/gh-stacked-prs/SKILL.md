@@ -43,6 +43,11 @@ These rules prevent a common agent bug: treating `gh pr create --base` as a nati
 
 ---
 
+## Example when a PR targets another feature branch
+
+- **Bad** "PR #42 is stacked on #41." The agent checked only the base branch.
+- **Good** "PR #42 targets #41's branch. I checked `gh stack view --json` and #42 is missing from the stack."
+
 ## Detect the capability first
 
 ```text

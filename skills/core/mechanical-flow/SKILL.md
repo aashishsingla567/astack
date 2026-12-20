@@ -31,6 +31,11 @@ For fewer than about 10 edits, make the edits inline and skip this flow.
 
 When you commit, commit the codemod output separately from the residue edits. Put the codemod command in the commit message so a reviewer can rerun the command instead of reading every line.
 
+## Example when replacing a logger
+
+- **Bad** Replace every `oldLog(event)` with `logger.info(event)`, including `return oldLog(event)`. The new logger returns nothing.
+- **Good** Rewrite standalone calls. Log the return statement as a skip and check what its callers expect before changing it.
+
 ## Pick the tool
 
 | Job | Tool |

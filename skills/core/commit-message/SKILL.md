@@ -32,4 +32,11 @@ Write Conventional Commit messages from the staged changes.
 - Use the imperative verb form ("add", "fix", "remove") rather than past tense ("added", "fixed").
 - Keep one commit focused on one logical change.
 
-See [references/examples.md](references/examples.md) for passing and failing commit message examples.
+## Example when only the test is staged
+
+The staged diff adds a regression test. The fix is still unstaged.
+
+- **Bad** `fix(search): keep focus after clearing the query`
+- **Good** `test(search): check focus after clearing the query`
+
+See [more commit message examples](references/examples.md).

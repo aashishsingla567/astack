@@ -50,7 +50,7 @@ Add `<owner>/astack` to `~/.claude/settings.json` to expose the `astack-core` an
 
 ## Local workflow
 
-1. Create new skills under `skills/drafts/<name>/SKILL.md`. Drafts stay excluded from generated plugin manifests until promoted.
+1. Create new skills under `skills/drafts/<name>/SKILL.md`. Include a **Bad** and **Good** example of the same task. Show a common agent mistake and the specific decision that prevents it. Drafts stay excluded from generated plugin manifests until promoted.
 2. Move a finished skill from `skills/drafts/` to `skills/core/` or `skills/optional/` to promote it.
 3. Run `bun run sync` to regenerate `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, `.antigravity-plugin/`, and `docs/skills.md`.
 4. Run `bun run check` to verify frontmatter, markdown links, manifests, TypeScript types, and tests.

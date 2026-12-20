@@ -84,6 +84,11 @@ When a workflow run is still pending and `failed_jobs` already lists a failed jo
 
 Patch code only when logs point to files, tests, lint, types, or build configuration changed on this branch. Never edit unrelated tests, CI workflows, or dependency pins to work around transient runner, network, or registry failures. If classification is unclear, inspect the failed job logs once before running `--retry-failed-now`.
 
+## Example when a check fails after a push
+
+- **Bad** Rerun the last failed job because its name matches the red check.
+- **Good** Compare the failed run's `headSha` with the current PR head. If the failure belongs to the previous commit, leave it alone and inspect the current run.
+
 ## Review comment handling
 
 The watcher surfaces published PR issue comments, inline review comments, and review submissions (`COMMENTED`, `APPROVED`, `CHANGES_REQUESTED`). Pending reviews and their inline comments stay hidden and unmarked until the reviewer publishes the review.

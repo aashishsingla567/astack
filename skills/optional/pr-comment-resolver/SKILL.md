@@ -16,6 +16,13 @@ Audit all inline threads and discussion on a PR, decide which are addressed, pos
 
 Treat human and bot threads with the same rubric. Do not filter by author. Bot comments that only post links (issue trackers, stack warnings) are not review feedback.
 
+## Example when a review thread is outdated
+
+A reviewer asked for an empty-list check. A later commit moved the function.
+
+- **Bad** Mark the thread fixed because GitHub shows `isOutdated: true`.
+- **Good** Find the function at the PR head. If it still reads `items[0].name` without a guard, report the new location and leave the thread open.
+
 ## Workflow
 
 ### 0. Repo and PR
