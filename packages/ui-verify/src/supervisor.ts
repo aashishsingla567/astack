@@ -3,8 +3,9 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { spawn, type ChildProcess } from "node:child_process";
-import { readJSON, writeJSON, expand, childEnv, namedEnv } from "./core.ts";
-import { errorMessage, number, object, optional, parse, string } from "./schema.ts";
+import { expand, readJSON, writeJSON } from "automation-core/runtime";
+import { childEnv, namedEnv } from "./core.ts";
+import { errorMessage, number, object, optional, parse, string } from "automation-core/schema";
 import { supervisorJobSchema, type ProcessState } from "./types.ts";
 
 const jobFile = process.argv[2];

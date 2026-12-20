@@ -1,3 +1,4 @@
+import { actionStyle, pressKey, type PressOptions } from "video-core/overlays";
 // Uses Playwright's native context recording and tracing; no second browser driver.
 // Pass the project's test object so module/version resolution stays project-owned.
 import type {
@@ -8,10 +9,11 @@ import type {
   Video,
   test,
 } from "@playwright/test";
-import { runAll } from "./core.ts";
+import { runAll } from "automation-core/runtime";
 
 export interface Evidence {
   page(options?: { storageState?: BrowserContextOptions["storageState"] }): Promise<Page>;
+  press(page: Page, chord: string, options?: PressOptions): Promise<void>;
   stop(page: Page): Promise<void>;
 }
 
@@ -70,11 +72,12 @@ export function withEvidence(base: typeof test) {
             const captured = await browser.newContext({
               baseURL: options.baseURL,
               viewport: size,
+              colorScheme: options.colorScheme ?? "dark",
               storageState: pageOptions.storageState ?? (await context.storageState()),
               recordVideo: {
                 dir: testInfo.outputPath("capture"),
                 size,
-                showActions: {},
+                showActions: { style: actionStyle() },
               },
               ignoreHTTPSErrors: false,
             });
@@ -94,6 +97,7 @@ export function withEvidence(base: typeof test) {
               throw error;
             }
           },
+          press: (page, chord, options) => pressKey(page, chord, options),
           stop,
         });
       } finally {

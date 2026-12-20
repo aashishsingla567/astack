@@ -1,13 +1,17 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readJSON, writeJSON, hash, externalNotice } from "./core.ts";
-import { assertEvenDimensions, encodeClips, type Clip } from "./encode.ts";
-import { array } from "./schema.ts";
+import { readJSON, writeJSON, hash } from "automation-core/runtime";
+import { externalNotice } from "./core.ts";
+import { assemble as encodeVideo, type Clip } from "video-core/assemble";
+import { defaultTheme } from "video-core/theme";
+import { probe } from "video-core/ffmpeg";
+import { array } from "automation-core/schema";
 import {
   isRecord,
   recordedTraceSchema,
   recordedVideoSchema,
   reviewMappingEntrySchema,
+  type ReviewMappingEntry,
   type PackagedReviewMetadata,
   type RecordedTrace,
   type RetentionMode,
@@ -222,12 +226,24 @@ async function assemble(
     return prior;
   }
   const { width, height } = contract.viewport;
-  assertEvenDimensions(width, height, "evidence");
+  if (width % 2 || height % 2) throw new Error("H.264 evidence dimensions must be even");
   const tempDir = path.join(runDir, "review");
   await fs.mkdir(tempDir, { recursive: true });
+  const fps = 20;
   const clips: Clip[] = [];
+  const mapping: ReviewMappingEntry[] = [];
+  let time = 0;
   for (const c of result.cases) {
-    const sources: Clip[] = [];
+    const title = {
+      heading: c.id,
+      eyebrow: c.outcome,
+      subheading: c.videos.length ? undefined : "No recording",
+      durationMs: 600,
+    };
+    clips.push({ title });
+    const end = time + title.durationMs / 1000;
+    mapping.push({ kind: "case-card", caseId: c.id, reviewStart: time, reviewEnd: end });
+    time = end;
     for (const source of c.videos) {
       const input = path.resolve(runDir, source.path);
       if (
@@ -236,18 +252,19 @@ async function assemble(
       ) {
         throw new Error("Recording changed or leaves the bundle");
       }
-      sources.push({
-        kind: "video",
+      clips.push({ file: input });
+      const duration = Math.round(source.duration * fps) / fps;
+      mapping.push({
+        kind: "source",
         caseId: c.id,
-        input: ["-i", input],
-        duration: source.duration,
-        details: {
-          source: source.path,
-          sourceSha256: source.sha256,
-          sourceStart: 0,
-          sourceEnd: source.duration,
-        },
+        source: source.path,
+        sourceSha256: source.sha256,
+        sourceStart: 0,
+        sourceEnd: source.duration,
+        reviewStart: time,
+        reviewEnd: time + duration,
       });
+      time += duration;
     }
     if (c.traces.length) {
       const tracesDir = path.join(runDir, "traces");
@@ -268,21 +285,19 @@ async function assemble(
       }
       c.raw.traces = packagedTraces;
     }
-    clips.push(
-      {
-        kind: "card",
-        caseId: c.id,
-        lines: [c.id, c.outcome, ...(sources.length ? [] : ["NO RECORDING"])],
-      },
-      ...sources,
-    );
   }
-  const { candidate, bytes, duration, mapping } = await encodeClips(clips, {
-    tempDir,
-    width,
-    height,
-    maxBytes,
+  const maxRate = Math.floor((maxBytes * 8 * 0.9) / time);
+  if (maxRate < 500_000) {
+    throw new Error("Video budget too small for readable scoped capture; narrow the scope or increase it");
+  }
+  const candidate = path.join(tempDir, "candidate.mp4");
+  await encodeVideo({
+    clips, outFile: candidate, maxRate,
+    theme: { ...defaultTheme, canvas: { width, height, fps } },
   });
+  const bytes = (await fs.stat(candidate)).size;
+  if (bytes > maxBytes) throw new Error("Video exceeds budget; adjust scope or budget");
+  const { durationSeconds: duration } = await probe(candidate);
   await fs.rename(candidate, output);
   const retention: RetentionMode = keepDebug ? "debug" : "compact-pending-cleanup";
   const review: PackagedReviewMetadata = {

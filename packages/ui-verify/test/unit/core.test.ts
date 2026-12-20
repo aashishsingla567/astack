@@ -4,18 +4,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import http from "node:http";
 import path from "node:path";
+import { writeJSON, readJSON, command, hash } from "automation-core/runtime";
 import {
   freeze,
   verifyContract,
   inside,
-  writeJSON,
-  readJSON,
   gitIdentity,
-  command,
   bindRuntime,
   assertLiteralEnv,
   readAuthState,
-  hash,
   childEnv,
   namedEnv,
   loadProfile,
@@ -23,12 +20,13 @@ import {
   parseProfile,
   externalNotice,
 } from "../../src/core.ts";
-import { assertAnswers, run, reservePort } from "../../src/run.ts";
+import { assertAnswers, reservePort } from "automation-core/server";
+import { run } from "../../src/run.ts";
 import { packageVideo } from "../../src/media.ts";
 import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
 import { cleanCompact } from "../../src/cleanup.ts";
 import { parsePR } from "../../src/publish.ts";
-import { isRecord } from "../../src/schema.ts";
+import { isRecord } from "automation-core/schema";
 import type { RawTestReport, TestAttempt } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];

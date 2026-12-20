@@ -4,8 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { command, writeJSON } from "../../src/core.ts";
-import { array, boolean, isRecord, literal, nullable, object, parse, string } from "../../src/schema.ts";
+import { command, writeJSON } from "automation-core/runtime";
+import { boolean, isRecord, literal, nullable, object, parse, string } from "automation-core/schema";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -35,7 +35,6 @@ const doctorSelfSchema = object({
     ffprobe: binaryStatusSchema,
     gh: binaryStatusSchema,
   }),
-  record: object({ ready: boolean, missing: array(string) }),
 });
 
 test("cli help prints usage and supported commands", async () => {
@@ -47,7 +46,7 @@ test("cli help prints usage and supported commands", async () => {
   assert.match(result.stdout, /doctor --self \| --profile FILE/);
   assert.match(result.stdout, /freeze --profile FILE --manifest FILE/);
   assert.match(result.stdout, /publish --run DIR --pr FULL_URL/);
-  for (const removed of ["replays", "recorder", "player", "import-replay", "render-video", "explain-replay"]) {
+  for (const removed of ["walkthrough", "replays", "recorder", "player", "import-replay", "render-video", "explain-replay"]) {
     assert.equal(result.stdout.includes(removed), false);
   }
 });

@@ -1,25 +1,23 @@
+import { actionStyle } from "video-core/overlays";
 import fs from "node:fs/promises";
 import path from "node:path";
-import net from "node:net";
+import { assertAnswers, reservePort, urlPort } from "automation-core/server";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { readJSON, writeJSON, command, hash } from "automation-core/runtime";
 import {
   loadProfile,
   parseContract,
   verifyContract,
   bindRuntime,
   readAuthState,
-  readJSON,
-  writeJSON,
   gitIdentity,
-  command,
   inside,
-  hash,
   externalNotice,
 } from "./core.ts";
 import { reconcile } from "./reconcile.ts";
-import { errorMessage, isRecord, parse } from "./schema.ts";
+import { errorMessage, parse } from "automation-core/schema";
 import {
   processStateSchema,
   rawTestReportSchema,
@@ -32,52 +30,6 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Children run from the same tree as this module: .ts in src (Node/Bun strips types), .js in dist.
 const ext = path.extname(fileURLToPath(import.meta.url));
-
-export async function reservePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  if (!address || typeof address === "string") {
-    throw new Error("Unable to allocate TCP port");
-  }
-  return address.port;
-}
-
-/** The port a run reports as {PORT}: the explicit port of an external URL, or its scheme default. */
-function urlPort(url: string): number {
-  const parsed = new URL(url);
-  return Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80));
-}
-
-/** Node's fetch reports only "fetch failed" and keeps the reason, like ECONNREFUSED, in `cause`. */
-function failureDetail(error: unknown): string {
-  return isRecord(error) && error.cause !== undefined
-    ? `${errorMessage(error)}: ${errorMessage(error.cause)}`
-    : errorMessage(error);
-}
-
-/** Confirms that an external app answers a GET with a status below 500, before any run state exists. */
-export async function assertAnswers(url: string, timeoutMs: number): Promise<void> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) }).catch(
-    (error: unknown) => {
-      const timedOut = isRecord(error) && error.name === "TimeoutError";
-      const when = timedOut ? ` within ${timeoutMs} ms` : "";
-      throw new Error(`External app at ${url} did not answer${when}: ${failureDetail(error)}`, {
-        cause: error,
-      });
-    },
-  );
-  await response.body?.cancel();
-  if (response.status >= 500) {
-    throw new Error(
-      `External app at ${url} answered HTTP ${response.status}; a status below 500 is required`,
-    );
-  }
-}
 
 export async function run(contractFile: string) {
   const contract = parseContract(await readJSON(path.resolve(contractFile)));
@@ -142,7 +94,7 @@ export async function run(contractFile: string) {
       viewport,
       video:
         profile.captureMode === "full-page"
-          ? { mode: "on", size: viewport, show: { actions: {} } }
+          ? { mode: "on", size: viewport, show: { actions: { style: actionStyle() } } }
           : "off",
       trace:
         profile.captureMode === "full-page"
@@ -179,9 +131,9 @@ export default {
     ...${profile.debugArtifacts ? "" : "false ? "}[['html', { outputFolder: ${JSON.stringify(path.join(runDir, "html"))}, open: 'never' }]]${profile.debugArtifacts ? "" : " : []"},
     [${JSON.stringify(path.join(here, `reporter${ext}`))}, { outputFile: ${JSON.stringify(path.join(runDir, "attempts.json"))} }]
   ],
-  use: { ...base.use, ...${JSON.stringify(evidenceUse)} },
+  use: { colorScheme: "dark", ...base.use, ...${JSON.stringify(evidenceUse)} },
   projects: [{ ...original, testMatch: ${JSON.stringify(specPaths)}, testIgnore: [],
-    use: { ...base.use, ...original.use, ...${JSON.stringify(evidenceUse)} }
+    use: { colorScheme: "dark", ...base.use, ...original.use, ...${JSON.stringify(evidenceUse)} }
   }]
 };
 `,

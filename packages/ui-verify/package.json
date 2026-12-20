@@ -9,8 +9,7 @@
     "ui-verify": "./src/cli.ts"
   },
   "exports": {
-    "./playwright": "./src/capture.ts",
-    "./walkthrough": "./src/walkthrough/fixture.ts"
+    "./playwright": "./src/capture.ts"
   },
   "scripts": {
     "typecheck": "bunx tsc --noEmit",
@@ -19,7 +18,9 @@
     "doctor": "bun run src/cli.ts doctor --self"
   },
   "dependencies": {
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.65.2",
+    "video-core": "file:../video-core",
+    "automation-core": "file:../automation-core"
   },
   "devDependencies": {
     "@types/bun": "^1.3.10",

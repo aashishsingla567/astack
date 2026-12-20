@@ -36,18 +36,28 @@ jobs:
             if [ -d "$pkg" ]; then
               echo "::group::Verify $pkg"
               (
-                cd "$pkg"
+                if [ "$pkg" = packages/ui-verify ] || [ "$pkg" = packages/video-core ]; then
+                  isolated=$(mktemp -d)
+                  cp -R packages/automation-core packages/video-core "$isolated/"
+                  if [ "$pkg" = packages/ui-verify ]; then
+                    cp -R "$pkg" "$isolated/"
+                    (cd "$isolated/video-core" && bun install --frozen-lockfile)
+                  fi
+                  cd "$isolated/${pkg##*/}"
+                else
+                  cd "$pkg"
+                fi
                 bun install --frozen-lockfile
+                if [ -f test/browser/playwright.config.ts ]; then
+                  bunx playwright install --with-deps chromium
+                fi
                 bun run typecheck
                 bun run test
                 bun run doctor
+                if [ -f test/browser/playwright.config.ts ]; then
+                  bun run test:browser
+                fi
               )
               echo "::endgroup::"
             fi
           done
-
-      - name: Run ui-verify browser tests
-        working-directory: packages/ui-verify
-        run: |
-          bunx playwright install --with-deps chromium
-          bun run test:browser

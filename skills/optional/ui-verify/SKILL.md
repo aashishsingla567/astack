@@ -29,9 +29,15 @@ Package failed runs too. `run` exits `0` when all planned cases pass, `1` when e
 
 ## Read evidence efficiently
 
-`run` and `package` produce `review.mp4` (H.264 video with action labels) for humans and `traces/<CASE-ID>.zip` (recorded in `result.json`) for agents. Start with `result.json`, then inspect a case trace with `npx playwright trace`. Supported subcommands are `open <trace>`, `close`, `actions`, `action <action-id>`, `requests`, `request <request-id>`, `console`, `errors`, `snapshot <action-id>`, `screenshot <action-id>`, `attachments`, `attachment <attachment-id>`, `install-skill`, and `help [command]`. Open the graphical Trace Viewer with `npx playwright show-trace <trace>`, or run `open --run DIR` to open `review.mp4`.
+`run` and `package` produce `review.mp4` (H.264 video with cursor and target outlines) for humans and `traces/<CASE-ID>.zip` (recorded in `result.json`) for agents. Start with `result.json`, then inspect a case trace with `npx playwright trace`. Supported subcommands are `open <trace>`, `close`, `actions`, `action <action-id>`, `requests`, `request <request-id>`, `console`, `errors`, `snapshot <action-id>`, `screenshot <action-id>`, `attachments`, `attachment <attachment-id>`, `install-skill`, and `help [command]`. Open the graphical Trace Viewer with `npx playwright show-trace <trace>`, or run `open --run DIR` to open `review.mp4`.
 
 For a manual browser session, run `npx playwright cli` (`open <url>`, `tracing-start`, `tracing-stop`, plus optional `video-start`, `video-show-actions`, and `video-stop`, then `close`). Manual sessions are observations, not automated assertion proof. Record only approved disposable fixture data because nothing is masked.
+
+## Explain a defect or a change
+
+Use `evidence.press(page, "Control+k", { note: "Search projects" })` for a keyboard shortcut. Keep Playwright selectors in the trace. Capture in dark mode unless the test requires a particular scheme.
+
+For a hard-to-spot failure or a before/after comparison, use [annotated exports](references/usage.md#annotated-exports). Point to the observed result and time the arrow to appear after it changes. Use optional narration when it adds context. Keep this edited copy separate and report the original test outcome alongside it.
 
 ## Deliver reviewable proof
 

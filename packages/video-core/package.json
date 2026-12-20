@@ -1,0 +1,39 @@
+{
+  "name": "video-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Record Playwright scenarios and build narrated walkthrough videos, with shared media and runtime helpers.",
+  "bin": {
+    "video-core": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/fixture.ts",
+    "./build": "./src/build.ts",
+    "./doctor": "./src/doctor.ts",
+    "./ffmpeg": "./src/ffmpeg.ts",
+    "./markers": "./src/markers.ts",
+    "./script": "./src/script.ts",
+    "./overlays": "./src/overlays.ts",
+    "./theme": "./src/theme.ts",
+    "./verify": "./src/verify.ts",
+    "./voice": "./src/voice.ts",
+    "./assemble": "./src/assemble.ts"
+  },
+  "scripts": {
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test ./test/unit",
+    "test:browser": "playwright test -c test/browser",
+    "doctor": "bun run src/main.ts doctor --self"
+  },
+  "dependencies": {
+    "@playwright/test": "1.65.2",
+    "automation-core": "file:../automation-core"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.10",
+    "@types/node": "^22.15.3",
+    "typescript": "^5.9.3"
+  }
+}

@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { writeJSON, readJSON, hash, externalNotice } from "../../src/core.ts";
+import { writeJSON, readJSON, hash } from "automation-core/runtime";
+import { externalNotice } from "../../src/core.ts";
 import { commentBody, publish, stableMarker } from "../../src/publish.ts";
-import { array, number, object, optional, parse, string } from "../../src/schema.ts";
+import { array, number, object, optional, parse, string } from "automation-core/schema";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {

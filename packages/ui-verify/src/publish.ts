@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { cleanCompact } from "./cleanup.ts";
-import { command, readJSON, writeJSON, hash } from "./core.ts";
+import { command, readJSON, writeJSON, hash } from "automation-core/runtime";
 import { stableMarker, composeEvidenceComment } from "./evidence-comment.ts";
 import {
   array,
@@ -14,7 +14,7 @@ import {
   parse,
   string,
   type Infer,
-} from "./schema.ts";
+} from "automation-core/schema";
 import { identitySchema } from "./types.ts";
 
 export { stableMarker } from "./evidence-comment.ts";

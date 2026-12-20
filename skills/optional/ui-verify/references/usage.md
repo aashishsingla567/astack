@@ -28,7 +28,7 @@ ui-verify publish --run /path/to/runDir \
   --pr https://github.com/OWNER/REPO/pull/NUMBER
 ```
 
-Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks local `bun` and `node` runtime availability, `ffmpeg`, `ffprobe`, and `gh`, and reports under `record` whether `walkthrough record` has Node 20+ and Chromium (`record.missing` lists what is absent). `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
+Do not chain `run && package` because a failing run still needs packaging. Gitignore `.ui-verify/` in the target repository before generating evidence. `doctor --self` checks local `bun` and `node` runtime availability, `ffmpeg`, `ffprobe`, and `gh`. `doctor --profile` checks the project's `@playwright/test`, `ffmpeg`, and `ffprobe` availability. Neither command is an auth check or a supply-chain audit.
 
 ## Profile
 
@@ -146,6 +146,33 @@ For graphical trace inspection, run `npx playwright show-trace <trace>` (support
 
 `clean --profile FILE --keep 1` removes older finalized compact bundles without touching debug runs or runs with `.packaging.lock`. If a run is killed abnormally, inspect `run.lock`, `job.json`, and `process-state.json` before deleting a lock file. Never kill a PID solely because a stale file names it.
 
+## Annotated exports
+
+Start with one or two packaged runs. Put `script.json` in a fresh directory outside the bundles. For one run, use the case ID as the step, for example `FORM-SAVE`. With `--before`, prefix each case ID with `before/` or `after/`.
+
+```json
+{
+  "title": "Saving the correct amount",
+  "cues": [
+    { "id": "before", "step": "before/FORM-SAVE", "say": "The form saved forty instead of forty two.",
+      "label": "Before · Saved 40", "point": { "x": 0.48, "y": 0.52 }, "showAfterMs": 1300 },
+    { "id": "after", "step": "after/FORM-SAVE", "say": "The saved amount now matches the input.",
+      "label": "After · Saved 42", "point": { "x": 0.48, "y": 0.52 }, "showAfterMs": 1300 }
+  ]
+}
+```
+
+```sh
+ui-verify annotate --run NEW_RUN --before OLD_RUN --dir WORK
+video-core verify --dir WORK --level full
+```
+
+Use `bun run <astack-checkout>/packages/video-core/src/main.ts` if `video-core` is outside PATH. The editor checks the packaged video hashes, skips case cards, and uses the recorded case ranges even after compact cleanup. A case with multiple pages includes all of them. Check the original results and inspect the edited MP4 in `WORK/out/` before sharing.
+
+Use `point` for an arrow or `highlight` with `x`, `y`, `width`, and `height` for a box. Measure coordinates in the output frame from 0 to 1. Set `WORK/theme.json` to `{"canvas":{"width":1280,"height":800,"fps":30}}` for the example fixture. Set `keys` to `["Ctrl","K"]` to illustrate a shortcut already present in the clip. The label becomes the shortcut note. Skip this if `evidence.press` already rendered the keys.
+
+The default export is silent. For local speech, explicitly pass `--voice-config FILE` with a trusted configuration such as `{"kind":"command","argv":["espeak-ng","-w","{out}","{text}"]}`. For recorded voices, use `{"kind":"files","dir":"voices"}` with one audio file per cue ID. The original video and trace files stay unchanged. `publish` always uses the packaged evidence.
+
 ## Manual sessions
 
 Playwright 1.65.2 has no `codegen --save-trace` flag. Use `npx playwright cli` for manual exploratory sessions:
@@ -155,7 +182,7 @@ npx playwright cli open http://127.0.0.1:3000 --headed
 npx playwright cli tracing-start
 # Optional video recording with action callouts:
 npx playwright cli video-start ./manual-session.webm --cursor
-npx playwright cli video-show-actions --position=top-right
+npx playwright cli video-show-actions --title-style="display:none" --highlight-style="outline:3px solid #99c1ff"
 # Interact with the page, then stop capture:
 npx playwright cli video-stop
 npx playwright cli tracing-stop

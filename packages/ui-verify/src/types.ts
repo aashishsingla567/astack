@@ -13,7 +13,7 @@ import {
   string,
   union,
   type Infer,
-} from "./schema.ts";
+} from "automation-core/schema";
 
 export { isRecord, isStringArray, isStringRecord };
 

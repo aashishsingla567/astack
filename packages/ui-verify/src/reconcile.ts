@@ -1,7 +1,8 @@
 import path from "node:path";
 import fs from "node:fs/promises";
-import { command, hash } from "./core.ts";
-import { errorMessage, number, object, optional, parse, string, union } from "./schema.ts";
+import { probe } from "video-core/ffmpeg";
+import { hash } from "automation-core/runtime";
+import { errorMessage } from "automation-core/schema";
 import type {
   CaseOutcome,
   EvidenceStatus,
@@ -45,10 +46,6 @@ export interface ReconcileResult {
   evidenceStatus: "complete-per-page" | "incomplete";
   recordingScope: string;
 }
-
-const ffprobeSchema = object({
-  format: optional(object({ duration: optional(union(string, number)) })),
-});
 
 export async function reconcile(
   contract: ReconcileContract,
@@ -104,23 +101,7 @@ export async function reconcile(
       }
       if (attachment.name !== "video" && !attachment.contentType.startsWith("video/")) continue;
       try {
-        const parsed: unknown = JSON.parse(
-          (
-            await command([
-              "ffprobe",
-              "-v",
-              "error",
-              "-show_entries",
-              "format=duration",
-              "-of",
-              "json",
-              attachment.path,
-            ])
-          ).stdout,
-        );
-        const metadata = parse(ffprobeSchema, parsed, "ffprobe output");
-        const duration = Number(metadata.format?.duration);
-        if (!(duration > 0)) throw new Error("Empty video");
+        const { durationSeconds: duration } = await probe(attachment.path);
         if (!attachment.path.startsWith(runDir + path.sep))
           throw new Error("Video is outside the owned run directory");
         videos.push({
