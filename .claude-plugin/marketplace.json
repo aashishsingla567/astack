@@ -20,6 +20,7 @@
         "./skills/core/commit-message",
         "./skills/core/gh-stacked-prs",
         "./skills/core/mechanical-flow",
+        "./skills/core/tdd",
         "./skills/core/tech-writing",
         "./skills/core/ts-discipline"
       ]

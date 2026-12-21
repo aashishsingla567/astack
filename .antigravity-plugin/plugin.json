@@ -16,6 +16,7 @@
     "./skills/optional/pr-comment-resolver",
     "./skills/optional/product-video",
     "./skills/optional/repo-doctor",
+    "./skills/core/tdd",
     "./skills/core/tech-writing",
     "./skills/core/ts-discipline",
     "./skills/optional/ui-verify"
