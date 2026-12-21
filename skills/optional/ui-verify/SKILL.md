@@ -1,10 +1,9 @@
 ---
 name: ui-verify
 description: >-
-  Use ui-verify for web UI testing, browser regression checks, visual feedback,
-  reproducing UI bugs, and recorded PR proof. Prefer it when the project runs
-  isolated Playwright Chromium fixtures. Covers automated runs and manual
-  Playwright sessions with video and trace evidence.
+  Use when reproducing a web UI bug, running browser regression checks, or
+  recording video/trace PR proof for a web app with Playwright. Not for scripted
+  marketing demos.
 ---
 
 # UI verification with recorded evidence

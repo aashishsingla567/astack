@@ -1,6 +1,6 @@
 ---
 name: commit-message
-description: Write Conventional Commit messages from staged git changes with concise subjects and optional why bodies. Use when drafting commit messages or reviewing staged diffs.
+description: Use when drafting a commit message from staged git changes or checking a commit subject and body before committing.
 ---
 
 # Commit message

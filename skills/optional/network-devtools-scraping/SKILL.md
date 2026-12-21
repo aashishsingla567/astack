@@ -1,10 +1,9 @@
 ---
 name: network-devtools-scraping
 description: >-
-  Scrape dynamic web apps (Facebook, LinkedIn, Twitter, SPAs) that load content
-  through GraphQL or REST JSON APIs. Covers monitoring network requests, capturing
-  response bodies, decoding Base64 payload IDs (such as Facebook permalinks),
-  and extracting timestamps.
+  Use when scraping data from dynamic SPAs (such as Facebook, LinkedIn, or X)
+  via browser network traffic or GraphQL/REST API responses instead of static
+  HTML.
 ---
 
 # Network DevTools scraping

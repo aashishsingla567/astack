@@ -1,10 +1,9 @@
 ---
 name: gh-stacked-prs
 description: >-
-  Manage stacked PRs with native gh stack, or with git and gh pr create --base as
-  a fallback. Use for multi-PR stacks, restack/sync, submit, bottom-up land,
-  mid-stack amend, rebase --onto, retarget after squash, gh pr checks, dependent
-  PRs, or Graphite commands (gt create/submit/restack).
+  Use when creating, restacking, syncing, amending, or rebasing dependent
+  multi-PR stacks (gh stack, git rebase --onto, or Graphite gt commands). Not
+  for standalone PRs.
 ---
 
 # GitHub stacked PRs (`gh stack` and git)

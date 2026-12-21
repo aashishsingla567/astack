@@ -1,9 +1,9 @@
 ---
 name: tdd
 description: >-
-  Test-driven development and good/bad test standards. Use when building
-  features or fixing bugs test-first, writing or reviewing tests, checking for
-  tautological or implementation-coupled assertions, or deciding when to mock.
+  Use when building features or fixing bugs test-first, writing or reviewing
+  tests, checking for tautological or implementation-coupled assertions, or
+  deciding when to mock.
 ---
 
 # Test-driven development

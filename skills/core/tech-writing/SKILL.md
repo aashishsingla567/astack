@@ -1,10 +1,8 @@
 ---
 name: tech-writing
 description: >-
-  Layered technical-writing standard that combines Diátaxis structure, Google
-  developer style, STE rules, Global English syntax, and prose-unslop. Use
-  proactively when writing or reviewing READMEs, docs, RFCs, ADRs, runbooks,
-  architecture notes, PR descriptions, or commit messages.
+  Use when writing or reviewing READMEs, docs, RFCs, ADRs, runbooks,
+  architecture notes, or PR descriptions. Do not use for product UI copy.
 ---
 
 # Technical writing

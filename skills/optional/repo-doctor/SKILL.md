@@ -1,6 +1,6 @@
 ---
 name: repo-doctor
-description: Check local bun, git, and gh CLI prerequisites and minimum versions for astack using the isolated repo-doctor package.
+description: Use when checking whether local bun, git, and gh versions meet astack requirements or diagnosing broken local CLI setup.
 ---
 
 # Repo doctor

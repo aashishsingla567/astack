@@ -1,10 +1,8 @@
 ---
 name: ts-discipline
 description: >-
-  Strict TypeScript discipline: discriminated unions, branded types,
-  constructive modeling, unknown over any, runtime schema parsing at boundaries,
-  no unsafe casts (`as any`/`as never`/`!`), exhaustiveness checks, and honest
-  tests. Use proactively when writing or reviewing .ts/.tsx files.
+  Use when writing, editing, refactoring, or reviewing .ts or .tsx files to
+  design strict types, validate boundary data, and avoid unsafe casts.
 ---
 
 # TypeScript discipline

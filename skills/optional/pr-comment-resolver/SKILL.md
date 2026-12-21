@@ -1,6 +1,6 @@
 ---
 name: pr-comment-resolver
-description: Audit every review thread and comment on a GitHub PR, check each against the code on the PR head, then post one status summary tagging the author and resolve the fixed threads. Load when asked to check, summarize or resolve PR review comments.
+description: Use when asked to audit, check, summarize, or resolve inline review threads and comments on a GitHub pull request. Not for CI polling.
 ---
 
 # PR comment resolver

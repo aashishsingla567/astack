@@ -1,7 +1,8 @@
 ---
 name: product-video
 description: >-
-  Plan, script, record, and edit a web product demo with video-core. Use for walkthroughs, feature announcements, and narrated how-to videos.
+  Use when asked to record or edit a web product demo, feature walkthrough,
+  release clip, or narrated how-to video. Not for UI regression tests.
 ---
 
 # Product videos

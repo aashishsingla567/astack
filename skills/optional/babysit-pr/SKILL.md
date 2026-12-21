@@ -1,9 +1,8 @@
 ---
 name: babysit-pr
 description: >-
-  Monitor a GitHub pull request by polling CI checks, workflow runs, mergeability,
-  and review comments until merged, closed, or blocked. Use when asked to watch
-  a PR, diagnose CI failures, rerun flaky jobs, or handle review feedback.
+  Use when asked to watch or babysit an open GitHub PR until ready, monitor CI
+  checks, diagnose failing or flaky runs, or track new review feedback.
 ---
 
 # PR babysitter

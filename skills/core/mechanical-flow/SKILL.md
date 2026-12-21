@@ -1,10 +1,9 @@
 ---
 name: mechanical-flow
-description: >
-  Scripts first for bulk code changes. Find sites with rg and ast-grep, rewrite
-  with codemods, prove it with a gate script, and send a model only the sites
-  that need judgement. Use for renames, migrations, pattern replacements, audits,
-  over about 10 sites, or before a subagent fan-out.
+description: >-
+  Use for bulk renames, migrations, codemods, pattern replacements, or audits
+  touching more than ~10 sites, or before fanning out subagents over repetitive
+  edits.
 ---
 
 # Mechanical flow
