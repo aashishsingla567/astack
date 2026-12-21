@@ -13,7 +13,7 @@ import {
   string,
   union,
   type Infer,
-} from "./schema.ts";
+} from "automation-core/schema";
 
 export { isRecord, isStringArray, isStringRecord };
 
@@ -90,7 +90,7 @@ export const profileSchema = object({
   version: number,
   approved: boolean,
   root: optional(string),
-  stateMode: string,
+  stateMode: literal("fixture", "external"),
   captureMode: optional(captureModeSchema),
   debugArtifacts: optional(boolean),
   playwrightConfig: string,
@@ -99,13 +99,16 @@ export const profileSchema = object({
   runEnv: optional(dictionary(string)),
   env: optional(profileEnvSchema),
   authState: optional(string),
-  server: object({
-    command: array(string),
-    readyPath: optional(string),
-    timeoutMs: optional(number),
-    identityHeader: optional(string),
-    env: optional(dictionary(string)),
-  }),
+  server: optional(
+    object({
+      command: array(string),
+      readyPath: optional(string),
+      timeoutMs: optional(number),
+      identityHeader: optional(string),
+      env: optional(dictionary(string)),
+    }),
+  ),
+  baseURL: optional(string),
   viewport: optional(viewportSchema),
   timeoutMs: optional(number),
   caseTimeoutMs: optional(number),
@@ -245,6 +248,7 @@ export const reviewMetadataSchema = object({
   editing: optional(string),
   retention: optional(retentionModeSchema),
   mapping: optional(array(reviewMappingEntrySchema)),
+  isolation: optional(string),
 });
 export type ReviewMetadata = Infer<typeof reviewMetadataSchema>;
 

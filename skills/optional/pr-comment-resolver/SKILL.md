@@ -1,6 +1,6 @@
 ---
 name: pr-comment-resolver
-description: Audit every review thread and comment on a GitHub PR, check each against the code on the PR head, then post one status summary tagging the author and resolve the fixed threads. Load when asked to check, summarize or resolve PR review comments.
+description: Use when asked to audit, check, summarize, or resolve inline review threads and comments on a GitHub pull request. Not for CI polling.
 ---
 
 # PR comment resolver
@@ -15,6 +15,13 @@ Audit all inline threads and discussion on a PR, decide which are addressed, pos
 ## Reviewers
 
 Treat human and bot threads with the same rubric. Do not filter by author. Bot comments that only post links (issue trackers, stack warnings) are not review feedback.
+
+## Example when a review thread is outdated
+
+A reviewer asked for an empty-list check. A later commit moved the function.
+
+- **Bad** Mark the thread fixed because GitHub shows `isOutdated: true`.
+- **Good** Find the function at the PR head. If it still reads `items[0].name` without a guard, report the new location and leave the thread open.
 
 ## Workflow
 

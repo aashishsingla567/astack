@@ -1,10 +1,8 @@
 ---
 name: ts-discipline
 description: >-
-  Strict TypeScript discipline: discriminated unions, branded types,
-  constructive modeling, unknown over any, runtime schema parsing at boundaries,
-  no unsafe casts (`as any`/`as never`/`!`), exhaustiveness checks, and honest
-  tests. Use proactively when writing or reviewing .ts/.tsx files.
+  Use when writing, editing, refactoring, or reviewing .ts or .tsx files to
+  design strict types, validate boundary data, and avoid unsafe casts.
 ---
 
 # TypeScript discipline
@@ -32,4 +30,11 @@ Make illegal states unrepresentable and keep fixes honest. A failing typecheck m
 | Real tests | Do not mock the unit under test. Use typed fixture builders and real test primitives. Verify UI behavior in a real build. |
 | Structured telemetry | Log diagnostics through a structured logger with IDs and context. Leave no stray `console.log` in shipped code. |
 
-See `references/patterns.md` for before and after examples.
+## Example when reading an API response
+
+The endpoint sometimes returns an error object instead of a user.
+
+- **Bad** `const user = (await response.json()) as User` lets an error object reach the UI as a user.
+- **Good** Check `response.ok` and handle the error response first. On success, use `const user = UserSchema.parse(await response.json())` to validate the payload.
+
+See [more TypeScript patterns](references/patterns.md).

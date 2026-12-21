@@ -399,8 +399,8 @@ export type RootPackageJson = {
   readonly description: string;
   readonly license: string;
   readonly author: PackageAuthor;
-  readonly homepage: string;
-  readonly repositoryUrl: string;
+  readonly homepage?: string;
+  readonly repositoryUrl?: string;
   readonly keywords: readonly string[];
 };
 
@@ -429,14 +429,16 @@ export function parseRootPackageJson(raw: unknown): RootPackageJson {
     issues.push(`package.json.version "${version}" must be a semver version`);
   }
 
+  const homepage = read.optionalString("homepage");
+  const repositoryUrl = parseRepositoryUrl(raw["repository"], issues);
   const result: RootPackageJson = {
     name: read.string("name"),
     version,
     description: read.string("description"),
     license: read.string("license"),
     author: parseAuthor(raw["author"], issues),
-    homepage: read.string("homepage"),
-    repositoryUrl: parseRepositoryUrl(raw["repository"], issues),
+    ...(homepage === undefined ? {} : { homepage }),
+    ...(repositoryUrl === undefined ? {} : { repositoryUrl }),
     keywords: read.stringArray("keywords"),
   };
 
@@ -456,11 +458,12 @@ function parseAuthor(value: unknown, issues: string[]): PackageAuthor {
   return { name: "" };
 }
 
-function parseRepositoryUrl(value: unknown, issues: string[]): string {
+function parseRepositoryUrl(value: unknown, issues: string[]): string | undefined {
+  if (value === undefined) return undefined;
   if (typeof value === "string" && value.trim() !== "") return value;
   if (isRecord(value)) return fieldReader(value, "package.json.repository", issues).string("url");
   issues.push("package.json.repository must be a URL string or an object with a url");
-  return "";
+  return undefined;
 }
 
 export const REQUIRED_TOOL_SCRIPTS = ["typecheck", "test", "doctor"] as const;

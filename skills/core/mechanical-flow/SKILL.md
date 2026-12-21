@@ -1,10 +1,9 @@
 ---
 name: mechanical-flow
-description: >
-  Scripts first for bulk code changes. Find sites with rg and ast-grep, rewrite
-  with codemods, prove it with a gate script, and send a model only the sites
-  that need judgement. Use for renames, migrations, pattern replacements, audits,
-  over about 10 sites, or before a subagent fan-out.
+description: >-
+  Use for bulk renames, migrations, codemods, pattern replacements, or audits
+  touching more than ~10 sites, or before fanning out subagents over repetitive
+  edits.
 ---
 
 # Mechanical flow
@@ -30,6 +29,11 @@ For fewer than about 10 edits, make the edits inline and skip this flow.
 7. **Accept by counts.** Rerun the gate over every item and read the error and warning counts. An item whose gate fails is not done, whatever the agent reports. Read a sample of the diff, not every agent's narrative.
 
 When you commit, commit the codemod output separately from the residue edits. Put the codemod command in the commit message so a reviewer can rerun the command instead of reading every line.
+
+## Example when replacing a logger
+
+- **Bad** Replace every `oldLog(event)` with `logger.info(event)`, including `return oldLog(event)`. The new logger returns nothing.
+- **Good** Rewrite standalone calls. Log the return statement as a skip and check what its callers expect before changing it.
 
 ## Pick the tool
 

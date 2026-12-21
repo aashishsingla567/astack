@@ -2,30 +2,31 @@ import { test, afterEach } from "bun:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
+import http from "node:http";
 import path from "node:path";
+import { writeJSON, readJSON, command, hash } from "automation-core/runtime";
 import {
   freeze,
   verifyContract,
   inside,
-  writeJSON,
-  readJSON,
   gitIdentity,
-  command,
   bindRuntime,
   assertLiteralEnv,
   readAuthState,
-  hash,
   childEnv,
   namedEnv,
   loadProfile,
   parseContract,
+  parseProfile,
+  externalNotice,
 } from "../../src/core.ts";
+import { assertAnswers, reservePort } from "automation-core/server";
 import { run } from "../../src/run.ts";
 import { packageVideo } from "../../src/media.ts";
 import { reconcile, type ReconcileContract } from "../../src/reconcile.ts";
 import { cleanCompact } from "../../src/cleanup.ts";
 import { parsePR } from "../../src/publish.ts";
-import { isRecord } from "../../src/schema.ts";
+import { isRecord } from "automation-core/schema";
 import type { RawTestReport, TestAttempt } from "../../src/types.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -665,6 +666,169 @@ await fs.writeFile(
   assert.ok(isRecord(receipt.auth));
   assert.equal(receipt.auth.file, authRel);
   assert.deepEqual(receipt.auth.cookies, [{ name: "sid", domain: "127.0.0.1" }]);
+});
+
+test("profile needs exactly one of server (fixture) or baseURL (external), matched to stateMode", () => {
+  const base = {
+    version: 1,
+    approved: true,
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: ["node", "{OVERLAY}"],
+  };
+  const server = { command: ["node", "server.mjs", "{PORT}"], identityHeader: "x-run" };
+  const accepts = (extra: Record<string, unknown>) => parseProfile({ ...base, ...extra }, "/project");
+  const rejects = (extra: Record<string, unknown>, message: RegExp) =>
+    assert.throws(() => parseProfile({ ...base, ...extra }, "/project"), message);
+
+  assert.equal(accepts({ stateMode: "fixture", server }).server?.identityHeader, "x-run");
+  assert.equal(
+    accepts({ stateMode: "external", baseURL: "https://app.example.test" }).baseURL,
+    "https://app.example.test",
+  );
+  rejects({ stateMode: "fixture" }, /exactly one/);
+  rejects({ stateMode: "external" }, /exactly one/);
+  rejects({ stateMode: "fixture", server, baseURL: "http://127.0.0.1:3000" }, /exactly one/);
+  rejects({ stateMode: "external", server, baseURL: "http://127.0.0.1:3000" }, /exactly one/);
+  rejects({ stateMode: "fixture", baseURL: "http://127.0.0.1:3000" }, /baseURL requires stateMode "external"/);
+  rejects({ stateMode: "external", server }, /server requires stateMode "fixture"/);
+  rejects({ stateMode: "shared", server }, /stateMode must be/);
+  rejects({ stateMode: "external", baseURL: "ftp://app.example.test" }, /http or https/);
+  rejects({ stateMode: "external", baseURL: "https://user:secret@app.example.test" }, /credentials/);
+});
+
+test("external profile rejects env.server lists, which need an owned server", () => {
+  const external = {
+    version: 1,
+    approved: true,
+    stateMode: "external",
+    baseURL: "https://app.example.test",
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: ["node", "{OVERLAY}"],
+  };
+  const message = /env\.server lists need an owned server \(fixture mode\)/;
+  assert.throws(
+    () => parseProfile({ ...external, env: { serverSecrets: ["DB_PASSWORD"] } }, "/project"),
+    message,
+  );
+  assert.throws(() => parseProfile({ ...external, env: { server: ["NODE_ENV"] } }, "/project"), message);
+});
+
+async function writeExternalProject(root: string, baseURL: string, runner: string): Promise<string> {
+  await fs.writeFile(path.join(root, "playwright.config.ts"), "export default { projects: [] };");
+  await fs.writeFile(path.join(root, "spec.ts"), "// stub spec");
+  await fs.writeFile(path.join(root, "runner.mjs"), runner);
+  const profileFile = path.join(root, "profile.json");
+  const manifestFile = path.join(root, "manifest.json");
+  const contractFile = path.join(root, ".ui-verify", "contract.json");
+  await writeJSON(profileFile, {
+    version: 1,
+    approved: true,
+    root: ".",
+    stateMode: "external",
+    baseURL,
+    playwrightConfig: "playwright.config.ts",
+    projects: ["chromium"],
+    runCommand: [process.execPath, "runner.mjs", "{OVERLAY}", "{URL}"],
+  });
+  await writeJSON(manifestFile, {
+    version: 1,
+    helpers: ["runner.mjs"],
+    cases: [
+      {
+        id: "CASE-1",
+        file: "spec.ts",
+        requirement: "The external app is reachable",
+        expected: "The run reaches the given URL",
+        evidence: "none",
+        evidenceReason: "Checks run wiring, not UI behaviour",
+      },
+    ],
+  });
+  await freeze(profileFile, manifestFile, contractFile);
+  return contractFile;
+}
+
+test("external baseURL runs without an owned server and records the notice in result and review metadata", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-external-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const app = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/plain", connection: "close" });
+    res.end("ok");
+  });
+  await new Promise<void>((resolve) => app.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise<void>((resolve) => app.close(() => resolve())));
+  const address = app.address();
+  if (!address || typeof address === "string") throw new Error("test app has no port");
+  const baseURL = `http://127.0.0.1:${address.port}`;
+  const contractFile = await writeExternalProject(
+    root,
+    baseURL,
+    `import fs from "node:fs/promises";
+import path from "node:path";
+import assert from "node:assert/strict";
+assert.equal(process.env.UI_VERIFY_BASE_URL, ${JSON.stringify(baseURL)});
+assert.equal(process.argv[3], ${JSON.stringify(baseURL)});
+const overlayText = await fs.readFile(process.argv[2], "utf8");
+assert.ok(overlayText.includes(${JSON.stringify(baseURL)}));
+await fs.writeFile(
+  path.join(process.env.UI_VERIFY_RUN_DIR, "attempts.json"),
+  JSON.stringify({
+    status: "passed",
+    tests: [
+      {
+        id: "CASE-1",
+        file: ${JSON.stringify(path.join(root, "spec.ts"))},
+        status: "passed",
+        expectedStatus: "passed",
+        assertions: 1,
+        attachments: [],
+      },
+    ],
+  }),
+);
+`,
+  );
+  const frozen = parseContract(await readJSON(contractFile));
+  assert.equal(frozen.profile.stateMode, "external");
+  assert.equal(frozen.profile.baseURL, baseURL);
+
+  const result = await run(contractFile);
+  assert.equal(result.executionStatus, "passed");
+  assert.equal(result.app.url, baseURL);
+  assert.equal(result.app.serverPid, undefined);
+  assert.equal(result.isolation, externalNotice(baseURL));
+  assert.equal(result.isolation, `External app at ${baseURL}: not isolated, nothing masked`);
+
+  const review = await packageVideo(result.runDir);
+  assert.equal(review.isolation, externalNotice(baseURL));
+});
+
+test("external baseURL that does not answer fails before any run state exists", async () => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "ui-verify-unreachable-")));
+  cleanups.push(() => fs.rm(root, { recursive: true, force: true }));
+  const baseURL = `http://127.0.0.1:${await reservePort()}`;
+  const contractFile = await writeExternalProject(root, baseURL, "process.exit(0);\n");
+  await assert.rejects(
+    run(contractFile),
+    (error: unknown) => error instanceof Error && error.message.includes(baseURL),
+  );
+  await assert.rejects(fs.access(path.join(root, ".ui-verify", "run.lock")));
+});
+
+test("an external app that refuses connections is named refused, not timed out, and keeps its cause", async () => {
+  const baseURL = `http://127.0.0.1:${await reservePort()}`;
+  await assert.rejects(assertAnswers(baseURL, 5000), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(
+      error.message,
+      /^External app at \S+ did not answer: .*(refused|Unable to connect)/i,
+    );
+    assert.doesNotMatch(error.message, /within/);
+    assert.notEqual(error.cause, undefined);
+    return true;
+  });
 });
 
 test("reconcile verifies native video and trace attachments and package retains traces/<CASE-ID>.zip", async () => {

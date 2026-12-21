@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readJSON } from "./core.ts";
-import { isRecord, literal, object, optional, string } from "./schema.ts";
+import { readJSON } from "automation-core/runtime";
+import { isRecord, literal, object, optional, string } from "automation-core/schema";
 
 const cleanupResultSchema = object({
   id: string,

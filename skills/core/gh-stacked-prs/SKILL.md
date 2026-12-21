@@ -1,10 +1,9 @@
 ---
 name: gh-stacked-prs
 description: >-
-  Manage stacked PRs with native gh stack, or with git and gh pr create --base as
-  a fallback. Use for multi-PR stacks, restack/sync, submit, bottom-up land,
-  mid-stack amend, rebase --onto, retarget after squash, gh pr checks, dependent
-  PRs, or Graphite commands (gt create/submit/restack).
+  Use when creating, restacking, syncing, amending, or rebasing dependent
+  multi-PR stacks (gh stack, git rebase --onto, or Graphite gt commands). Not
+  for standalone PRs.
 ---
 
 # GitHub stacked PRs (`gh stack` and git)
@@ -42,6 +41,11 @@ These rules prevent a common agent bug: treating `gh pr create --base` as a nati
 6. **Force-push only feature branches, with `--force-with-lease`.** Never force-push trunk.
 
 ---
+
+## Example when a PR targets another feature branch
+
+- **Bad** "PR #42 is stacked on #41." The agent checked only the base branch.
+- **Good** "PR #42 targets #41's branch. I checked `gh stack view --json` and #42 is missing from the stack."
 
 ## Detect the capability first
 

@@ -1,0 +1,8 @@
+{
+  "title": "Any app walkthrough",
+  "cues": [
+    { "id": "intro", "step": "title", "say": "This walkthrough opens the app and shows its landing page." },
+    { "id": "landing", "step": "landing", "say": "The landing page loads from the URL you record." },
+    { "id": "keyboard", "step": "keyboard", "say": "Press Tab to move focus to the first control.", "caption": "Press Tab to move focus." }
+  ]
+}

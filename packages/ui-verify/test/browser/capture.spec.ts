@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { withEvidence } from "../../src/capture.ts";
-import { command } from "../../src/core.ts";
+import { command } from "automation-core/runtime";
 
 const test = withEvidence(base);
 const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -12,6 +12,8 @@ const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..
 test("scoped capture produces video and trace attachments", async ({ evidence }, testInfo) => {
   const page = await evidence.page();
   await page.setContent('<button onclick="window.open()">Open</button>');
+  await evidence.press(page, "Tab", { note: "Focus Open" });
+  await expect(page.getByRole("button")).toBeFocused();
   const popupPromise = page.waitForEvent("popup");
   await page.getByRole("button", { name: "Open" }).click();
   const popup = await popupPromise;

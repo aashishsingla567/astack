@@ -22,10 +22,9 @@
       "plugin": "skills",
       "skills": [
         "grill-me",
-        "to-spec",
-        "tdd"
+        "to-spec"
       ],
-      "notes": "Matt Pocock's agent skills collection with lifecycle buckets and Changesets."
+      "notes": "Matt Pocock's agent skills collection with lifecycle buckets and Changesets (tdd is vendored in skills/core/tdd)."
     },
     {
       "id": "caveman",

@@ -4,12 +4,12 @@ Profiles are reviewed adapters rather than an automatic source of product intent
 
 ## Command sequence
 
-Run commands from the target application root. Replace `ui-verify` with `bun run packages/ui-verify/src/cli.ts` inside `astack`, or `bun run <path-to-astack>/packages/ui-verify/src/cli.ts` from another repository, when no installed binary is on `PATH`. Profile and manifest filenames below are examples.
+Run commands from the target application root. When no installed binary is on `PATH`, replace `ui-verify` with `bun run <astack-checkout>/packages/ui-verify/src/cli.ts`. Profile and manifest filenames below are examples.
 
 ```sh
 ui-verify help
 ui-verify doctor --self
-# Only if a profile is absent:
+# Only if a profile is absent (add --url URL to draft an external-app profile):
 ui-verify init --root /path/to/app
 # Configure the draft profile and write or reuse the case manifest and tests.
 ui-verify doctor --profile ./ui-verify.project.json
@@ -37,7 +37,7 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `version`: must be `1`.
 - `approved`: must be `true` before running.
 - `root`: project root relative to the profile file (defaults to `.`).
-- `stateMode`: must be `"fixture"`. Shared live tenants are rejected in 0.1.
+- `stateMode`: `"fixture"` (with `server`, the isolated option) or `"external"` (with `baseURL`). Any other value, or a mismatch with the target field, exits `2`.
 - `captureMode`: `"scoped"` (default) or `"full-page"`. Scoped mode turns project-level video and trace `"off"`, so only `evidence.page()` contexts record video and traces. Full-page mode enables project-level Playwright `video` (with `show.actions`) and `trace` (`mode: "on"`, `screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`), and rejects `withEvidence`.
 - `debugArtifacts`: optional boolean. Set `true` to retain Playwright failure screenshots and an HTML report.
 - `playwrightConfig`: relative path to the Playwright config file.
@@ -46,15 +46,16 @@ See `examples/fixture/ui-verify.project.json` in `packages/ui-verify` for a work
 - `runEnv`: optional map of explicit non-secret string environment variables for the test runner.
 - `env`: optional `{ "server": [], "serverSecrets": [], "runner": [], "runnerSecrets": [] }` object naming host environment variables passed only to the server or runner child process without storing values in receipts.
 - `authState`: optional path to one owner-only storage state JSON file under `.ui-verify/auth/`.
-- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server. `readyPath` defaults to `/` and must return HTTP 2xx. `identityHeader` is required and must echo `UI_VERIFY_RUN_ID`. `env` accepts explicit non-secret strings.
+- `server`: `{ "command": ["...", "{PORT}"], "readyPath": "/", "timeoutMs": 60000, "identityHeader": "x-ui-verify-run", "env": { "NODE_ENV": "test" } }`. Launches an owned fixture server, in `fixture` mode only. `readyPath` defaults to `/` and must return HTTP 2xx. `identityHeader` is required and must echo `UI_VERIFY_RUN_ID`. `env` accepts explicit non-secret strings.
+- `baseURL`: an `http` or `https` URL for `external` mode, without credentials. Exactly one of `server` and `baseURL` must be set. No server starts. Before the run creates any state, the URL must answer a GET with a status below 500 within `timeoutMs`, or the run fails with a message that names the URL. External runs record whatever the app shows, so use disposable data only.
 - `viewport`: `{ "width": 1280, "height": 800 }`. Dimensions must be at least `320x240` and even integers for H.264.
 - `timeoutMs`: overall run timeout in milliseconds (default `180000`).
 - `caseTimeoutMs`: per-case Playwright timeout in milliseconds (default `45000`).
 - `artifacts`: relative run directory (default `.ui-verify/runs`). Gitignore it.
 
-Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `CI=1`, and `FORCE_COLOR=0`.
+Command placeholders are `{ROOT}`, `{OVERLAY}`, `{URL}`, `{PORT}`, `{RUN_DIR}`, and `{RUN_ID}`. In `external` mode `{URL}` is the `baseURL` and `{PORT}` is its port. Runner processes also receive `UI_VERIFY_CAPTURE_MODULE`, `UI_VERIFY_BASE_URL`, `UI_VERIFY_RUN_ID`, `UI_VERIFY_RUN_DIR`, `CI=1`, and `FORCE_COLOR=0`.
 
-The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, `maxFailures: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState` unless `authState` is set. Do not relabel a shared tenant as a fixture.
+The generated overlay clears `webServer`, `globalSetup`, and `globalTeardown`, sets `workers: 1`, `retries: 0`, `repeatEach: 1`, `forbidOnly: true`, `maxFailures: 0`, and `fullyParallel: false`, selects only the manifest specs on the allowlisted project, and starts with empty `storageState` unless `authState` is set. Do not run `external` mode against data you cannot discard.
 
 ## Manifest and instrumentation
 
@@ -85,7 +86,7 @@ import { createRequire } from "node:module";
 
 const requireCapture = createRequire(`${process.cwd()}/package.json`);
 const { withEvidence } = requireCapture(
-  process.env.UI_VERIFY_CAPTURE_MODULE ?? "@aashishsingla567/ui-verify/playwright",
+  process.env.UI_VERIFY_CAPTURE_MODULE ?? "ui-verify/playwright",
 );
 const test = withEvidence(base);
 
@@ -99,7 +100,7 @@ test("[SAVE-ACCOUNT] save", async ({ evidence }) => {
 });
 ```
 
-This factory works in ESM, TypeScript, and CommonJS on Bun 1.3+ and Node 22.18+. For runs outside the CLI, install `@aashishsingla567/ui-verify` locally and import `@aashishsingla567/ui-verify/playwright`.
+This factory works in ESM, TypeScript, and CommonJS on Bun 1.3+ and Node 22.18+. For runs outside the CLI, install `ui-verify` locally and import `ui-verify/playwright`.
 
 Each `evidence.page()` call creates an isolated context with `recordVideo` (`showActions`) and starts `context.tracing` (`screenshots: true`, `snapshots: { dom: true, aria: true, screen: true }`, `sources: false`). It copies storage from the unrecorded `context` or from `evidence.page({ storageState })`. It does not copy live DOM state, JavaScript state, or custom context routes. Register any fixture routing on `page.context()` before navigation. Closed popup pages inside the recording context retain their recorded videos, and `evidence.stop(page)` (or fixture teardown) saves both videos and the context trace zip.
 
@@ -145,6 +146,33 @@ For graphical trace inspection, run `npx playwright show-trace <trace>` (support
 
 `clean --profile FILE --keep 1` removes older finalized compact bundles without touching debug runs or runs with `.packaging.lock`. If a run is killed abnormally, inspect `run.lock`, `job.json`, and `process-state.json` before deleting a lock file. Never kill a PID solely because a stale file names it.
 
+## Annotated exports
+
+Start with one or two packaged runs. Put `script.json` in a fresh directory outside the bundles. For one run, use the case ID as the step, for example `FORM-SAVE`. With `--before`, prefix each case ID with `before/` or `after/`.
+
+```json
+{
+  "title": "Saving the correct amount",
+  "cues": [
+    { "id": "before", "step": "before/FORM-SAVE", "say": "The form saved forty instead of forty two.",
+      "label": "Before · Saved 40", "point": { "x": 0.48, "y": 0.52 }, "showAfterMs": 1300 },
+    { "id": "after", "step": "after/FORM-SAVE", "say": "The saved amount now matches the input.",
+      "label": "After · Saved 42", "point": { "x": 0.48, "y": 0.52 }, "showAfterMs": 1300 }
+  ]
+}
+```
+
+```sh
+ui-verify annotate --run NEW_RUN --before OLD_RUN --dir WORK
+video-core verify --dir WORK --level full
+```
+
+Use `bun run <astack-checkout>/packages/video-core/src/main.ts` if `video-core` is outside PATH. The editor checks the packaged video hashes, skips case cards, and uses the recorded case ranges even after compact cleanup. A case with multiple pages includes all of them. Check the original results and inspect the edited MP4 in `WORK/out/` before sharing.
+
+Use `point` for an arrow or `highlight` with `x`, `y`, `width`, and `height` for a box. Measure coordinates in the output frame from 0 to 1. Set `WORK/theme.json` to `{"canvas":{"width":1280,"height":800,"fps":30}}` for the example fixture. Set `keys` to `["Ctrl","K"]` to illustrate a shortcut already present in the clip. The label becomes the shortcut note. Skip this if `evidence.press` already rendered the keys.
+
+The default export is silent. For local speech, explicitly pass `--voice-config FILE` with a trusted configuration such as `{"kind":"command","argv":["espeak-ng","-w","{out}","{text}"]}`. For recorded voices, use `{"kind":"files","dir":"voices"}` with one audio file per cue ID. The original video and trace files stay unchanged. `publish` always uses the packaged evidence.
+
 ## Manual sessions
 
 Playwright 1.65.2 has no `codegen --save-trace` flag. Use `npx playwright cli` for manual exploratory sessions:
@@ -154,7 +182,7 @@ npx playwright cli open http://127.0.0.1:3000 --headed
 npx playwright cli tracing-start
 # Optional video recording with action callouts:
 npx playwright cli video-start ./manual-session.webm --cursor
-npx playwright cli video-show-actions --position=top-right
+npx playwright cli video-show-actions --title-style="display:none" --highlight-style="outline:3px solid #99c1ff"
 # Interact with the page, then stop capture:
 npx playwright cli video-stop
 npx playwright cli tracing-stop
@@ -179,4 +207,4 @@ Full PR URL, GitHub CLI authentication with push access, and explicit authorizat
 
 Tested HEAD normally must match the PR head with a clean working tree. `--allow-candidate` adds a local-candidate label when dirty or off-head, and `--allow-incomplete` permits publishing incomplete evidence with an explicit label.
 
-`publish` maintains one marked evidence comment by exact comment ID, uses a temporary staging comment for attachment upload, verifies readback, and deletes stale staging comments. Local publish locks serialize runs only on the same machine.
+External runs add `External app at <url>: not isolated, nothing masked` to `result.json` (`isolation`), `review.json`, and the PR evidence comment. `publish` maintains one marked evidence comment by exact comment ID, uses a temporary staging comment for attachment upload, verifies readback, and deletes stale staging comments. Local publish locks serialize runs only on the same machine.

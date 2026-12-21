@@ -1,10 +1,9 @@
 ---
 name: network-devtools-scraping
 description: >-
-  Scrape dynamic web apps (Facebook, LinkedIn, Twitter, SPAs) that load content
-  through GraphQL or REST JSON APIs. Covers monitoring network requests, capturing
-  response bodies, decoding Base64 payload IDs (such as Facebook permalinks),
-  and extracting timestamps.
+  Use when scraping data from dynamic SPAs (such as Facebook, LinkedIn, or X)
+  via browser network traffic or GraphQL/REST API responses instead of static
+  HTML.
 ---
 
 # Network DevTools scraping
@@ -19,6 +18,11 @@ When you run a browser scraper through a subagent or the chrome-devtools MCP ser
 2. Listen for `Network.responseReceived` events. Capture the `requestId` of each event whose MIME type is `application/json` or whose URL matches a target pattern.
 3. Call `Network.getResponseBody` with the captured `requestId` to get the raw string payload.
 4. Write each payload to a text file in a temporary folder, for example `captured_graphql_X.json` or `req_X.network-response`.
+
+## Example when two pages overlap
+
+- **Bad** Merge two listings because both say "Desk for sale." This drops a listing when different sellers use the same title.
+- **Good** Compare listing IDs across pages. Keep IDs `101` and `102` even if their titles match. Count a second appearance of `101` only once.
 
 ## Decode Facebook permalink IDs
 
@@ -78,6 +82,6 @@ JSON payloads often store creation times as UNIX epoch timestamps in seconds, fo
 
 Scripts can extract raw text. Complex filter criteria, such as prices, fees, or required features buried in free-form post text, are easier to check by reading the text yourself:
 
-1. Write a short Python script that parses every unique captured JSON response and writes a text file, such as `scraped_posts_raw.txt`, with the date, link, and full text of each post. [examples/parse_facebook_payload.py](examples/parse_facebook_payload.py) does this for Facebook group posts.
+1. Extract the date, link, and full text of each post from the captured responses. The [Facebook parser example](examples/parse_facebook_payload.py) deduplicates by text. Switch to post IDs before using it to count distinct posts.
 2. Read the text file in ranges with your file-reading tool. Filter, categorize, and cross-check the posts against the criteria.
 3. Write the verified posts into a structured Markdown report.

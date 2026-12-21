@@ -1,6 +1,6 @@
 ---
 name: commit-message
-description: Write Conventional Commit messages from staged git changes with concise subjects and optional why bodies. Use when drafting commit messages or reviewing staged diffs.
+description: Use when drafting a commit message from staged git changes or checking a commit subject and body before committing.
 ---
 
 # Commit message
@@ -32,4 +32,11 @@ Write Conventional Commit messages from the staged changes.
 - Use the imperative verb form ("add", "fix", "remove") rather than past tense ("added", "fixed").
 - Keep one commit focused on one logical change.
 
-See [references/examples.md](references/examples.md) for passing and failing commit message examples.
+## Example when only the test is staged
+
+The staged diff adds a regression test. The fix is still unstaged.
+
+- **Bad** `fix(search): keep focus after clearing the query`
+- **Good** `test(search): check focus after clearing the query`
+
+See [more commit message examples](references/examples.md).

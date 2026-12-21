@@ -1,0 +1,25 @@
+{
+  "name": "automation-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Process, command, validation and app readiness helpers for astack automation.",
+  "exports": {
+    "./runtime": "./src/runtime.ts",
+    "./schema": "./src/schema.ts",
+    "./cli": "./src/cli.ts",
+    "./doctor": "./src/doctor.ts",
+    "./server": "./src/server.ts"
+  },
+  "scripts": {
+    "typecheck": "bunx tsc --noEmit",
+    "test": "bun test ./test",
+    "doctor": "bun run src/doctor.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.10",
+    "@types/node": "^22.15.3",
+    "typescript": "^5.9.3"
+  }
+}

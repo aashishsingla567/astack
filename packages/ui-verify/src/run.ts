@@ -1,24 +1,23 @@
+import { actionStyle } from "video-core/overlays";
 import fs from "node:fs/promises";
 import path from "node:path";
-import net from "node:net";
+import { assertAnswers, reservePort, urlPort } from "automation-core/server";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { readJSON, writeJSON, command, hash } from "automation-core/runtime";
 import {
   loadProfile,
   parseContract,
   verifyContract,
   bindRuntime,
   readAuthState,
-  readJSON,
-  writeJSON,
   gitIdentity,
-  command,
   inside,
-  hash,
+  externalNotice,
 } from "./core.ts";
 import { reconcile } from "./reconcile.ts";
-import { errorMessage, parse } from "./schema.ts";
+import { errorMessage, parse } from "automation-core/schema";
 import {
   processStateSchema,
   rawTestReportSchema,
@@ -32,20 +31,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // Children run from the same tree as this module: .ts in src (Node/Bun strips types), .js in dist.
 const ext = path.extname(fileURLToPath(import.meta.url));
 
-export async function reservePort(): Promise<number> {
-  const server = net.createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  if (!address || typeof address === "string") {
-    throw new Error("Unable to allocate TCP port");
-  }
-  return address.port;
-}
-
 export async function run(contractFile: string) {
   const contract = parseContract(await readJSON(path.resolve(contractFile)));
   await verifyContract(contract);
@@ -53,6 +38,9 @@ export async function run(contractFile: string) {
   const envReceipt = bindRuntime(profile, process.env);
   const auth = await readAuthState(root, profile.authState);
   await command(["ffprobe", "-version"]);
+  if (profile.baseURL !== undefined) {
+    await assertAnswers(profile.baseURL, profile.timeoutMs ?? 180000);
+  }
   const lockFile = inside(root, ".ui-verify/run.lock");
   await fs.mkdir(path.dirname(lockFile), { recursive: true });
   let lock: Awaited<ReturnType<typeof fs.open>>;
@@ -93,8 +81,8 @@ export async function run(contractFile: string) {
       await fs.copyFile(inside(root, name), copy);
       await fs.chmod(copy, 0o400);
     }
-    const port = await reservePort();
-    const url = `http://127.0.0.1:${port}`;
+    const port = profile.baseURL === undefined ? await reservePort() : urlPort(profile.baseURL);
+    const url = profile.baseURL ?? `http://127.0.0.1:${port}`;
     const viewport = profile.viewport ?? { width: 1280, height: 800 };
     const selected = profile.projects[0];
     if (!selected) throw new Error("Profile must select a Playwright project");
@@ -106,7 +94,7 @@ export async function run(contractFile: string) {
       viewport,
       video:
         profile.captureMode === "full-page"
-          ? { mode: "on", size: viewport, show: { actions: {} } }
+          ? { mode: "on", size: viewport, show: { actions: { style: actionStyle() } } }
           : "off",
       trace:
         profile.captureMode === "full-page"
@@ -143,9 +131,9 @@ export default {
     ...${profile.debugArtifacts ? "" : "false ? "}[['html', { outputFolder: ${JSON.stringify(path.join(runDir, "html"))}, open: 'never' }]]${profile.debugArtifacts ? "" : " : []"},
     [${JSON.stringify(path.join(here, `reporter${ext}`))}, { outputFile: ${JSON.stringify(path.join(runDir, "attempts.json"))} }]
   ],
-  use: { ...base.use, ...${JSON.stringify(evidenceUse)} },
+  use: { colorScheme: "dark", ...base.use, ...${JSON.stringify(evidenceUse)} },
   projects: [{ ...original, testMatch: ${JSON.stringify(specPaths)}, testIgnore: [],
-    use: { ...base.use, ...original.use, ...${JSON.stringify(evidenceUse)} }
+    use: { colorScheme: "dark", ...base.use, ...original.use, ...${JSON.stringify(evidenceUse)} }
   }]
 };
 `,
@@ -216,6 +204,8 @@ export default {
       contractHash: contract.hash,
       contractFile: path.resolve(contractFile),
       captureMode: profile.captureMode ?? "scoped",
+      stateMode: profile.stateMode,
+      ...(profile.baseURL === undefined ? {} : { isolation: externalNotice(profile.baseURL) }),
       runtime: {
         toolkit: "0.1.0",
         toolkitHash: hash(
@@ -234,9 +224,12 @@ export default {
         url,
         cwd: root,
         serverPid: processState.serverPid,
-        identityMethod: profile.server.identityHeader
-          ? "run-header-verified"
-          : "owned-start-command; app SHA endpoint not asserted",
+        identityMethod:
+          profile.server === undefined
+            ? "external URL; run identity not asserted"
+            : profile.server.identityHeader
+              ? "run-header-verified"
+              : "owned-start-command; app SHA endpoint not asserted",
       },
       executableIntegrity: integrity,
       exitCode,

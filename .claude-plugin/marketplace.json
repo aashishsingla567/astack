@@ -2,8 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "astack",
   "owner": {
-    "name": "Aashish Singla",
-    "url": "https://github.com/aashishsingla567"
+    "name": "astack contributors"
   },
   "metadata": {
     "description": "Personal agent skills, multi-tool plugin manifests, and isolated Bun TypeScript tools.",
@@ -21,6 +20,7 @@
         "./skills/core/commit-message",
         "./skills/core/gh-stacked-prs",
         "./skills/core/mechanical-flow",
+        "./skills/core/tdd",
         "./skills/core/tech-writing",
         "./skills/core/ts-discipline"
       ]
@@ -36,6 +36,7 @@
         "./skills/optional/babysit-pr",
         "./skills/optional/network-devtools-scraping",
         "./skills/optional/pr-comment-resolver",
+        "./skills/optional/product-video",
         "./skills/optional/repo-doctor",
         "./skills/optional/ui-verify"
       ]

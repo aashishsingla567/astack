@@ -1,13 +1,13 @@
 ---
 name: repo-doctor
-description: Check local bun, git, and gh CLI prerequisites and minimum versions for astack using the isolated repo-doctor package.
+description: Use when checking whether local bun, git, and gh versions meet astack requirements or diagnosing broken local CLI setup.
 ---
 
 # Repo doctor
 
 Verify that `bun`, `git`, and `gh` are installed and meet the minimum versions that astack requires.
 
-This skill is a thin wrapper around [packages/repo-doctor](../../../packages/repo-doctor). Keep dependency manifests and TypeScript source inside that package. Do not add code or a `package.json` under `skills/`.
+This skill is a thin wrapper around the `packages/repo-doctor` package. Keep dependency manifests and TypeScript source inside that package. Do not add code or a `package.json` under `skills/`.
 
 ## Run the check
 
@@ -32,6 +32,11 @@ You can also run every package doctor check during skill installation:
 bun scripts/install.ts --doctor --dry-run
 bun scripts/install.ts --doctor
 ```
+
+## Example when checking GitHub access
+
+- **Bad** "The doctor passed, so I can push to this repo."
+- **Good** "The doctor confirmed the installed CLI versions. GitHub authentication and write access are still unchecked."
 
 ## Output and exit codes
 

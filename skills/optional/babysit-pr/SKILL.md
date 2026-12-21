@@ -1,14 +1,13 @@
 ---
 name: babysit-pr
 description: >-
-  Monitor a GitHub pull request by polling CI checks, workflow runs, mergeability,
-  and review comments until merged, closed, or blocked. Use when asked to watch
-  a PR, diagnose CI failures, rerun flaky jobs, or handle review feedback.
+  Use when asked to watch or babysit an open GitHub PR until ready, monitor CI
+  checks, diagnose failing or flaky runs, or track new review feedback.
 ---
 
 # PR babysitter
 
-Monitor an open GitHub pull request with [packages/babysit-pr](../../../packages/babysit-pr) until the PR merges, closes, or hits a blocker that needs human help.
+Monitor an open GitHub pull request with the `packages/babysit-pr` package until the PR merges, closes, or hits a blocker that needs human help.
 
 Treat a green, mergeable, review-clean snapshot as a progress milestone rather than a reason to stop. Keep watching while the PR stays open so late review comments and merge conflicts surface right away.
 
@@ -83,6 +82,11 @@ gh run view <run-id> --log-failed
 When a workflow run is still pending and `failed_jobs` already lists a failed job, fetch that job's `logs_endpoint` right away instead of waiting for `gh run view --log-failed`.
 
 Patch code only when logs point to files, tests, lint, types, or build configuration changed on this branch. Never edit unrelated tests, CI workflows, or dependency pins to work around transient runner, network, or registry failures. If classification is unclear, inspect the failed job logs once before running `--retry-failed-now`.
+
+## Example when a check fails after a push
+
+- **Bad** Rerun the last failed job because its name matches the red check.
+- **Good** Compare the failed run's `headSha` with the current PR head. If the failure belongs to the previous commit, leave it alone and inspect the current run.
 
 ## Review comment handling
 

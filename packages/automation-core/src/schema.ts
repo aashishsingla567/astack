@@ -12,7 +12,7 @@ export interface OptionalCheck<T> extends Check<T | undefined> {
 }
 export type Infer<C> = C extends Check<infer T> ? T : never;
 
-function check<T>(issue: (value: unknown, at: string) => string | null): Check<T> {
+export function check<T>(issue: (value: unknown, at: string) => string | null): Check<T> {
   return { issue, is: (value: unknown): value is T => issue(value, "value") === null };
 }
 
@@ -31,6 +31,14 @@ export const integer: Check<number> = check<number>((v, at) =>
 );
 export const boolean: Check<boolean> = check<boolean>((v, at) =>
   typeof v === "boolean" ? null : `${at}: expected true or false`,
+);
+export const positiveInteger: Check<number> = check<number>((v, at) =>
+  typeof v === "number" && Number.isInteger(v) && v > 0 ? null : `${at}: expected a positive integer`,
+);
+export const nonNegativeInteger: Check<number> = check<number>((v, at) =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0
+    ? null
+    : `${at}: expected a whole number of 0 or more`,
 );
 
 export function literal<const T extends string | number | boolean | null>(
@@ -114,6 +122,17 @@ export function object<S extends Shape>(shape: S): Check<ObjectOf<S>> {
       if (problem !== null) return problem;
     }
     return null;
+  });
+}
+
+/** Like object(), but rejects keys the shape does not declare. */
+export function strictObject<S extends Shape>(shape: S): Check<ObjectOf<S>> {
+  const base = object(shape);
+  return check<ObjectOf<S>>((v, at) => {
+    const problem = base.issue(v, at);
+    if (problem !== null || !isRecord(v)) return problem;
+    const extra = Object.keys(v).find((key) => !Object.hasOwn(shape, key));
+    return extra === undefined ? null : `${at}.${extra}: unknown key`;
   });
 }
 

@@ -36,9 +36,9 @@ async function createSyncFixture(options?: { readonly includeOptional?: boolean 
         version: "0.2.0",
         description: "Personal agent skills and isolated tools.",
         license: "MIT",
-        author: { name: "Aashish Singla", url: "https://github.com/aashishsingla567" },
-        homepage: "https://github.com/aashishsingla567/astack",
-        repository: { type: "git", url: "https://github.com/aashishsingla567/astack.git" },
+        author: { name: "Example Author", url: "https://example.com/astack" },
+        homepage: "https://example.com/astack",
+        repository: { type: "git", url: "https://example.com/astack.git" },
         keywords: ["agent-skills", "bun"],
       },
       null,
@@ -127,7 +127,8 @@ describe("syncManifests", () => {
       const doc = readJsonRecord(content);
       expect(doc["skills"]).toEqual(expectedSkills);
       expect(doc["version"]).toBe("0.2.0");
-      expect(doc["repository"]).toBe("https://github.com/aashishsingla567/astack");
+      expect(doc["repository"]).toBe("https://example.com/astack");
+      expect(doc["homepage"]).toBe("https://example.com/astack");
       expect(content).not.toContain("wip-skill");
       expect(content).not.toContain("old-skill");
     }
@@ -152,6 +153,32 @@ describe("syncManifests", () => {
     expect(docs.indexOf("alpha-skill")).toBeLessThan(docs.indexOf("zeta-skill"));
     expect(docs).not.toContain("wip-skill");
     expect(docs).not.toContain("old-skill");
+  });
+
+  test("omits homepage and repository the root package does not define", async () => {
+    const root = await createSyncFixture();
+    const pkgPath = path.join(root, "package.json");
+    const pkg = readJsonRecord(await readFile(pkgPath, "utf8"));
+    delete pkg["homepage"];
+    delete pkg["repository"];
+    await writeText(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+    await syncManifests({ rootDir: root });
+
+    for (const pluginFile of [
+      ".claude-plugin/plugin.json",
+      ".codex-plugin/plugin.json",
+      ".cursor-plugin/plugin.json",
+      ".antigravity-plugin/plugin.json",
+    ]) {
+      const content = await readFile(path.join(root, pluginFile), "utf8");
+      expect(content).not.toContain("homepage");
+      expect(content).not.toContain("repository");
+      expect(content).not.toContain("websiteURL");
+    }
+
+    const docs = await readFile(path.join(root, "docs/skills.md"), "utf8");
+    expect(docs).toContain("bunx skills add <owner>/astack -g");
+    expect(docs).toContain("Replace `<owner>` with the GitHub account or fork that hosts the copy");
   });
 
   test("handles an empty promoted bucket cleanly", async () => {
